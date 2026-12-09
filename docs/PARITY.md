@@ -77,7 +77,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 **Foundations**
 
 - [ ] [P1 Smoke-test the whole stack on real Docker](#p1-smoke-test-the-whole-stack-on-real-docker) · S
-- [ ] [P2 One event contract between sidecar, server and page](#p2-one-event-contract-between-sidecar-server-and-page) · M
+- [x] [P2 One event contract between sidecar, server and page](#p2-one-event-contract-between-sidecar-server-and-page) · M
 - [ ] [P3 Tool output in the tool pill](#p3-tool-output-in-the-tool-pill) · S · after P2
 - [ ] [P4 Thinking levels set the model's reasoning effort](#p4-thinking-levels-set-the-models-reasoning-effort) · S
 - [ ] [P5 Model list and connection test in Settings](#p5-model-list-and-connection-test-in-settings) · S
@@ -160,6 +160,9 @@ daemon). Run them on a real Docker host and fix whatever breaks before building 
 
 **Steps:** `cp .env.example .env`, fill it in with a real OpenAI-compatible endpoint, then
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` and open http://localhost:8080.
+
+The stack has been built and tested on Docker Desktop with LiteLLM and a mock OpenAI-compatible endpoint. The
+workspace entrypoint now keeps LF line endings in Windows checkouts. A smoke test with a live provider is still pending.
 
 **Done when:** each of these works, and the fixes are merged:
 - Asking "run `uname -a` and tell me the kernel" shows a 💻 tool line and a correct answer.

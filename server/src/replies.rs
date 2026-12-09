@@ -94,7 +94,6 @@ async fn run_backend(
         return Ok(());
     }
     let mut buffer: Vec<u8> = Vec::new();
-    let mut finished = false;
     while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
         buffer.extend_from_slice(&chunk);
         while let Some(end) = buffer.windows(2).position(|w| w == b"\n\n") {
@@ -103,15 +102,23 @@ async fn run_backend(
             if block.lines().all(|line| line.starts_with(':')) {
                 continue;
             }
-            finished |= block.contains("data: [DONE]") || block.starts_with("data: {\"error\"");
+            let (event, payload) = block.split_once('\n').unwrap_or((&block, ""));
+            match event {
+                "event: done" => return Ok(()),
+                "event: error" => {
+                    let message = payload
+                        .strip_prefix("data: ")
+                        .and_then(|data| serde_json::from_str::<Value>(data).ok())
+                        .and_then(|data| data["message"].as_str().map(str::to_owned))
+                        .unwrap_or_else(|| "The workspace returned an invalid error event.".into());
+                    return Err(Failure { code: "workspace", message });
+                }
+                _ => {}
+            }
             emit(reply, data(format!("{block}\n\n")));
         }
     }
-    if finished {
-        Ok(())
-    } else {
-        Err(Failure { code: "workspace", message: "The workspace ended the reply before it finished.".into() })
-    }
+    Err(Failure { code: "workspace", message: "The workspace ended the reply before it finished.".into() })
 }
 
 #[post("/", data = "<data>")]
@@ -362,8 +369,9 @@ mod tests {
         timeout(Duration::from_secs(5), async {
             let (workspace, seen) = mock_workspace(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n\
-                 event: tool\ndata: {\"tool\":\"shell\",\"label\":\"ls\"}\n\n: keepalive\n\n\
-                 data: {\"choices\":[{\"delta\":{\"content\":\"Hi 🍓\"}}]}\n\ndata: [DONE]\n\n",
+                 event: tool.start\ndata: {\"id\":\"call_1\",\"tool\":\"shell\",\"label\":\"ls\"}\n\n: keepalive\n\n\
+                 event: tool.end\ndata: {\"id\":\"call_1\",\"ok\":true,\"output\":\"hello.txt\",\"truncated\":false}\n\n\
+                 event: text\ndata: {\"delta\":\"Hi 🍓\"}\n\nevent: done\ndata: {}\n\n",
             )
             .await;
             let client = client_with(Some(workspace)).await;
@@ -371,7 +379,8 @@ mod tests {
             assert_eq!(client.post("/api/reply").header(id()).body(body).dispatch().await.status(), Status::Accepted);
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains(r#""type":"start""#) && log.contains(r#""sse":true"#));
-            assert!(log.contains(r#"event: tool"#) && log.contains("\\\"tool\\\":\\\"shell\\\""));
+            assert!(log.contains("event: tool.start") && log.contains("event: tool.end"));
+            assert!(log.contains("hello.txt"));
             assert!(log.contains("Hi 🍓"));
             assert!(!log.contains("keepalive"));
             assert!(log.contains(r#""type":"done""#));
@@ -385,9 +394,9 @@ mod tests {
     }
 
     #[rocket::async_test]
-    async fn a_stream_that_stops_early_is_an_error_and_a_provider_error_event_is_relayed() {
+    async fn an_interrupted_stream_and_a_provider_error_both_end_in_a_failed_reply() {
         timeout(Duration::from_secs(5), async {
-            let (workspace, _) = mock_workspace("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[]}\n\n").await;
+            let (workspace, _) = mock_workspace("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: text\ndata: {\"delta\":\"No event: done here\"}\n\n").await;
             let client = client_with(Some(workspace)).await;
             client.post("/api/reply").header(id()).body("{}").dispatch().await;
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
@@ -395,14 +404,15 @@ mod tests {
             assert!(!log.contains(r#""type":"done""#));
 
             let (workspace, _) = mock_workspace(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"error\":{\"message\":\"The model provider returned 429: slow down\"}}\n\n",
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: error\ndata: {\"message\":\"The model provider returned 429: slow down\"}\n\n",
             )
             .await;
             let client = client_with(Some(workspace)).await;
             client.post("/api/reply").header(id()).body("{}").dispatch().await;
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains("429: slow down"));
-            assert!(log.contains(r#""type":"done""#), "the page raises the provider error when it reads the relayed event");
+            assert!(log.contains(r#""type":"error""#));
+            assert!(!log.contains(r#""type":"done""#));
         })
         .await
         .unwrap();

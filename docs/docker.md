@@ -20,6 +20,9 @@ browser ──► jammy :8080 ──► /              the page
 - **llm** is a [LiteLLM](https://docs.litellm.ai/) proxy. It holds the provider key and forwards the workspace's
   OpenAI-style calls to the provider, which is what lets the model endpoint be anything.
 
+Jammy and the workspace share the [reply event format](events.md). Update or rebuild both containers together when
+upgrading from a version that used OpenAI-style reply chunks.
+
 ## Folder layout
 
 ```

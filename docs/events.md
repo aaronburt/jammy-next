@@ -1,0 +1,27 @@
+# Reply events
+
+The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has one `event: <name>` line, one
+`data: <JSON object>` line and a blank line. The workspace can send SSE comments as keepalives.
+
+| Event | JSON fields | Meaning |
+| --- | --- | --- |
+| `text` | `delta` | Text to append to the reply. |
+| `reasoning` | `delta` | Text to append to the thinking panel. |
+| `tool.start` | `id`, `tool`, `emoji`, `label`, `args` | A tool call. The short label is ready for display and arguments are an object. |
+| `tool.end` | `id`, `ok`, `output`, `truncated` | The result of the call with the same ID. `output` is UTF-8 text capped at 16 KiB, with `truncated: true` if any bytes were omitted. |
+| `approval` | `id`, `tool`, `label`, `args`, `reason` | Reserved for approval requests in P17. |
+| `error` | `message` | The reply failed. The message includes the provider's error when available. |
+| `done` | Empty object | The reply finished successfully. |
+
+Each workspace stream ends with either `done` or `error`. Closing before either event ends the reply with an error.
+
+Jammy keeps a replay log for `GET /api/reply?offset=N`. Each replay record is an SSE `data:` line with a JSON object.
+The `start` record carries the workspace HTTP status. Each `data` record carries one whole workspace event in `text`
+and elapsed milliseconds in `ms`. For an unsuccessful HTTP response, its body is sent as `text` instead.
+Keepalive comments are skipped. Advance the offset by one for every replay record received.
+
+The last replay record has type `done`, `error`, or `stopped` and includes the elapsed milliseconds. When files are
+available, a successful `done` record includes the file manifest in `outputs`. An `error` record includes
+`code` and `message`.
+
+`POST /api/complete` still returns one JSON response.

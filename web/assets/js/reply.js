@@ -152,7 +152,6 @@ export async function run(c, previous) {
     }
     paint();
   };
-  const toolCalls = {};
   const sink = {
     think: (s) => { const now = sink.now ?? Date.now(); m.reasoning = (m.reasoning || "") + s; m.tk = m.tk ? { s: m.tk.s, e: now } : { s: now, e: now }; paint(); },
     full: (s) => { const k = parseContent(m.content, false).toolCount; (m.full || (m.full = {}))[k] = s; },
@@ -163,7 +162,7 @@ export async function run(c, previous) {
       history = await buildMessages(c, mood);
       controller.signal.throwIfAborted();
     }
-    await replayReply(m, history, info, push, toolCalls, sink);
+    await replayReply(m, history, info, push, sink);
   } catch (err) {
     if (err.name === "AbortError") m.stopped = true;
     else m.error = explainError(err);

@@ -1,5 +1,3 @@
-"""The agent: a Pydantic AI agent with a shell tool and memory tools, and the translation of its run into the
-event stream Jammy's page already reads (OpenAI-style chat chunks, plus `event: tool` frames for tool lines)."""
 import base64
 import json
 import os
@@ -7,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
 from pydantic_ai import (
-    Agent, AgentRunResultEvent, BinaryContent, FunctionToolCallEvent, ImageUrl, ModelAPIError, ModelHTTPError,
+    Agent, BinaryContent, FunctionToolCallEvent, FunctionToolResultEvent, ImageUrl, ModelAPIError, ModelHTTPError,
     ModelRequest, ModelResponse, PartDeltaEvent, PartStartEvent, RunContext, TextPart, TextPartDelta,
     ThinkingPart, ThinkingPartDelta, UserPromptPart,
 )
@@ -141,12 +139,8 @@ def parse_request(messages: Any) -> tuple[str, list[Any], list[Any] | str]:
 
 # --- the run as an event stream -------------------------------------------------------------------------------------
 
-def sse(data: Any, event: str | None = None) -> str:
-    return (f"event: {event}\n" if event else "") + f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
-
-
-def _chunk(**delta: str) -> str:
-    return sse({"choices": [{"delta": delta}]})
+def sse(event: str, **data: Any) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 def explain(error: Exception) -> str:
@@ -181,22 +175,28 @@ async def stream_reply(agent: Agent[Deps, str], memory: Memory, messages: Any) -
             async for event in events:
                 if isinstance(event, PartStartEvent):
                     if isinstance(event.part, TextPart) and event.part.content:
-                        yield _chunk(content=event.part.content)
+                        yield sse("text", delta=event.part.content)
                     elif isinstance(event.part, ThinkingPart) and event.part.content:
-                        yield _chunk(reasoning_content=event.part.content)
+                        yield sse("reasoning", delta=event.part.content)
                 elif isinstance(event, PartDeltaEvent):
                     if isinstance(event.delta, TextPartDelta) and event.delta.content_delta:
-                        yield _chunk(content=event.delta.content_delta)
+                        yield sse("text", delta=event.delta.content_delta)
                     elif isinstance(event.delta, ThinkingPartDelta) and event.delta.content_delta:
-                        yield _chunk(reasoning_content=event.delta.content_delta)
+                        yield sse("reasoning", delta=event.delta.content_delta)
                 elif isinstance(event, FunctionToolCallEvent):
                     part = event.part
                     args = part.args_as_dict()
-                    yield sse({"tool": part.tool_name, "emoji": TOOL_EMOJI.get(part.tool_name, "🔧"),
-                               "label": tool_label(part.tool_name, args), "args": args}, event="tool")
-                elif isinstance(event, AgentRunResultEvent):
-                    pass
-    except Exception as error:  # noqa: BLE001 - whatever went wrong is the reply's error
-        yield sse({"error": {"message": explain(error)}})
+                    yield sse("tool.start", id=part.tool_call_id, tool=part.tool_name,
+                              emoji=TOOL_EMOJI.get(part.tool_name, "🔧"), label=tool_label(part.tool_name, args), args=args)
+                elif isinstance(event, FunctionToolResultEvent):
+                    part = event.part
+                    output = part.model_response_str(wrap_if_error=False)
+                    ok = part.outcome == "success" and (part.tool_name != "shell" or output.endswith("[exit status 0]"))
+                    encoded = output.encode()
+                    limit = 16 * 1024
+                    yield sse("tool.end", id=event.tool_call_id, ok=ok,
+                              output=encoded[:limit].decode(errors="ignore"), truncated=len(encoded) > limit)
+    except Exception as error:
+        yield sse("error", message=explain(error))
         return
-    yield "data: [DONE]\n\n"
+    yield sse("done")
