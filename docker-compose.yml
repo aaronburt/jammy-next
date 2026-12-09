@@ -16,10 +16,13 @@ services:
       WORKSPACE_TOKEN: ${WORKSPACE_TOKEN:?set WORKSPACE_TOKEN in .env}
       JAMMY_FILES_DIR: /files
       JAMMY_WORKSPACE_FILES_DIR: /files
+      JAMMY_UPLOADS_DIR: /uploads
+      JAMMY_UPLOAD_LIMIT_MIB: ${JAMMY_UPLOAD_LIMIT_MIB:-512}
       JAMMY_UPDATER_URL: ${JAMMY_UPDATER_URL:-}
       JAMMY_UPDATER_TOKEN: ${JAMMY_UPDATER_TOKEN:-}
     volumes:
       - files:/files:ro
+      - uploads:/uploads
     depends_on:
       - workspace
     extra_hosts:
@@ -40,6 +43,7 @@ services:
       - workspace:/workspace
       - memory:/memory
       - files:/files
+      - uploads:/uploads:ro
     depends_on:
       - llm
     # The agent can run anything in here, so cap what a runaway command can take from the host.
@@ -63,3 +67,4 @@ volumes:
   workspace:
   memory:
   files:
+  uploads:

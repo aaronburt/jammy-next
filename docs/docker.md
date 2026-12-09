@@ -132,6 +132,17 @@ output subfolder, and finished files appear under the reply. Downloads support u
 image previews support up to 20 MiB. Files remain available while they stay
 in the volume. To browse or clean it: `docker compose exec workspace ls /files`.
 
+## Attached files
+
+Small images (up to 4 MiB) and small UTF-8 text files (up to 64 KiB) are put into the prompt, as before. Anything
+else, such as a `.jar`, a PDF, a zip or a long log, is sent to Jammy, saved in the `uploads` volume and mentioned in
+your message by its path, for example `/uploads/<id>/berkbrain-0.4.0.jar`. The agent opens it with its shell. The
+workspace mounts the volume read-only, so the agent copies a file before changing it. One file can be up to 512 MiB;
+change that with `JAMMY_UPLOAD_LIMIT_MIB` in `.env`. Without `JAMMY_UPLOADS_DIR` the old 64 KiB and 4 MiB limits
+apply. Files stay until you delete them: `docker compose exec workspace ls /uploads`, and the files of one
+attachment are in one folder, which you can remove from the Jammy container with
+`docker compose exec jammy rm -r /uploads/<id>`.
+
 ## Security
 
 Jammy has no login of its own. The compose file binds to `127.0.0.1` only. If you

@@ -1,5 +1,5 @@
 // Continue on another device: creating and claiming handoff links, and opening chats from the address bar.
-import { accessUploads, chatFiles, imageLimit, imageUrl, isUpload, loadUploads, textLimit } from "./drafts.js";
+import { accessUploads, chatFiles, imageLimit, imageUrl, isUpload, isWorkspaceFile, loadUploads, textLimit, workspacePath } from "./drafts.js";
 import { abortFollow } from "./followups.js";
 import { open } from "./history.js";
 import { normalizeOutputs } from "./outputs.js";
@@ -77,9 +77,11 @@ function transferChat(raw) {
     if (m.role === "user") {
       if (m.steer === true) out.steer = true;
       if (Array.isArray(m.refs)) out.refs = m.refs.map((r) => {
-        if (!r || !["chat", "image", "file", "quote"].includes(r.kind)) throw invalid();
+        if (!r || !["chat", "image", "file", "upload", "quote"].includes(r.kind)) throw invalid();
+        // A workspace file stays on the server, so the handoff carries only where it is.
+        if (isWorkspaceFile(r) && (!isPrivateKey(r.key) || !Number.isSafeInteger(r.size) || r.size < 1 || typeof r.path !== "string" || !workspacePath.test(r.path))) throw invalid();
         if (isUpload(r) && (!isPrivateKey(r.key) || !Number.isSafeInteger(r.size) || r.size < 1 || r.size > (r.kind === "image" ? imageLimit : textLimit))) throw invalid();
-        return { kind: r.kind, key: text(r.key), title: text(r.title).slice(0, 255), name: text(r.name), sub: text(r.sub), ctx: text(r.ctx), size: number(r.size), cut: r.cut === true };
+        return { kind: r.kind, key: text(r.key), title: text(r.title).slice(0, 255), name: text(r.name), sub: text(r.sub), ctx: text(r.ctx), size: number(r.size), cut: r.cut === true, ...(r.kind === "upload" ? { path: r.path } : {}) };
       });
       return out;
     }

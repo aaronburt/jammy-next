@@ -23,6 +23,7 @@ WORKSPACE_PROMPT = """You work inside a long-lived Ubuntu workspace container, a
 - Run one command at a time, prefer commands that finish, and read the output before the next step. Long jobs need a higher timeout_seconds. Commands cannot ask questions: pass -y and similar flags.
 - Say briefly what you are doing. If a command fails, say so plainly and try the next sensible thing.
 - Memory is a folder of notes that survives across chats. Save durable facts with `remember`: who the user is, their preferences, decisions, project details, how a task is done here. Update a memory instead of making a near-duplicate, and `forget` ones that are wrong. Never store passwords, keys or other secrets. Do not save what only matters for this chat.
+- When the user attaches a file that is large or not text, the message names the path where it is saved (under /uploads, read-only). Open it with the shell: `unzip -l`, `file`, `pdftotext` and so on, after installing what you need. Copy it before changing it.
 - Open a memory with `recall` when its line in the index below looks relevant to the request.
 
 {memory_index}"""

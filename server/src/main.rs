@@ -7,6 +7,7 @@
 //!      WORKSPACE_URL and WORKSPACE_TOKEN (the agent sidecar in the workspace container, see workspace.rs),
 //!      JAMMY_WEB (the web folder with index.html and assets/, default /app/web),
 //!      JAMMY_FILES_DIR and JAMMY_WORKSPACE_FILES_DIR (generated files, see outputs.rs),
+//!      JAMMY_UPLOADS_DIR, JAMMY_WORKSPACE_UPLOADS_DIR and JAMMY_UPLOAD_LIMIT_MIB (attached files the workspace opens, see uploads.rs),
 //!      JAMMY_UPDATER_URL and JAMMY_UPDATER_TOKEN (Settings -> App updates, see updates.rs).
 
 #[macro_use]
@@ -16,6 +17,7 @@ mod handoff;
 mod outputs;
 mod replies;
 mod updates;
+mod uploads;
 mod workspace;
 
 use rocket::fairing::AdHoc;
@@ -29,6 +31,7 @@ use std::sync::Arc;
 struct Config {
     page: Arc<str>,
     outputs: Option<Arc<outputs::Outputs>>,
+    uploads: Option<Arc<uploads::Uploads>>,
 }
 
 /// Reply, handoff and file ids are 32 hex characters.
@@ -40,11 +43,11 @@ fn valid_token(id: &str) -> bool {
 const CONFIG_SLOT: &str = r#"<script id="jammy-config" type="application/json">{}</script>"#;
 
 /// Fill in the page's config block. Fails at startup if the page has no config block.
-fn render_page(html: &str, backend: bool, app_updates: bool) -> Result<String, String> {
+fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64) -> Result<String, String> {
     if html.matches(CONFIG_SLOT).count() != 1 {
         return Err(format!("the page must contain {CONFIG_SLOT} exactly once"));
     }
-    let config = serde_json::json!({ "backend": backend, "appUpdates": app_updates })
+    let config = serde_json::json!({ "backend": backend, "appUpdates": app_updates, "uploadLimit": upload_limit })
         .to_string()
         .replace('<', "\\u003c");
     let block = format!(r#"<script id="jammy-config" type="application/json">{config}</script>"#);
@@ -101,7 +104,11 @@ fn rocket() -> _ {
         eprintln!("jammy: {e}");
         std::process::exit(1);
     }).map(Arc::new);
-    let page = render_page(&raw, workspace.is_some(), updater.is_some()).unwrap_or_else(|e| {
+    let uploads = uploads::Uploads::from_env().unwrap_or_else(|e| {
+        eprintln!("jammy: {e}");
+        std::process::exit(1);
+    }).map(Arc::new);
+    let page = render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit)).unwrap_or_else(|e| {
         eprintln!("jammy: {e}");
         std::process::exit(1);
     });
@@ -118,7 +125,7 @@ fn rocket() -> _ {
         .merge(("port", std::env::var("ROCKET_PORT").ok().and_then(|p| p.parse::<u16>().ok()).unwrap_or(8080)))
         .merge(("log_level", "normal"));
     rocket::custom(figment)
-        .manage(Config { page: page.into(), outputs })
+        .manage(Config { page: page.into(), outputs, uploads })
         .attach(security_headers())
         .mount("/", routes![index, healthz])
         .mount("/assets", FileServer::from(web.join("assets")))
@@ -127,6 +134,7 @@ fn rocket() -> _ {
         .manage(replies::Replies::default())
         .mount("/api/reply", routes![replies::start, replies::read, replies::stop])
         .mount("/api/outputs", routes![outputs::download])
+        .mount("/api/uploads", routes![uploads::upload, uploads::remove])
         .manage(updater)
         .mount("/api/update", routes![updates::status, updates::start])
         .manage(handoff::Handoffs::default())
@@ -140,12 +148,12 @@ mod tests {
     #[test]
     fn the_config_block_is_filled_in_once_and_cannot_break_out_of_its_script() {
         let page = format!("<head>{CONFIG_SLOT}</head>");
-        let rendered = render_page(&page, false, true).unwrap();
+        let rendered = render_page(&page, false, true, 0).unwrap();
         assert_eq!(
             rendered,
-            r#"<head><script id="jammy-config" type="application/json">{"appUpdates":true,"backend":false}</script></head>"#
+            r#"<head><script id="jammy-config" type="application/json">{"appUpdates":true,"backend":false,"uploadLimit":0}</script></head>"#
         );
-        assert!(render_page("<head></head>", false, false).is_err());
-        assert!(render_page(&format!("{CONFIG_SLOT}{CONFIG_SLOT}"), false, false).is_err());
+        assert!(render_page("<head></head>", false, false, 0).is_err());
+        assert!(render_page(&format!("{CONFIG_SLOT}{CONFIG_SLOT}"), false, false, 0).is_err());
     }
 }

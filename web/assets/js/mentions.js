@@ -1,7 +1,7 @@
 // The @ picker. Typing @ attaches an earlier chat to the message: it goes in front of the message as a transcript.
 import { autosize, updateSend } from "./composer.js";
 import { input } from "./dom.js";
-import { draft, draftRefsChanged, isUpload, refEmoji, saveDrafts } from "./drafts.js";
+import { draft, draftRefsChanged, isAttachment, refEmoji, removeWorkspaceFile, saveDrafts } from "./drafts.js";
 import { histRows, historyPattern } from "./history.js";
 import { stripTools } from "./markdown.js";
 import { $ } from "./util.js";
@@ -59,14 +59,15 @@ export function transcriptOf(msgs, limit = 12000) {
 export function refChip(r, removable) {
   const c = document.createElement("span"); c.className = "ref" + (r.loading ? " loading" : "") + (r.failed ? " failed" : "");
   c.innerHTML = '<i aria-hidden="true"></i><b></b>'; c.firstChild.textContent = refEmoji(r); c.lastChild.textContent = r.title;
-  if (isUpload(r)) c.firstChild.innerHTML = '<svg width="14" height="14" aria-hidden="true"><use href="#i-attach"/></svg>';
+  if (isAttachment(r)) c.firstChild.innerHTML = '<svg width="14" height="14" aria-hidden="true"><use href="#i-attach"/></svg>';
   if (r.kind === "quote") c.firstChild.innerHTML = '<svg width="14" height="14" aria-hidden="true"><use href="#i-quote"/></svg>';
-  c.title = isUpload(r) ? r.failed || r.title : r.kind === "quote" ? r.title : "Chat attached as context";
+  c.title = isAttachment(r) ? r.failed || r.title : r.kind === "quote" ? r.title : "Chat attached as context";
   if (removable) {
     const x = document.createElement("button"); x.type = "button"; x.className = "x"; x.setAttribute("aria-label", "Remove " + r.title); x.title = "Remove"; x.innerHTML = '<svg width="13" height="13"><use href="#i-x"/></svg>';
     x.onclick = () => {
       const d = draft();
       d.refs = d.refs.filter((a) => a !== r);
+      removeWorkspaceFile(r);
       $("fileStatus").textContent = ""; draftRefsChanged(d); input.focus();
     };
     c.appendChild(x);
@@ -79,17 +80,21 @@ export function renderRefs() {
 }
 export function takeRefs() {
   const d = draft();
-  const out = d.refs.filter((r) => !r.failed && !r.loading).map(({ key, kind, title, name, sub, ctx, size, cut }) => ({ key, kind, title, name, sub, ctx, size, cut }));
+  const out = d.refs.filter((r) => !r.failed && !r.loading).map(({ key, kind, title, name, sub, ctx, size, cut, path }) => ({ key, kind, title, name, sub, ctx, size, cut, path }));
   d.refs = []; $("fileStatus").textContent = ""; draftRefsChanged(d);
   return out;
 }
+const sizeText = (bytes) => bytes >= 1024 * 1024 ? (bytes / (1024 * 1024)).toFixed(1) + " MiB" : Math.max(1, Math.ceil(bytes / 1024)) + " KiB";
 // What the model reads in front of the message
 export function refPrefix(m, uploads) {
-  const refs = (m.refs || []).filter((r) => ["chat", "image", "file", "quote"].includes(r.kind)); // skill and goal attachments from earlier versions are dropped
+  const refs = (m.refs || []).filter((r) => ["chat", "image", "file", "upload", "quote"].includes(r.kind)); // skill and goal attachments from earlier versions are dropped
   if (!refs.length) return "";
   return refs.map((r) => {
     if (r.kind === "image") return "[Image attachment: " + JSON.stringify(r.title) + "]";
     if (r.kind === "quote") return "[Quoted reply to use as context]\n" + r.ctx + (r.cut ? "\n[Quote shortened]" : "") + "\n[End quote]";
+    if (r.kind === "upload") {
+      return "[File attachment: " + JSON.stringify(r.title) + ", " + sizeText(r.size) + ". It is not shown here: it is saved in the workspace at " + JSON.stringify(r.path) + " (read-only; copy it to change it). Open it with your shell if the request needs it.]";
+    }
     if (r.kind === "file") {
       const header = "[Text attachment: " + JSON.stringify(r.title) + "]";
       return uploads.has(r.key) ? header + "\n" + uploads.get(r.key) + "\n[End of text attachment]" : header;
