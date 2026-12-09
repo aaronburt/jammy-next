@@ -1,0 +1,7 @@
+{
+  "plugins": {
+    "persistence": { "enabled": false },
+    "youtube": { "enabled": false },
+    "vnc": { "enabled": false }
+  }
+}

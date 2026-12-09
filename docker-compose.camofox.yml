@@ -1,0 +1,33 @@
+services:
+  workspace:
+    image: jammy-workspace:camofox
+    pull_policy: never
+    build:
+      context: workspace
+      target: workspace-camofox
+    environment:
+      CAMOFOX_BASE_URL: http://camofox:9377
+      CAMOFOX_ACCESS_KEY: ${CAMOFOX_ACCESS_KEY:?set CAMOFOX_ACCESS_KEY in .env}
+    networks:
+      - default
+      - browser
+    depends_on:
+      - camofox
+
+  camofox:
+    build: browser
+    image: jammy-camofox:local
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    environment:
+      CAMOFOX_ACCESS_KEY: ${CAMOFOX_ACCESS_KEY:?set CAMOFOX_ACCESS_KEY in .env}
+      CAMOFOX_CRASH_REPORT_ENABLED: "false"
+    networks:
+      - browser
+    shm_size: 512m
+    mem_limit: 2g
+    pids_limit: 512
+
+networks:
+  browser:

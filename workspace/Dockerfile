@@ -1,6 +1,9 @@
 # The workspace: a long-lived Ubuntu box where the agent works. It runs the agent sidecar (Pydantic AI) and the shell
 # the agent uses. `agent` has passwordless sudo so any tool can be installed. There is no Docker socket in here.
-FROM ubuntu:24.04
+FROM node:22-bookworm-slim AS camofox-adapter
+RUN npm install --prefix /opt/camofox --omit=dev @askjo/camofox-browser-mcp@1.19.0
+
+FROM ubuntu:24.04 AS workspace-base
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYDANTIC_AI_NO_BANNER=1 \
@@ -24,3 +27,12 @@ WORKDIR /workspace
 EXPOSE 9000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s CMD curl -fsS http://127.0.0.1:9000/healthz >/dev/null || exit 1
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/jammy-workspace"]
+
+FROM workspace-base AS workspace-camofox
+USER root
+COPY --from=camofox-adapter /usr/local/bin/node /usr/local/bin/node
+COPY --from=camofox-adapter /opt/camofox /opt/camofox
+RUN /opt/sidecar/bin/pip install --no-cache-dir 'pydantic-ai-slim[openai,mcp]>=2,<3'
+USER agent
+
+FROM workspace-base AS workspace

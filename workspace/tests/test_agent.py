@@ -1,5 +1,8 @@
 import json
+import shlex
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -170,12 +173,18 @@ class FakeBackend:
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
+        # Shell jobs run in the workspace folder; /workspace only exists inside the container.
+        self.work = tempfile.TemporaryDirectory()
+        self._workspace = agent_module.WORKSPACE
+        agent_module.WORKSPACE = self.work.name
         model, self.seen = scripted("Hello there")
         self.client = TestClient(create_app(FakeBackend(model, Memory(Path(self.dir.name)))))
         self.auth = {"Authorization": f"Bearer {TOKEN}"}
 
     def tearDown(self):
+        agent_module.WORKSPACE = self._workspace
         self.dir.cleanup()
+        self.work.cleanup()
 
     def test_nothing_works_without_the_token(self):
         body = {"messages": [{"role": "user", "content": "hi"}]}
@@ -204,6 +213,78 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(all(session.startswith("ses_") for session in sessions))
         self.assertEqual(sessions[0], sessions[1])
         self.assertNotEqual(sessions[0], sessions[2])
+
+    def test_background_shell_releases_the_chat_and_can_be_cancelled(self):
+        job_id = ""
+        model, _ = scripted(
+            ("shell", {"command": "printf job-ready; sleep 30", "background": True}),
+            "Started.",
+            lambda: ("shell_status", {"job_id": job_id}),
+            "Checked.",
+        )
+        with TestClient(create_app(FakeBackend(model, Memory(Path(self.dir.name))))) as client:
+            body = {"chat_id": "background-chat", "messages": [{"role": "user", "content": "start the job"}]}
+            response = client.post("/reply", json=body, headers=self.auth)
+            events = frames(response.text)
+            job_id = next(data["job_id"] for event, data in events if event == "tool.end")
+            self.assertEqual(events[-1], ("done", {}))
+            url = f"/shell-jobs/{job_id}"
+            self.assertEqual(client.get(url).status_code, 401)
+            self.assertEqual(client.delete(url).status_code, 401)
+
+            body["messages"] = [{"role": "user", "content": "check the job"}]
+            check = frames(client.post("/reply", json=body, headers=self.auth).text)
+            result = next(data["output"] for event, data in check if event == "tool.end")
+            self.assertEqual(json.loads(result)["status"], "running")
+            self.assertEqual(check[-1], ("done", {}))
+            for _ in range(40):
+                job = client.get(url, headers=self.auth).json()
+                if job["output"] == "job-ready":
+                    break
+                time.sleep(0.025)
+            self.assertEqual(job["output"], "job-ready")
+            self.assertIn(client.delete(url, headers=self.auth).json()["status"], ("cancelling", "cancelled"))
+            for _ in range(40):
+                job = client.get(url, headers=self.auth).json()
+                if job["status"] == "cancelled":
+                    break
+                time.sleep(0.025)
+            self.assertEqual(job["status"], "cancelled")
+            self.assertEqual(job["output"], "job-ready")
+
+    def test_background_job_calls_the_model_after_exit_without_a_status_request(self):
+        release = Path(self.dir.name) / "release"
+        notified = threading.Event()
+        observed = []
+        command = f"until test -f {shlex.quote(str(release))}; do sleep 0.02; done; printf callback-ready"
+        model, seen = scripted(("shell", {"command": command, "background": True}), "Started.")
+
+        async def notify(messages, info: AgentInfo):
+            observed.append((messages, info))
+            notified.set()
+            return ModelResponse(parts=[TextPart(content="The job finished with callback-ready.")])
+
+        model = FunctionModel(notify, stream_function=model.stream_function)
+        with TestClient(create_app(FakeBackend(model, Memory(Path(self.dir.name))))) as client:
+            body = {"chat_id": "callback-chat", "messages": [{"role": "user", "content": "Report the result when done"}]}
+            events = frames(client.post("/reply", json=body, headers=self.auth).text)
+            job_id = next(data["job_id"] for event, data in events if event == "tool.end")
+            self.assertFalse(notified.is_set())
+            release.touch()
+            self.assertTrue(notified.wait(5))
+            for _ in range(40):
+                job = client.get(f"/shell-jobs/{job_id}", headers=self.auth).json()
+                if not job["reply_pending"]:
+                    break
+                time.sleep(0.025)
+            self.assertEqual(job["status"], "succeeded")
+            self.assertEqual(job["reply"], "The job finished with callback-ready.")
+            messages, info = observed[0]
+            self.assertIn("callback-ready", messages[-1].parts[-1].content)
+            self.assertIn("Report the result when done", messages[-1].parts[-1].content)
+            self.assertEqual(info.function_tools, [])
+            self.assertEqual(info.model_settings["extra_headers"], seen[0][1].model_settings["extra_headers"])
+            self.assertEqual(len(observed), 1)
 
     def test_complete_returns_the_text_and_cannot_use_tools(self):
         response = self.client.post("/complete", json={"messages": [{"role": "user", "content": "hi"}]}, headers=self.auth)

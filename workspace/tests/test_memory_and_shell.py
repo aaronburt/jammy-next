@@ -87,12 +87,14 @@ class ShellTests(unittest.IsolatedAsyncioTestCase):
     async def test_the_sidecars_secrets_are_not_in_the_commands_environment(self):
         os.environ["MODEL_API_KEY"] = "sk-secret"
         os.environ["WORKSPACE_TOKEN"] = "tok"
+        os.environ["CAMOFOX_ACCESS_KEY"] = "browser-secret"
         try:
             out = await shell.run("env", 10, "/tmp")
         finally:
-            del os.environ["MODEL_API_KEY"], os.environ["WORKSPACE_TOKEN"]
+            del os.environ["MODEL_API_KEY"], os.environ["WORKSPACE_TOKEN"], os.environ["CAMOFOX_ACCESS_KEY"]
         self.assertNotIn("sk-secret", out)
         self.assertNotIn("WORKSPACE_TOKEN", out)
+        self.assertNotIn("CAMOFOX_ACCESS_KEY", out)
 
     async def test_stopping_a_reply_kills_the_running_command(self):
         marker = tempfile.mktemp()

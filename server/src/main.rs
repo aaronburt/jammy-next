@@ -124,6 +124,7 @@ fn rocket() -> _ {
         .mount("/assets", FileServer::from(web.join("assets")))
         .manage(workspace)
         .mount("/api/complete", routes![workspace::complete])
+        .mount("/api/shell-jobs", routes![workspace::read_shell_job, workspace::cancel_shell_job])
         .manage(replies::Replies::default())
         .mount("/api/reply", routes![replies::start, replies::read, replies::stop])
         .mount("/api/outputs", routes![outputs::download])

@@ -3,6 +3,7 @@ import { accessUploads, chatFiles, imageLimit, imageUrl, isUpload, loadUploads, 
 import { abortFollow } from "./followups.js";
 import { open } from "./history.js";
 import { normalizeOutputs } from "./outputs.js";
+import { normalizeShellJobs, normalizeShellUpdates } from "./shell-jobs.js";
 import { active, replies } from "./state.js";
 import { writeChats } from "./storage.js";
 import { $, isPrivateKey, privateKey, uid } from "./util.js";
@@ -89,6 +90,11 @@ function transferChat(raw) {
     if (m.error) out.error = "An error occurred on the other device.";
     const outputs = normalizeOutputs(m.outputs);
     if (outputs) out.outputs = outputs;
+    const jobs = normalizeShellJobs(m.shellJobs);
+    if (jobs.length) {
+      out.shellJobs = jobs;
+      out.shellUpdates = normalizeShellUpdates(m);
+    }
     if (m.tk) out.tk = timing(m.tk);
     if (m.full && typeof m.full === "object") out.full = Object.fromEntries(Object.entries(m.full).filter(([key, value]) => /^\d+$/.test(key) && typeof value === "string"));
     if (Array.isArray(m.follow)) out.follow = m.follow.filter((item) => typeof item === "string").slice(0, 3);
