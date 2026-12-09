@@ -360,6 +360,22 @@ button { cursor: pointer; }
 .output-file-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
 .output-file-name small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
 .output-file .btn, .output-dialog .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding-inline: 11px; text-decoration: none; color: var(--fg); }
+.shell-jobs:not([hidden]) { display: grid; gap: 8px; margin: 4px 0; min-width: 0; }
+.shell-job { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; }
+.shell-job-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; }
+.shell-job-title { flex: 1 1 12rem; min-width: 0; }
+.shell-job-title strong { display: block; font-size: 13px; }
+.shell-job-title code:not([hidden]) { display: block; font: 12px/1.5 var(--f-mono); color: var(--muted); overflow-wrap: anywhere; }
+.shell-job-status { color: var(--muted); font-size: 12px; }
+.shell-job[data-status="running"] .shell-job-status { color: var(--fg); font-weight: 600; }
+.shell-job-cancel { min-height: 44px; }
+.shell-job-cancel[hidden] { display: none; }
+.shell-job-update { border-top: 1px solid var(--line); padding: 10px 12px; font-size: 13px; overflow-wrap: anywhere; }
+.shell-job-update p { margin: 3px 0 0; white-space: pre-wrap; }
+.shell-job summary { min-height: 44px; border-top: 1px solid var(--line); padding: 12px; cursor: pointer; font-size: 13px; }
+.shell-job summary:hover { color: var(--muted); }
+.shell-job pre { margin: 0 12px 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; max-height: 220px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.55 var(--f-mono); }
+.shell-job-id { display: block; margin: 0 12px 10px; color: var(--muted); overflow-wrap: anywhere; }
 .output-dialog { width: min(820px, calc(100% - 24px)); max-height: min(90dvh, 900px); }
 .output-dialog h2 { overflow-wrap: anywhere; }
 .output-dialog footer { display: flex; justify-content: end; margin-block-start: 12px; }

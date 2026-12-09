@@ -2,14 +2,14 @@
 import { EFFORT } from "./config.js";
 import { normalizeOutputs } from "./outputs.js";
 import { settings } from "./state.js";
-import { esc } from "./util.js";
+import { esc, isPrivateKey } from "./util.js";
 
-function chatRequest(messages, signal, mood) {
+function chatRequest(messages, signal, mood, chatId) {
   const effort = EFFORT[mood] || "low";
   return {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), messages, stream: true, reasoning_effort: effort }),
+    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), chat_id: chatId, messages, stream: true, reasoning_effort: effort }),
   };
 }
 
@@ -32,7 +32,7 @@ export async function replayReply(m, messages, info, push, sink) {
     if (messages) {
       const start = new AbortController();
       const timer = setTimeout(() => start.abort(), 30000);
-      const init = chatRequest(messages, start.signal, info.mood);
+      const init = chatRequest(messages, start.signal, info.mood, info.convId);
       Object.assign(init.headers, headers);
       let response;
       try { response = await fetch(path, init).catch(() => null); }
@@ -85,7 +85,7 @@ export async function replayReply(m, messages, info, push, sink) {
               if (event.type === "start") {
                 ({ status } = event);
                 if (status >= 200 && status < 300) {
-                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full;
+                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.shellJobs;
                 }
               } else if (event.type === "data") {
                 sink.now = m.t + event.ms;
@@ -133,6 +133,11 @@ function handleEvent(block, push, sink) {
       const { id, tool, emoji, label, args } = JSON.parse(data.slice(6));
       sink.full(JSON.stringify({ id, tool, emoji, label, args }, null, 2));
       push(`\n\`${emoji} ${tool}${label ? ": " + label : ""}\`\n`);
+      break;
+    }
+    case "event: tool.end": {
+      const { job_id } = JSON.parse(data.slice(6));
+      if (isPrivateKey(job_id)) sink.job(job_id);
       break;
     }
   }

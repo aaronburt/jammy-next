@@ -29,7 +29,7 @@ These come from decisions the owner has already made. Don't reverse them in an i
   `X-Hermes-Session-Id`, `/api/sessions`). The old repo is reference only.
 - **Streamlined, not a clone.** Build the simplest thing that covers how Jammy was used. When in doubt, leave a feature
   out and add a line to [Out of scope](#out-of-scope).
-- **Three containers** (see `docs/docker.md`): `jammy` (Alpine, Rust/Rocket server, the only published port),
+- **Three core containers** (see `docs/docker.md`): `jammy` (Alpine, Rust/Rocket server, the only published port),
   `workspace` (Ubuntu, the Pydantic AI agent sidecar and its shell; reachable only from `jammy` with
   `WORKSPACE_TOKEN`) and `llm` (LiteLLM proxy; the only container with provider keys).
 - **Any model endpoint** goes through the LiteLLM proxy. The sidecar only speaks OpenAI-style to `http://llm:4000/v1`.
@@ -81,13 +81,15 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P3 Tool output in the tool pill](#p3-tool-output-in-the-tool-pill) · S · after P2
 - [ ] [P4 Thinking levels set the model's reasoning effort](#p4-thinking-levels-set-the-models-reasoning-effort) · S
 - [ ] [P5 Model list and connection test in Settings](#p5-model-list-and-connection-test-in-settings) · S
-- [ ] [P6 OpenCode Go compatibility](#p6-opencode-go-compatibility) · S
+- [x] [P6 OpenCode Go compatibility](#p6-opencode-go-compatibility) · S
 
 **Workspace**
 
 - [ ] [P7 Keep apt-installed packages when the workspace is recreated](#p7-keep-apt-installed-packages-when-the-workspace-is-recreated) · S
 - [ ] [P8 App updates update every container](#p8-app-updates-update-every-container) · M · after P7
 - [ ] [P9 MCP tools](#p9-mcp-tools) · M
+- [x] [P31 Background shell commands](#p31-background-shell-commands) · S
+- [x] [P32 Optional browser tools](#p32-optional-browser-tools) · S
 
 **Server-side chats and history**
 
@@ -162,7 +164,8 @@ daemon). Run them on a real Docker host and fix whatever breaks before building 
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` and open http://localhost:8080.
 
 The stack has been built and tested on Docker Desktop with LiteLLM and a mock OpenAI-compatible endpoint. The
-workspace entrypoint now keeps LF line endings in Windows checkouts. A smoke test with a live provider is still pending.
+workspace entrypoint now keeps LF line endings in Windows checkouts. P6 verified live replies and shell calls with
+OpenCode Go. The full P1 checklist still needs a live-provider run.
 
 **Done when:** each of these works, and the fixes are merged:
 - Asking "run `uname -a` and tell me the kernel" shows a 💻 tool line and a correct answer.
@@ -247,17 +250,17 @@ error; an empty field still means the server default (`MODEL_NAME`).
 
 ### P6 OpenCode Go compatibility
 
-**What:** OpenCode Go is the first provider the owner uses. Its docs ask third-party clients to send their own user
-agent and a stable `x-opencode-session` header per conversation, and they don't print the chat completions path.
+**What:** OpenCode Go requires a stable `x-opencode-session` header per conversation and asks third-party clients to
+identify themselves with their own user agent.
 
-**Where:** `workspace/sidecar/server.py` (`AsyncOpenAI(default_headers=...)` for the user agent, e.g.
-`jammy-next/<version>`, and a per-request `x-opencode-session` set from the chat id the server sends);
-`litellm/config.yaml` (forward those headers to the provider; check LiteLLM's docs for the current setting, such as
-`forward_client_headers_to_llm_api`); `.env.example` and `docs/docker.md` (the verified `LLM_API_BASE`).
+**Where:** `web/assets/js/stream.js` sends the chat ID; `workspace/sidecar/server.py` derives a stable LiteLLM
+session ID from it and generates independent IDs for helper calls. The native Go route in `litellm/config.yaml`
+forwards `x-opencode-session` and sets the user agent. [Docker setup](docker.md#choose-the-model-endpoint) has the
+verified base URL.
 
 **Done when:** with a Go key, a reply with a tool call works end to end; the provider receives the user agent and a
 session header that is the same for every turn of a chat and different between chats; the verified base URL is in
-`.env.example`. If the owner has no Go key yet, leave this unticked and note it in the PR.
+the Docker setup instructions.
 
 ## Workspace
 
@@ -310,6 +313,29 @@ volume, never `.env` of the jammy container).
 **Done when:** a configured MCP server's tools are called by the agent and shown as pills with output (P3); a server
 that fails to start produces one clear tool error and doesn't break replies; tool names are prefixed by server so two
 servers can't collide. Once P16 lands, MCP tools go through the safety policy.
+
+### P31 Background shell commands
+
+**What:** Let long shell commands run as jobs while the current chat continues. Short commands return their results
+to the model in the same turn.
+
+**Where:** `workspace/sidecar/shell.py` owns job lifetimes and bounded logs. A successful background launch carries
+its ID on `tool.end`. The server proxies status and cancellation and the page shows a card in the originating reply.
+
+**Done when:** a follow-up can finish in the same chat while the job runs, progress and logs survive a browser
+reload, and **Cancel job** stops the command. A completion callback writes one model update even if the browser
+is closed.
+
+### P32 Optional browser tools
+
+**What:** Provide an optional Camofox browser service with isolated sessions per chat. Jammy exposes navigation,
+page reading, link clicks, tab management, and screenshots through the Camofox MCP adapter.
+
+**Where:** `docker-compose.camofox.yml`, `browser/`, and `workspace/sidecar/browser.py`. Screenshots use the existing
+generated-file delivery path.
+
+**Done when:** an enabled deployment can open and read a page, follow a link, and attach a valid PNG from the
+browser. A separate chat sees a separate set of tabs, and the default deployment runs without the browser.
 
 ## Server-side chats and history
 

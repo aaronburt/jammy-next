@@ -1,6 +1,6 @@
 # Jammy in Docker
 
-Three containers. Only `jammy` publishes a port.
+Three containers by default. Only `jammy` publishes a port.
 
 ```
 browser ──► jammy :8080 ──► /              the page
@@ -95,7 +95,7 @@ The agent speaks the OpenAI chat format to the `llm` proxy and asks it for `MODE
 `litellm/config.yaml` forwards any model name to one OpenAI-compatible endpoint, set in `.env`:
 
 ```
-LLM_API_BASE=https://opencode.ai/zen/go/v1     # any OpenAI-compatible base URL (it ends in /v1)
+LLM_API_BASE=https://api.openai.com/v1
 LLM_API_KEY=...
 MODEL_NAME=...                                 # a model that endpoint serves, with no prefix
 ```
@@ -104,6 +104,35 @@ For Anthropic, Gemini, a local model, or several providers at once, add entries 
 comments in it show one) and set `MODEL_NAME` to the entry's `model_name`. Pass any extra provider key to the `llm`
 service in `docker-compose.yml`. Provider errors such as rate limits are shown in the chat as the provider sent
 them; neither the agent nor the proxy retries.
+
+For [OpenCode Go](https://opencode.ai/docs/console/harnesses/), use an OpenCode Console API key in `LLM_API_KEY` and
+set these values in `.env`:
+
+```dotenv
+LLM_API_BASE=https://opencode.ai/inference/go/openai/v1
+MODEL_NAME=opencode-go/glm-5.3-flash
+```
+
+The `opencode-go/` prefix selects LiteLLM's OpenCode Go route. Jammy sends a stable session ID for each chat, and
+LiteLLM forwards it to Go. With this base URL, select a Go model that supports Chat Completions and keep the prefix
+when overriding the model in the browser.
+
+## Browser tools
+
+Camofox runs in a separate container when you include `docker-compose.camofox.yml`. Its MCP adapter runs in
+the workspace and reaches Camofox over a dedicated Docker network. Each chat gets its own browser session. Jammy can navigate public HTTP
+and HTTPS pages, read their accessibility snapshots, click links and buttons, and attach screenshots to a reply.
+
+Generate a random `CAMOFOX_ACCESS_KEY` in `.env` and then start the browser-enabled configuration:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.camofox.yml up -d --build
+```
+
+The Camofox API is reachable by the workspace on the Docker network. Cookies and tabs are temporary. Restarting
+the Camofox service closes its tabs. Screenshots use Jammy's shared generated-file volume.
+
+The browser image pins Playwright to 1.64.1 for compatibility with the Camoufox engine bundled by Camofox 1.19.0.
 
 ## The workspace and memory
 
@@ -118,8 +147,14 @@ on every turn, saves facts with `remember`, opens one with `recall` and deletes 
 so you can read or edit them: `docker compose exec workspace ls /memory`. The index is rebuilt when a memory changes
 and when the workspace starts.
 
-**Shell**: one bash command at a time as `agent`, in `/workspace`, with a timeout (120 seconds by default, 15
-minutes at most) and the output cut to the first 8 KB and last 12 KB. Stopping a reply kills the running command.
+**Shell** runs bash as `agent` in `/workspace`, with a timeout of 120 seconds by default and 15 minutes at most.
+Jammy keeps the first 8 KB and last 12 KB of output. Short commands run in the foreground, and stopping a reply
+kills its foreground command. Ask Jammy to run a long command in the background to keep chatting while it runs.
+The job card shows its status, live logs, and a **Cancel job** button. When the command exits, Jammy makes one
+model call to write an update in that card. This works with the browser closed. Ask for a silent background run
+to skip the update, or ask Jammy for its status at any time. The workspace supports up to eight active jobs and
+keeps the latest 64 jobs in memory. Restarting the workspace ends its jobs and clears their logs.
+
 The shell's environment has none of the sidecar's secrets. Nothing asks for approval: the container is the
 boundary. It can use the internet and reach the other containers on the Compose network, but not the host. Anything
 it does inside the container is allowed, including with `sudo`.

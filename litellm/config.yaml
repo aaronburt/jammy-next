@@ -12,6 +12,13 @@
 #
 # then set MODEL_NAME=claude in .env (and pass ANTHROPIC_API_KEY to the llm service in docker-compose.yml).
 model_list:
+  - model_name: "opencode-go/*"
+    litellm_params:
+      model: opencode_go/*
+      api_base: os.environ/LLM_API_BASE
+      api_key: os.environ/LLM_API_KEY
+      extra_headers:
+        User-Agent: jammy-next
   - model_name: "*"
     litellm_params:
       model: openai/*
