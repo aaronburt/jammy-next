@@ -17,6 +17,7 @@ A chat window with a jam-jar personality. One small Rust (Rocket) container serv
 - **Branch here** opens a separate chat with the conversation up to the selected message, including attachments.
 - **File attachments** accept UTF-8 text files and PNG, JPEG, WebP, or GIF images. Use the paperclip, paste a screenshot, or drop files on the composer.
 - **Generated files** appear below the reply, with downloads and previews for PDF, common images, and text files. [Set up the shared output folder](docs/docker.md#generated-files).
+- **Browser tools** are available with the optional Camofox container. Jammy can read public pages, follow links, and attach screenshots. [Enable Camofox](docs/docker.md#browser-tools).
 - **Question cards** appear when Jammy offers distinct choices. Tap an option, including its recommendation when available, or write your own reply. If you already have a draft or attachments, tapping an answer adds the choice to your draft for review.
 - **Chat tools** include saved tasks, a preview of the next message's attachments, and an editable summary for starting a fresh chat. Saved tasks keep a prompt and thinking level in the browser.
 - **Reply actions** let you download replies as Markdown, save individual code blocks, or quote selected text into the composer.

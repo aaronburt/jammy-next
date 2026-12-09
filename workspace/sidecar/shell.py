@@ -13,7 +13,7 @@ MAX_ACTIVE_JOBS = 8
 MAX_JOBS = 64
 JobCallback = Callable[[str, str], Awaitable[str]]
 # Secrets the sidecar was started with are not handed to commands it runs.
-HIDDEN_PREFIXES = ("MODEL_", "WORKSPACE_", "JAMMY_")
+HIDDEN_PREFIXES = ("MODEL_", "WORKSPACE_", "JAMMY_", "CAMOFOX_")
 
 
 def command_env() -> dict[str, str]:

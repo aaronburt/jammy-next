@@ -173,12 +173,18 @@ class FakeBackend:
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
+        # Shell jobs run in the workspace folder; /workspace only exists inside the container.
+        self.work = tempfile.TemporaryDirectory()
+        self._workspace = agent_module.WORKSPACE
+        agent_module.WORKSPACE = self.work.name
         model, self.seen = scripted("Hello there")
         self.client = TestClient(create_app(FakeBackend(model, Memory(Path(self.dir.name)))))
         self.auth = {"Authorization": f"Bearer {TOKEN}"}
 
     def tearDown(self):
+        agent_module.WORKSPACE = self._workspace
         self.dir.cleanup()
+        self.work.cleanup()
 
     def test_nothing_works_without_the_token(self):
         body = {"messages": [{"role": "user", "content": "hi"}]}

@@ -1,6 +1,6 @@
 # Jammy in Docker
 
-Three containers. Only `jammy` publishes a port.
+Three containers by default. Only `jammy` publishes a port.
 
 ```
 browser ──► jammy :8080 ──► /              the page
@@ -116,6 +116,23 @@ MODEL_NAME=opencode-go/glm-5.3-flash
 The `opencode-go/` prefix selects LiteLLM's OpenCode Go route. Jammy sends a stable session ID for each chat, and
 LiteLLM forwards it to Go. With this base URL, select a Go model that supports Chat Completions and keep the prefix
 when overriding the model in the browser.
+
+## Browser tools
+
+Camofox runs in a separate container when you include `docker-compose.camofox.yml`. Its MCP adapter runs in
+the workspace and reaches Camofox over a dedicated Docker network. Each chat gets its own browser session. Jammy can navigate public HTTP
+and HTTPS pages, read their accessibility snapshots, click links and buttons, and attach screenshots to a reply.
+
+Generate a random `CAMOFOX_ACCESS_KEY` in `.env` and then start the browser-enabled configuration:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.camofox.yml up -d --build
+```
+
+The Camofox API is reachable by the workspace on the Docker network. Cookies and tabs are temporary. Restarting
+the Camofox service closes its tabs. Screenshots use Jammy's shared generated-file volume.
+
+The browser image pins Playwright to 1.64.1 for compatibility with the Camoufox engine bundled by Camofox 1.19.0.
 
 ## The workspace and memory
 

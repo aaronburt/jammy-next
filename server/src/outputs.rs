@@ -55,6 +55,7 @@ impl Outputs {
             Value::Array(parts) => parts.insert(0, json!({ "type": "text", "text": note })),
             _ => return None,
         }
+        request["output_id"] = json!(&id);
         Some((id, serde_json::to_vec(&request).ok()?))
     }
 
