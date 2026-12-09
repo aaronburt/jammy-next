@@ -10,6 +10,7 @@ from pydantic_ai import (
     ThinkingPart, ThinkingPartDelta, UserPromptPart,
 )
 from pydantic_ai.exceptions import ModelRetry
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
 from . import shell as shell_runner
@@ -164,12 +165,15 @@ def tool_label(name: str, args: dict[str, Any]) -> str:
 TOOL_EMOJI = {"shell": "💻", "remember": "🧠", "recall": "🧠", "forget": "🧠"}
 
 
-async def stream_reply(agent: Agent[Deps, str], memory: Memory, messages: Any) -> AsyncIterator[str]:
+async def stream_reply(
+    agent: Agent[Deps, str], memory: Memory, messages: Any, model_settings: ModelSettings | None = None,
+) -> AsyncIterator[str]:
     system, history, prompt = parse_request(messages)
     instructions = (system + "\n\n" if system else "") + WORKSPACE_PROMPT.format(workspace=WORKSPACE, memory_index=memory.index())
     try:
         async with agent.run_stream_events(
             prompt, message_history=history, instructions=instructions, deps=Deps(memory),
+            model_settings=model_settings,
             usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
         ) as events:
             async for event in events:

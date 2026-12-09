@@ -81,7 +81,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P3 Tool output in the tool pill](#p3-tool-output-in-the-tool-pill) · S · after P2
 - [ ] [P4 Thinking levels set the model's reasoning effort](#p4-thinking-levels-set-the-models-reasoning-effort) · S
 - [ ] [P5 Model list and connection test in Settings](#p5-model-list-and-connection-test-in-settings) · S
-- [ ] [P6 OpenCode Go compatibility](#p6-opencode-go-compatibility) · S
+- [x] [P6 OpenCode Go compatibility](#p6-opencode-go-compatibility) · S
 
 **Workspace**
 
@@ -162,7 +162,8 @@ daemon). Run them on a real Docker host and fix whatever breaks before building 
 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` and open http://localhost:8080.
 
 The stack has been built and tested on Docker Desktop with LiteLLM and a mock OpenAI-compatible endpoint. The
-workspace entrypoint now keeps LF line endings in Windows checkouts. A smoke test with a live provider is still pending.
+workspace entrypoint now keeps LF line endings in Windows checkouts. P6 verified live replies and shell calls with
+OpenCode Go. The full P1 checklist still needs a live-provider run.
 
 **Done when:** each of these works, and the fixes are merged:
 - Asking "run `uname -a` and tell me the kernel" shows a 💻 tool line and a correct answer.
@@ -247,17 +248,17 @@ error; an empty field still means the server default (`MODEL_NAME`).
 
 ### P6 OpenCode Go compatibility
 
-**What:** OpenCode Go is the first provider the owner uses. Its docs ask third-party clients to send their own user
-agent and a stable `x-opencode-session` header per conversation, and they don't print the chat completions path.
+**What:** OpenCode Go requires a stable `x-opencode-session` header per conversation and asks third-party clients to
+identify themselves with their own user agent.
 
-**Where:** `workspace/sidecar/server.py` (`AsyncOpenAI(default_headers=...)` for the user agent, e.g.
-`jammy-next/<version>`, and a per-request `x-opencode-session` set from the chat id the server sends);
-`litellm/config.yaml` (forward those headers to the provider; check LiteLLM's docs for the current setting, such as
-`forward_client_headers_to_llm_api`); `.env.example` and `docs/docker.md` (the verified `LLM_API_BASE`).
+**Where:** `web/assets/js/stream.js` sends the chat ID; `workspace/sidecar/server.py` derives a stable LiteLLM
+session ID from it and generates independent IDs for helper calls. The native Go route in `litellm/config.yaml`
+forwards `x-opencode-session` and sets the user agent. [Docker setup](docker.md#choose-the-model-endpoint) has the
+verified base URL.
 
 **Done when:** with a Go key, a reply with a tool call works end to end; the provider receives the user agent and a
 session header that is the same for every turn of a chat and different between chats; the verified base URL is in
-`.env.example`. If the owner has no Go key yet, leave this unticked and note it in the PR.
+the Docker setup instructions.
 
 ## Workspace
 

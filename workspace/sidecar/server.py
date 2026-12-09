@@ -7,12 +7,15 @@
 import asyncio
 import hmac
 import os
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from openai import AsyncOpenAI
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.settings import ModelSettings
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -22,6 +25,14 @@ from .agent import BadRequest, Deps, build_agent, explain, parse_request, stream
 from .memory import Memory
 
 KEEPALIVE_SECONDS = 10
+
+
+def model_settings(chat_id: object = None) -> ModelSettings:
+    if isinstance(chat_id, str) and 0 < len(chat_id) <= 128 and chat_id.isascii():
+        session = sha256(chat_id.encode()).hexdigest()[:32]
+    else:
+        session = uuid4().hex
+    return ModelSettings(extra_headers={"x-litellm-session-id": f"ses_{session}"})
 
 
 def setting(name: str) -> str:
@@ -77,7 +88,7 @@ def create_app(backend: Any = None) -> Starlette:
 
             async def produce() -> None:
                 try:
-                    async for frame in stream_reply(agent, backend.memory, body["messages"]):
+                    async for frame in stream_reply(agent, backend.memory, body["messages"], model_settings(body.get("chat_id"))):
                         await queue.put(frame)
                 finally:
                     await queue.put(None)
@@ -110,7 +121,7 @@ def create_app(backend: Any = None) -> Starlette:
         try:
             result = await agent.run(
                 prompt, message_history=history, instructions=system or None,
-                deps=Deps(backend.memory),
+                deps=Deps(backend.memory), model_settings=model_settings(),
             )
         except Exception as e:  # noqa: BLE001
             return JSONResponse({"error": explain(e)}, status_code=502)

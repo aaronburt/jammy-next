@@ -41,6 +41,8 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 To update: `docker compose pull && docker compose up -d`.
 Jammy and the workspace use the same [reply event format](docs/events.md), so update both containers together.
 
+For OpenCode Go, see the [endpoint and model settings](docs/docker.md#choose-the-model-endpoint).
+
 The first time, GitHub keeps a new package private: on github.com open your profile > Packages > jammy-next > Package settings and set visibility to Public (or `docker login ghcr.io` first).
 
 ## Prebuilt image

@@ -194,11 +194,23 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
         self.assertEqual(frames(response.text), [("text", {"delta": "Hello "}), ("text", {"delta": "there "}), ("done", {})])
 
+    def test_reply_reuses_the_session_only_within_the_same_chat(self):
+        model, seen = scripted("First", "Second", "Third")
+        client = TestClient(create_app(FakeBackend(model, Memory(Path(self.dir.name)))))
+        for chat_id in ("alpha", "alpha", "beta"):
+            body = {"chat_id": chat_id, "messages": [{"role": "user", "content": "hi"}]}
+            self.assertEqual(client.post("/reply", json=body, headers=self.auth).status_code, 200)
+        sessions = [info.model_settings["extra_headers"]["x-litellm-session-id"] for _, info in seen]
+        self.assertTrue(all(session.startswith("ses_") for session in sessions))
+        self.assertEqual(sessions[0], sessions[1])
+        self.assertNotEqual(sessions[0], sessions[2])
+
     def test_complete_returns_the_text_and_cannot_use_tools(self):
         response = self.client.post("/complete", json={"messages": [{"role": "user", "content": "hi"}]}, headers=self.auth)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["text"].strip(), "Hello there")
         self.assertEqual(self.seen[0][1].function_tools, [])
+        self.assertTrue(self.seen[0][1].model_settings["extra_headers"]["x-litellm-session-id"].startswith("ses_"))
 
 
 if __name__ == "__main__":

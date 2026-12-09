@@ -95,7 +95,7 @@ The agent speaks the OpenAI chat format to the `llm` proxy and asks it for `MODE
 `litellm/config.yaml` forwards any model name to one OpenAI-compatible endpoint, set in `.env`:
 
 ```
-LLM_API_BASE=https://opencode.ai/zen/go/v1     # any OpenAI-compatible base URL (it ends in /v1)
+LLM_API_BASE=https://api.openai.com/v1
 LLM_API_KEY=...
 MODEL_NAME=...                                 # a model that endpoint serves, with no prefix
 ```
@@ -104,6 +104,18 @@ For Anthropic, Gemini, a local model, or several providers at once, add entries 
 comments in it show one) and set `MODEL_NAME` to the entry's `model_name`. Pass any extra provider key to the `llm`
 service in `docker-compose.yml`. Provider errors such as rate limits are shown in the chat as the provider sent
 them; neither the agent nor the proxy retries.
+
+For [OpenCode Go](https://opencode.ai/docs/console/harnesses/), use an OpenCode Console API key in `LLM_API_KEY` and
+set these values in `.env`:
+
+```dotenv
+LLM_API_BASE=https://opencode.ai/inference/go/openai/v1
+MODEL_NAME=opencode-go/glm-5.3-flash
+```
+
+The `opencode-go/` prefix selects LiteLLM's OpenCode Go route. Jammy sends a stable session ID for each chat, and
+LiteLLM forwards it to Go. With this base URL, select a Go model that supports Chat Completions and keep the prefix
+when overriding the model in the browser.
 
 ## The workspace and memory
 
