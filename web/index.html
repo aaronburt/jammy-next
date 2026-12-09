@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jammy</title>
+<link rel="stylesheet" href="/assets/jammy.css">
+<script id="jammy-config" type="application/json">{}</script>
+</head>
+<body>
+
+<svg class="sprite" width="0" height="0" aria-hidden="true">
+  <defs>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
+    <symbol id="i-hist" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/></g></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></g></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5" fill="currentColor"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16M4 16h10" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></g></symbol>
+    <symbol id="i-handoff" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 18H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2M2 19h9"/><rect x="14" y="11" width="7" height="10" rx="1.4"/></g></symbol>
+    <symbol id="i-attach" viewBox="0 0 24 24"><path d="m9 15 6.7-6.7a2.4 2.4 0 0 1 3.4 3.4l-8.2 8.2A4.2 4.2 0 0 1 5 14l9.1-9.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m-4-4 4 4 4-4M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 24 24"><path d="M10 7H5v6h5v-6Zm0 6c0 2.5-1.5 4-4 4m13-10h-5v6h5v-6Zm0 6c0 2.5-1.5 4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-branch" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9v6m0 0c0-5 2-8 9-8"/><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="7" r="3"/></g></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="m15 4 5 5-3 1-2 4v3l-3 1-6-6 1-3h3l4-2 1-3ZM5 19l4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></g></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></g></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="aura" aria-hidden="true"><i></i><i></i></div>
+
+<div class="app" id="app">
+  <nav class="dock" aria-label="Jammy">
+    <button class="home" id="homeBtn" type="button" aria-label="New chat" title="New chat"></button>
+    <button class="dock-btn" id="histBtn" type="button" aria-label="Chat history" aria-pressed="false"><svg width="20" height="20"><use href="#i-hist"/></svg><span class="tip">History</span></button>
+    <div class="spacer"></div>
+    <button class="dock-btn" id="themeBtn" type="button" aria-label="Theme"><svg width="19" height="19"><use href="#i-moon"/></svg><span class="tip" id="themeTip">Theme: system</span></button>
+    <button class="dock-btn" id="openSettings" type="button" aria-label="Settings"><svg width="19" height="19"><use href="#i-gear"/></svg><span class="tip">Settings</span></button>
+  </nav>
+
+
+  <main class="stage">
+    <div class="topbar">
+      <div class="title" id="chatTitle">New chat</div>
+      <button class="icon-btn handoff-button" id="handoffBtn" type="button" aria-label="Continue on another device" title="Continue on another device" hidden><svg width="20" height="20" aria-hidden="true"><use href="#i-handoff"/></svg></button>
+      <details class="chat-tools" id="chatTools">
+        <summary class="icon-btn" aria-label="Chat tools" title="Chat tools"><svg width="20" height="20" aria-hidden="true"><use href="#i-more"/></svg></summary>
+        <div class="chat-tools-menu">
+          <button id="savedTasksBtn" type="button">Saved tasks</button>
+          <button id="goalsBtn" type="button" hidden>Goals</button>
+          <button id="contextPreviewBtn" type="button">Preview context</button>
+          <button id="freshSummaryBtn" type="button" disabled>Start fresh with a summary</button>
+        </div>
+      </details>
+    </div>
+    <div id="bannerSlot"></div>
+    <div class="scroll" id="scroll" role="region" aria-label="Conversation" tabindex="-1"><div class="column" id="column"></div></div>
+    <div class="composer-wrap">
+      <button class="jump-latest" id="jumpLatest" type="button" hidden><svg width="15" height="15" aria-hidden="true"><use href="#i-up"/></svg>Jump to latest</button>
+      <form class="composer" id="composer">
+        <div class="mention" id="mention" role="listbox" aria-label="Attach a chat or skill" hidden></div>
+        <div class="inner">
+          <div class="refs" id="refs" hidden></div>
+          <div class="file-status" id="fileStatus" role="status"></div>
+          <textarea id="input" rows="1" placeholder="Ask Jammy anything…" aria-label="Message Jammy"></textarea>
+          <div class="bar">
+            <button class="icon-btn attach-file" id="attachFiles" type="button" aria-label="Attach files" title="Attach files"><svg width="20" height="20" aria-hidden="true"><use href="#i-attach"/></svg></button>
+            <input id="filePicker" type="file" aria-label="Files to attach" multiple hidden>
+            <div class="moods" id="moods" role="group" aria-label="Thinking profile">
+              <button class="mood" type="button" data-m="quick"><span class="mood-icon" aria-hidden="true">⚡</span>Quick</button>
+              <button class="mood" type="button" data-m="deep"><span class="mood-icon" aria-hidden="true">🧠</span>Balanced</button>
+              <button class="mood" type="button" data-m="critical"><span class="mood-icon" aria-hidden="true">⚖️</span>Smart</button>
+            </div>
+            <label class="permissions" id="permissionsField" hidden>
+              <select id="permissionsMode" aria-label="Tool permissions" title="Tool permissions" aria-describedby="permissionsNote">
+                <option value="auto">Auto</option>
+                <option value="turbo">Turbo</option>
+              </select>
+            </label>
+            <button class="icon-btn stop-reply" id="stopReplyBtn" type="button" aria-label="Stop" title="Stop this reply" hidden><svg width="17" height="17" aria-hidden="true"><use href="#i-stop"/></svg></button>
+            <button class="send" id="sendBtn" type="submit" aria-label="Send" disabled><svg width="19" height="19"><use href="#i-up"/></svg></button>
+          </div>
+          <p class="permissions-note" id="permissionsNote" role="status" hidden>Turbo skips Jammy’s tool checks.</p>
+        </div>
+      </form>
+    </div>
+  </main>
+  <aside class="history" id="history" aria-label="Chat history">
+    <div class="in">
+      <div class="head"><h2>Your chats</h2><span class="eyebrow" id="histCount"></span></div>
+      <input class="search" id="search" type="text" placeholder="Search chats" aria-label="Search chats">
+      <div class="hfilter" id="hfilter" role="group" aria-label="Show chats from" hidden>
+        <button type="button" data-f="all" aria-pressed="true">All</button>
+        <button type="button" data-f="jammy" aria-pressed="false">Jammy</button>
+        <button type="button" data-f="other" aria-pressed="false">Other apps</button>
+      </div>
+      <div class="hnote" id="hnote" hidden></div>
+      <div class="convs" id="convs"></div>
+    </div>
+  </aside>
+
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<dialog class="handoff-dialog" id="handoffDialog" aria-labelledby="handoffTitle">
+  <header>
+    <h2 id="handoffTitle">Continue on another device</h2>
+    <form method="dialog"><button class="icon-btn" aria-label="Close" autofocus><svg width="20" height="20" aria-hidden="true"><use href="#i-x"/></svg></button></form>
+  </header>
+  <p id="handoffStatus" role="status"></p>
+  <div id="handoffLinkFields" hidden>
+    <div class="field"><label for="handoffLink">Handoff link</label><input id="handoffLink" type="url" readonly></div>
+    <div class="handoff-actions">
+      <button class="btn primary" id="handoffCopy" type="button">Copy link</button>
+      <button class="btn" id="handoffShare" type="button" hidden>Share…</button>
+    </div>
+  </div>
+  <button class="btn" id="handoffRetry" type="button" hidden>Try again</button>
+  <p class="handoff-feedback" id="handoffFeedback" role="status"></p>
+</dialog>
+<dialog class="handoff-dialog work-dialog" id="workDialog" aria-labelledby="workTitle">
+  <header>
+    <h2 id="workTitle"></h2>
+    <form method="dialog"><button class="icon-btn" aria-label="Close" autofocus><svg width="20" height="20" aria-hidden="true"><use href="#i-x"/></svg></button></form>
+  </header>
+  <div id="workContent"></div>
+</dialog>
+<dialog class="handoff-dialog output-dialog" id="outputDialog" aria-labelledby="outputTitle">
+  <header>
+    <h2 id="outputTitle"></h2>
+    <form method="dialog"><button class="icon-btn" aria-label="Close preview" autofocus><svg width="20" height="20" aria-hidden="true"><use href="#i-x"/></svg></button></form>
+  </header>
+  <p id="outputStatus" role="status" hidden></p>
+  <div class="output-body" id="outputBody"></div>
+  <footer><a class="btn" id="outputDownload">Download</a></footer>
+</dialog>
+<aside class="drawer" id="drawer" hidden aria-label="Settings">
+  <header>
+    <h3>Settings</h3>
+    <button class="icon-btn" id="closeSettings" type="button" aria-label="Close settings"><svg width="20" height="20"><use href="#i-x"/></svg></button>
+  </header>
+  <div class="content">
+    <div class="update-settings" id="updateSettings" hidden>
+      <div class="group">App updates</div>
+      <div class="field">
+        <div class="row"><button class="btn" type="button" id="updateJammy" aria-describedby="updateStatus">Update Jammy</button></div>
+        <span class="help" id="updateStatus" role="status">Jammy may briefly restart to apply an update.</span>
+      </div>
+    </div>
+    <div class="group">Connection</div>
+    <div class="field">
+      <label for="sModel">Model name</label>
+      <input type="text" id="sModel" class="mono" placeholder="hermes-agent" spellcheck="false">
+    </div>
+    <div class="row"><button class="btn" type="button" id="testBtn">Test connection</button></div>
+    <div class="test-out" id="testOut" hidden></div>
+    <div class="field" id="toolSafetyStatus" hidden>
+      <b>Tool permissions</b>
+      <span class="help">Choose Auto or Turbo in the composer. Auto checks actions against the server policy and shows approval cards in the live reply.</span>
+    </div>
+    <div class="group">History</div>
+    <label class="switch"><input type="checkbox" id="sKeep"><div><b>Keep Jammy chats in Hermes</b><span>Tags every chat Jammy starts with its own Hermes session (named <code>jammy-…</code>). Hermes keeps it, and History can tell which chats began here. Needs a Hermes with the sessions API.</span></div></label>
+    <label class="switch"><input type="checkbox" id="sShow"><div><b>Show Hermes sessions in History</b><span>Lists Hermes's own sessions next to Jammy's chats, including ones from the terminal or messaging apps. Those open read-only; reply to carry on as a new Jammy chat.</span></div></label>
+    <div class="group">Model context</div>
+    <label class="switch"><input type="checkbox" id="sCompact"><div><b>Auto-compact</b><span>Gradually shorten older context as the model's context fills up. Requires the Jammy context engine on your Hermes server.</span></div></label>
+    <div class="field" id="compactTailField" hidden>
+      <label for="sCompactKeep">Keep recent messages in full</label>
+      <input type="number" id="sCompactKeep" min="4" max="60" step="1" value="20" aria-describedby="compactScope">
+      <span class="help" id="compactScope"></span>
+    </div>
+    <div class="group">Personality</div>
+    <div class="field">
+      <label for="sName">What should Jammy call you?</label>
+      <input type="text" id="sName" placeholder="Your name (optional)">
+    </div>
+    <label class="switch"><input type="checkbox" id="sGreet"><div><b>Fresh greetings</b><span>Jammy writes the home-screen greeting and starter ideas from the time of day and your recent chats. Sends your recent chat titles to Hermes.</span></div></label>
+    <div class="field">
+      <label for="sThink">Thinking and tool calls in replies</label>
+      <select id="sThink"><option value="auto">Auto: thinking open while it thinks, then folded; tools folded</option><option value="closed">Always collapsed</option><option value="open">Always open</option></select>
+    </div>
+    <label class="switch"><input type="checkbox" id="sFollow"><div><b>Follow-up suggestions</b><span>After each reply, Jammy suggests questions you might ask next. Sends that question and answer to Hermes.</span></div></label>
+    <label class="switch"><input type="checkbox" id="sPersona"><div><b>Speak as Jammy</b><span>Sends the persona as a system message. Thinking profiles are sent either way.</span></div></label>
+    <div class="field">
+      <label for="sPrompt">Jammy's persona</label>
+      <textarea id="sPrompt"></textarea>
+    </div>
+  </div>
+  <footer>
+    <button class="btn" type="button" id="cancelSettings">Cancel</button>
+    <button class="btn primary" type="button" id="saveSettings">Save</button>
+  </footer>
+</aside>
+
+<script src="/assets/vendor/marked.min.js"></script>
+<script src="/assets/vendor/purify.min.js"></script>
+<script type="module" src="/assets/js/main.js"></script>
+</body>
+</html>
