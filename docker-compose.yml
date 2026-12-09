@@ -1,12 +1,65 @@
+# Three containers. Only `jammy` publishes a port.
+#   jammy      the page and the Rust server (Alpine)
+#   workspace  the agent and its shell, an Ubuntu box with sudo. Reachable only from jammy.
+#   llm        a LiteLLM proxy to the model provider. It holds the provider key; the workspace only has a proxy key.
+# Each service lists the variables it needs, so a secret reaches only the container that uses it.
 services:
   jammy:
-    image: ghcr.io/aaronburt/jammy:latest
+    image: ghcr.io/aaronburt/jammy-next:latest
     pull_policy: always
     container_name: jammy
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
-    env_file:
-      - .env
+    environment:
+      WORKSPACE_URL: http://workspace:9000
+      WORKSPACE_TOKEN: ${WORKSPACE_TOKEN:?set WORKSPACE_TOKEN in .env}
+      JAMMY_FILES_DIR: /files
+      JAMMY_WORKSPACE_FILES_DIR: /files
+      JAMMY_UPDATER_URL: ${JAMMY_UPDATER_URL:-}
+      JAMMY_UPDATER_TOKEN: ${JAMMY_UPDATER_TOKEN:-}
+    volumes:
+      - files:/files:ro
+    depends_on:
+      - workspace
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  workspace:
+    image: ghcr.io/aaronburt/jammy-next-workspace:latest
+    pull_policy: always
+    container_name: jammy-workspace
+    restart: unless-stopped
+    environment:
+      WORKSPACE_TOKEN: ${WORKSPACE_TOKEN:?set WORKSPACE_TOKEN in .env}
+      MODEL_BASE_URL: http://llm:4000/v1
+      MODEL_API_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      MODEL_NAME: ${MODEL_NAME:?set MODEL_NAME in .env}
+    volumes:
+      - home:/home/agent
+      - workspace:/workspace
+      - memory:/memory
+      - files:/files
+    depends_on:
+      - llm
+    # The agent can run anything in here, so cap what a runaway command can take from the host.
+    mem_limit: 4g
+    pids_limit: 1024
+
+  llm:
+    image: ghcr.io/berriai/litellm:v1.113.0
+    container_name: jammy-llm
+    restart: unless-stopped
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      LLM_API_BASE: ${LLM_API_BASE:?set LLM_API_BASE in .env}
+      LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
+    volumes:
+      - ./litellm/config.yaml:/app/config.yaml:ro
+
+volumes:
+  home:
+  workspace:
+  memory:
+  files:

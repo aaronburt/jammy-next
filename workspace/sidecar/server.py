@@ -1,0 +1,130 @@
+"""The workspace sidecar's HTTP side. Only the jammy container talks to it, with a shared bearer token.
+
+  POST /reply     Jammy's chat request -> server-sent events (the agent's reply, tool lines included)
+  POST /complete  one-shot completion without tools, for greetings, follow-ups and summaries
+  GET  /healthz
+"""
+import asyncio
+import hmac
+import os
+from pathlib import Path
+from typing import Any
+
+from openai import AsyncOpenAI
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from starlette.routing import Route
+
+from .agent import BadRequest, Deps, build_agent, explain, parse_request, stream_reply
+from .memory import Memory
+
+KEEPALIVE_SECONDS = 10
+
+
+def setting(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise SystemExit(f"jammy-workspace: {name} is not set")
+    return value
+
+
+class Backend:
+    """The model endpoint: an OpenAI-compatible URL, normally the LiteLLM proxy container, which is what lets any provider
+    be used (MODEL_BASE_URL, MODEL_API_KEY and MODEL_NAME)."""
+
+    def __init__(self) -> None:
+        self.token = setting("WORKSPACE_TOKEN")
+        self.model_name = setting("MODEL_NAME")
+        # No automatic retries: a rate limit or other provider error is shown as it comes.
+        client = AsyncOpenAI(base_url=setting("MODEL_BASE_URL"), api_key=setting("MODEL_API_KEY"), max_retries=0)
+        self.provider = OpenAIProvider(openai_client=client)
+        self.memory = Memory(Path(os.environ.get("MEMORY_DIR", "/memory")))
+
+    def model(self, name: str | None) -> OpenAIChatModel:
+        return OpenAIChatModel(name or self.model_name, provider=self.provider)
+
+
+def create_app(backend: Any = None) -> Starlette:
+    backend = backend or Backend()
+
+    def authorised(request: Request) -> bool:
+        sent = request.headers.get("authorization", "")
+        return hmac.compare_digest(sent.encode(), f"Bearer {backend.token}".encode())
+
+    async def read(request: Request) -> dict[str, Any]:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise BadRequest("the body must be a JSON object")
+        return body
+
+    async def reply(request: Request):
+        if not authorised(request):
+            return PlainTextResponse("unauthorised", status_code=401)
+        try:
+            body = await read(request)
+            parse_request(body.get("messages"))
+        except (BadRequest, ValueError) as e:
+            return PlainTextResponse(str(e), status_code=400)
+        agent = build_agent(backend.model(body.get("model")))
+
+        async def events():
+            # A producer task feeds a queue so keepalives can go out while a long command runs. When the browser's
+            # reply is stopped, jammy closes this connection, this generator is cancelled, and so is the run.
+            queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+            async def produce() -> None:
+                try:
+                    async for frame in stream_reply(agent, backend.memory, body["messages"]):
+                        await queue.put(frame)
+                finally:
+                    await queue.put(None)
+
+            task = asyncio.create_task(produce())
+            try:
+                while True:
+                    try:
+                        frame = await asyncio.wait_for(queue.get(), KEEPALIVE_SECONDS)
+                    except asyncio.TimeoutError:
+                        yield ": keepalive\n\n"
+                        continue
+                    if frame is None:
+                        break
+                    yield frame
+            finally:
+                task.cancel()
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    async def complete(request: Request):
+        if not authorised(request):
+            return PlainTextResponse("unauthorised", status_code=401)
+        try:
+            body = await read(request)
+            system, history, prompt = parse_request(body.get("messages"))
+        except (BadRequest, ValueError) as e:
+            return PlainTextResponse(str(e), status_code=400)
+        agent = build_agent(backend.model(body.get("model")), tools=False)
+        try:
+            result = await agent.run(
+                prompt, message_history=history, instructions=system or None,
+                deps=Deps(backend.memory),
+            )
+        except Exception as e:  # noqa: BLE001
+            return JSONResponse({"error": explain(e)}, status_code=502)
+        return JSONResponse({"text": result.output})
+
+    async def healthz(_: Request):
+        return PlainTextResponse("ok\n")
+
+    return Starlette(routes=[
+        Route("/reply", reply, methods=["POST"]),
+        Route("/complete", complete, methods=["POST"]),
+        Route("/healthz", healthz),
+    ])
+
+
+def app_from_env() -> Starlette:
+    return create_app()

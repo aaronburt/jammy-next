@@ -40,7 +40,7 @@ export function draftRefsChanged(d) {
   if (d === draft()) { renderRefs(); updateSend(); }
 }
 export const refsBlocked = () => draft().refs.some((r) => r.loading || r.failed);
-export const refEmoji = (r) => r.kind === "skill" ? "🧩" : r.kind === "goal" ? "◎" : "💬";
+export const refEmoji = () => "💬";
 export const isUpload = (r) => r.kind === "file" || r.kind === "image";
 export const messageText = () => input.value.trim() || (draft().refs.some(isUpload) ? "Review the attached files." : "");
 const imageType = /^image\/(?:png|jpeg|webp|gif)$/;

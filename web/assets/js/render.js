@@ -1,8 +1,8 @@
 // Rendering the open chat and the app chrome.
 import { updateSend } from "./composer.js";
-import { PROFILES, nativeGoals } from "./config.js";
+import { PROFILES, backend } from "./config.js";
 import { renderEmpty } from "./greetings.js";
-import { remoteNote, renderHistory } from "./history.js";
+import { renderHistory } from "./history.js";
 import { fillBot, msgEl } from "./messages.js";
 import { setPresence } from "./presence.js";
 import { renderQueue } from "./reply.js";
@@ -13,20 +13,16 @@ import { $ } from "./util.js";
 import { state } from "./state.js";
 
 export function renderChat() {
-  const c = active(); const rv = !!(c && c.remote);
+  const c = active();
   const top = state.restoredTop ?? scroller.scrollTop;
   const focusedHit = document.activeElement?.classList.contains("search-hit");
   state.restoredTop = undefined;
   $("chatTitle").textContent = c && (c.messages.length || rv) ? c.title : "New chat";
-  $("handoffBtn").hidden = !c?.messages.length || !!c.readonly;
-  column.classList.toggle("is-empty", !c || (!c.messages.length && !rv));
-  if (!c || (!c.messages.length && !rv)) renderEmpty();
+  $("handoffBtn").hidden = !c?.messages.length;
+  column.classList.toggle("is-empty", !c || !c.messages.length);
+  if (!c || !c.messages.length) renderEmpty();
   else {
     column.innerHTML = "";
-    if (rv) {
-      column.appendChild(remoteNote(c));
-      if (!c.messages.length) { const e = document.createElement("div"); e.className = "remote-state"; e.textContent = c.loading ? "Loading from Hermes…" : c.failed ? "Couldn't load this session: " + c.failed + "." : "This session has no messages."; column.appendChild(e); }
-    }
     c.messages.forEach((m, i) => {
       const element = msgEl(m, i, c);
       column.appendChild(element);
@@ -52,6 +48,6 @@ export function renderChrome() {
   $("themeTip").textContent = "Theme: " + state.theme;
   app.classList.toggle("hist-open", ui.hist);
   $("histBtn").setAttribute("aria-pressed", String(ui.hist));
-  $("goalsBtn").hidden = !nativeGoals;
+  $("backendNotice").hidden = backend;
 }
 export function renderAll() { renderChrome(); renderHistory(); renderChat(); updateSend(); if (!activeReply()) setPresence(""); }

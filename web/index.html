@@ -52,18 +52,18 @@
         <summary class="icon-btn" aria-label="Chat tools" title="Chat tools"><svg width="20" height="20" aria-hidden="true"><use href="#i-more"/></svg></summary>
         <div class="chat-tools-menu">
           <button id="savedTasksBtn" type="button">Saved tasks</button>
-          <button id="goalsBtn" type="button" hidden>Goals</button>
           <button id="contextPreviewBtn" type="button">Preview context</button>
           <button id="freshSummaryBtn" type="button" disabled>Start fresh with a summary</button>
         </div>
       </details>
     </div>
     <div id="bannerSlot"></div>
+    <div class="banner" id="backendNotice" role="status" hidden><span><b>No backend is configured.</b> Set WORKSPACE_URL and WORKSPACE_TOKEN in .env, then restart Jammy.</span></div>
     <div class="scroll" id="scroll" role="region" aria-label="Conversation" tabindex="-1"><div class="column" id="column"></div></div>
     <div class="composer-wrap">
       <button class="jump-latest" id="jumpLatest" type="button" hidden><svg width="15" height="15" aria-hidden="true"><use href="#i-up"/></svg>Jump to latest</button>
       <form class="composer" id="composer">
-        <div class="mention" id="mention" role="listbox" aria-label="Attach a chat or skill" hidden></div>
+        <div class="mention" id="mention" role="listbox" aria-label="Attach an earlier chat" hidden></div>
         <div class="inner">
           <div class="refs" id="refs" hidden></div>
           <div class="file-status" id="fileStatus" role="status"></div>
@@ -76,16 +76,9 @@
               <button class="mood" type="button" data-m="deep"><span class="mood-icon" aria-hidden="true">🧠</span>Balanced</button>
               <button class="mood" type="button" data-m="critical"><span class="mood-icon" aria-hidden="true">⚖️</span>Smart</button>
             </div>
-            <label class="permissions" id="permissionsField" hidden>
-              <select id="permissionsMode" aria-label="Tool permissions" title="Tool permissions" aria-describedby="permissionsNote">
-                <option value="auto">Auto</option>
-                <option value="turbo">Turbo</option>
-              </select>
-            </label>
             <button class="icon-btn stop-reply" id="stopReplyBtn" type="button" aria-label="Stop" title="Stop this reply" hidden><svg width="17" height="17" aria-hidden="true"><use href="#i-stop"/></svg></button>
             <button class="send" id="sendBtn" type="submit" aria-label="Send" disabled><svg width="19" height="19"><use href="#i-up"/></svg></button>
           </div>
-          <p class="permissions-note" id="permissionsNote" role="status" hidden>Turbo skips Jammy’s tool checks.</p>
         </div>
       </form>
     </div>
@@ -94,12 +87,6 @@
     <div class="in">
       <div class="head"><h2>Your chats</h2><span class="eyebrow" id="histCount"></span></div>
       <input class="search" id="search" type="text" placeholder="Search chats" aria-label="Search chats">
-      <div class="hfilter" id="hfilter" role="group" aria-label="Show chats from" hidden>
-        <button type="button" data-f="all" aria-pressed="true">All</button>
-        <button type="button" data-f="jammy" aria-pressed="false">Jammy</button>
-        <button type="button" data-f="other" aria-pressed="false">Other apps</button>
-      </div>
-      <div class="hnote" id="hnote" hidden></div>
       <div class="convs" id="convs"></div>
     </div>
   </aside>
@@ -152,38 +139,22 @@
         <span class="help" id="updateStatus" role="status">Jammy may briefly restart to apply an update.</span>
       </div>
     </div>
-    <div class="group">Connection</div>
+    <div class="group">Model</div>
     <div class="field">
-      <label for="sModel">Model name</label>
-      <input type="text" id="sModel" class="mono" placeholder="hermes-agent" spellcheck="false">
-    </div>
-    <div class="row"><button class="btn" type="button" id="testBtn">Test connection</button></div>
-    <div class="test-out" id="testOut" hidden></div>
-    <div class="field" id="toolSafetyStatus" hidden>
-      <b>Tool permissions</b>
-      <span class="help">Choose Auto or Turbo in the composer. Auto checks actions against the server policy and shows approval cards in the live reply.</span>
-    </div>
-    <div class="group">History</div>
-    <label class="switch"><input type="checkbox" id="sKeep"><div><b>Keep Jammy chats in Hermes</b><span>Tags every chat Jammy starts with its own Hermes session (named <code>jammy-…</code>). Hermes keeps it, and History can tell which chats began here. Needs a Hermes with the sessions API.</span></div></label>
-    <label class="switch"><input type="checkbox" id="sShow"><div><b>Show Hermes sessions in History</b><span>Lists Hermes's own sessions next to Jammy's chats, including ones from the terminal or messaging apps. Those open read-only; reply to carry on as a new Jammy chat.</span></div></label>
-    <div class="group">Model context</div>
-    <label class="switch"><input type="checkbox" id="sCompact"><div><b>Auto-compact</b><span>Gradually shorten older context as the model's context fills up. Requires the Jammy context engine on your Hermes server.</span></div></label>
-    <div class="field" id="compactTailField" hidden>
-      <label for="sCompactKeep">Keep recent messages in full</label>
-      <input type="number" id="sCompactKeep" min="4" max="60" step="1" value="20" aria-describedby="compactScope">
-      <span class="help" id="compactScope"></span>
+      <label for="sModel">Model name (optional)</label>
+      <input type="text" id="sModel" class="mono" placeholder="Server default" spellcheck="false">
     </div>
     <div class="group">Personality</div>
     <div class="field">
       <label for="sName">What should Jammy call you?</label>
       <input type="text" id="sName" placeholder="Your name (optional)">
     </div>
-    <label class="switch"><input type="checkbox" id="sGreet"><div><b>Fresh greetings</b><span>Jammy writes the home-screen greeting and starter ideas from the time of day and your recent chats. Sends your recent chat titles to Hermes.</span></div></label>
+    <label class="switch"><input type="checkbox" id="sGreet"><div><b>Fresh greetings</b><span>Jammy writes the home-screen greeting and starter ideas from the time of day and your recent chats. Sends your recent chat titles to the model.</span></div></label>
     <div class="field">
       <label for="sThink">Thinking and tool calls in replies</label>
       <select id="sThink"><option value="auto">Auto: thinking open while it thinks, then folded; tools folded</option><option value="closed">Always collapsed</option><option value="open">Always open</option></select>
     </div>
-    <label class="switch"><input type="checkbox" id="sFollow"><div><b>Follow-up suggestions</b><span>After each reply, Jammy suggests questions you might ask next. Sends that question and answer to Hermes.</span></div></label>
+    <label class="switch"><input type="checkbox" id="sFollow"><div><b>Follow-up suggestions</b><span>After each reply, Jammy suggests questions you might ask next. Sends that question and answer to the model.</span></div></label>
     <label class="switch"><input type="checkbox" id="sPersona"><div><b>Speak as Jammy</b><span>Sends the persona as a system message. Thinking profiles are sent either way.</span></div></label>
     <div class="field">
       <label for="sPrompt">Jammy's persona</label>

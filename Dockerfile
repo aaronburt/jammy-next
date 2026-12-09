@@ -11,8 +11,7 @@ RUN adduser -D -H jammy
 WORKDIR /app
 COPY --from=build /src/target/release/jammy-server /app/jammy-server
 COPY web /app/web
-ENV HERMES_URL=http://host.docker.internal:8642 \
-    JAMMY_WEB=/app/web \
+ENV JAMMY_WEB=/app/web \
     ROCKET_PORT=8080
 USER jammy
 EXPOSE 8080
