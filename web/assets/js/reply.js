@@ -1,27 +1,22 @@
 // Running a reply: queued and steering messages, building the request, and the reply's lifecycle.
-import { deleteHermesHistory } from "./chats.js";
 import { autosize, interrupt, updateSend } from "./composer.js";
-import { PROFILES, QUESTION_PROMPT, toolSafety } from "./config.js";
+import { PROFILES, QUESTION_PROMPT } from "./config.js";
 import { input } from "./dom.js";
 import { chatFiles, draft, loadDraft, loadUploads, messageText, refEmoji, refsBlocked, saveDrafts } from "./drafts.js";
 import { abortFollow, startFollowups } from "./followups.js";
-import { afterKept, foldHistory, keepSid } from "./hermes.js";
 import { renderHistory } from "./history.js";
 import { parseContent, stripTools } from "./markdown.js";
 import { refPrefix, takeRefs } from "./mentions.js";
-import { pinLimit, pinMaxChars, pinText } from "./messages.js";
 import { setPresence } from "./presence.js";
 import { renderChat, updateLive } from "./render.js";
-import { resyncActive } from "./resync.js";
 import { column, scrollDown } from "./scroll.js";
-import { activeReply, compactOptions, replies, save, settings } from "./state.js";
+import { activeReply, replies, save, settings } from "./state.js";
 import { explainError, replayReply } from "./stream.js";
 import { privateKey, uid } from "./util.js";
 import { state } from "./state.js";
 
-// Hermes's chat endpoint takes one request per turn and gives no run id to talk to, and its HTTP API documents only
-// "stop a run". So: new messages wait in a tray and go out as ONE turn when the reply finishes, or "Steer now" stops
-// the reply, keeps what it had said and sends them straight away (Hermes's own "interrupt + new message" behaviour).
+// A reply takes one request per turn, so new messages wait in a tray and go out as ONE turn when the reply finishes, or
+// "Steer now" stops the reply, keeps what it had said and sends them straight away.
 const STEER_NOTE = "[I sent this while you were still working, so I interrupted you. Take it into account and carry on with the task.]\n\n";
 export function enqueue(text, refs) {
   const reply = activeReply();
@@ -54,10 +49,10 @@ export function renderQueue() {
   q.appendChild(n); column.appendChild(q);
 }
 // When a reply ends: send what's waiting (as one turn), or hand it back to the composer if the reply was stopped or failed
-function takeQueue(c, m, info, recover) {
+function takeQueue(c, m, info) {
   const items = info.pending;
   if (!items.length) return false;
-  if (m.error || info.userStop || recover) {
+  if (m.error || info.userStop) {
     const d = draft(c.id);
     d.text = [...items.map((p) => p.text), ...(d.text.trim() ? [d.text] : [])].join("\n\n");
     d.refs = items.flatMap((p) => p.refs || []).concat(d.refs);
@@ -99,14 +94,8 @@ async function buildMessages(c, mood) {
   if (sys && settings.name) sys += `\nThe person you're talking to is called ${settings.name}.`;
   if (PROFILES[mood]) sys = (sys ? sys + "\n" : "") + PROFILES[mood];
   sys = (sys ? sys + "\n\n" : "") + QUESTION_PROMPT;
-  const compact = compactOptions(c);
-  if (compact.enabled) {
-    const pins = c.messages.filter((m) => m.pinned).map((m) => ({ role: m.role, text: pinText(m) }))
-      .filter((m) => m.text.length && m.text.length <= pinMaxChars).slice(0, pinLimit);
-    sys += "\n\n[jammy-progressive-context-v1] " + JSON.stringify({ keep: compact.keep, pins });
-  }
   if (sys) msgs.push({ role: "system", content: sys });
-  // Messages sent in a row (queued or steered) go to Hermes as one user turn
+  // Messages sent in a row (queued or steered) go out as one user turn
   let inUser = false, noted = false;
   c.messages.forEach((m) => {
     if (m.role === "user") {
@@ -129,16 +118,12 @@ export async function run(c, previous) {
   abortFollow(c.id);
   const { mood } = settings;
   const m = previous || { id: uid(), role: "assistant", content: "", t: Date.now(), tt: [] };
-  let sid = c.hid, ks;
   if (!previous) {
-    ks = keepSid(c);
-    sid = ks.sid;
     m.reply = privateKey();
-    if (toolSafety && state.permissionsMode === "turbo") m.turbo = true;
     c.messages.push(m); c.updated = Date.now();
   }
   const controller = new AbortController();
-  const info = { convId: c.id, msgId: m.id, controller, mood, steer: false, userStop: false, pending: [], approvals: new Map(), permissionsMode: m.turbo ? "turbo" : "auto" };
+  const info = { convId: c.id, msgId: m.id, controller, mood, steer: false, userStop: false, pending: [] };
   replies.set(c.id, info);
   save(); renderHistory();
   if (state.activeId === c.id) { renderChat(); updateSend(); }
@@ -146,7 +131,7 @@ export async function run(c, previous) {
   // Rendering a long reply re-renders all of its Markdown, so paint at most once a frame, and back off further when a
   // paint is slow. Tool timings only change when a line ends or text follows a running tool, so the reply is
   // re-parsed only then rather than on every token.
-  let frame = 0, lastPaint = 0, paintCost = 0, recover = false;
+  let frame = 0, lastPaint = 0, paintCost = 0;
   const paint = () => {
     if (frame) return;
     frame = requestAnimationFrame(function tick(at) {
@@ -169,43 +154,37 @@ export async function run(c, previous) {
   };
   const toolCalls = {};
   const sink = {
-    sid,
     think: (s) => { const now = sink.now ?? Date.now(); m.reasoning = (m.reasoning || "") + s; m.tk = m.tk ? { s: m.tk.s, e: now } : { s: now, e: now }; paint(); },
     full: (s) => { const k = parseContent(m.content, false).toolCount; (m.full || (m.full = {}))[k] = s; },
   };
   try {
     let history;
     if (!previous) {
-      const messages = await buildMessages(c, mood);
-      history = ks.sid && ks.fresh ? foldHistory(messages) : messages;
+      history = await buildMessages(c, mood);
       controller.signal.throwIfAborted();
     }
     await replayReply(m, history, info, push, toolCalls, sink);
   } catch (err) {
     if (err.name === "AbortError") m.stopped = true;
-    else if (err.kind === "reply-missing" && sid && settings.keepInHermes && !info.userStop && !info.steer) recover = true;
     else m.error = explainError(err);
   } finally {
     if (frame) cancelAnimationFrame(frame);
     const now = sink.ms == null ? Date.now() : m.t + sink.ms;
     m.tt.forEach((t) => { if (!t.e) t.e = now; });
-    if (!recover) m.ms = now - m.t;
+    m.ms = now - m.t;
     delete m.reply;
-    delete m.turbo;
     replies.delete(c.id);
     if (state.convs.includes(c)) {
       c.updated = Date.now();
-      if (sink.kept) { c.kept = true; c.hsync = c.hid; afterKept(c); }
-      const next = takeQueue(c, m, info, recover);
-      if (!next && !recover && !m.stopped && (state.activeId !== c.id || document.hidden)) c.unreadReply = true;
+      const next = takeQueue(c, m, info);
+      if (!next && !m.stopped && (state.activeId !== c.id || document.hidden)) c.unreadReply = true;
       save();
       if (next) run(c);
       else {
         if (state.activeId === c.id) { renderChat(); updateSend(); setPresence(m.error ? "err" : ""); }
         startFollowups(c, m);
         renderHistory();
-        if (recover && state.activeId === c.id) resyncActive();
       }
-    } else deleteHermesHistory(c);
+    }
   }
 }

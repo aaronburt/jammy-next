@@ -19,9 +19,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Test Hermes plugins
-        run: python3 -B -m unittest discover -s hermes/tests
-
       - name: Test and lint the server
         working-directory: server
         run: |

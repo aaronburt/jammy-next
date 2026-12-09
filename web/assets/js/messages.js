@@ -1,5 +1,4 @@
 // Rendering a single message, its thinking and tools, and its reply actions.
-import { renderApprovals } from "./approvals.js";
 import { branchChat, editFrom } from "./chats.js";
 import { regenerate } from "./composer.js";
 import { jam } from "./config.js";
@@ -10,8 +9,7 @@ import { copyText, decorate, downloadText, parseContent, questionBody, renderMd,
 import { refChip } from "./mentions.js";
 import { serveOutputs } from "./outputs.js";
 import { setJam, setPresence } from "./presence.js";
-import { column } from "./scroll.js";
-import { active, activeReply, compactOptions, replies, save, settings } from "./state.js";
+import { active, activeReply, replies, settings } from "./state.js";
 import { esc, secs, uid } from "./util.js";
 
 export function msgEl(m, idx, conv) {
@@ -22,17 +20,15 @@ export function msgEl(m, idx, conv) {
     if (m.refs && m.refs.length) { const rs = document.createElement("div"); rs.className = "refs"; m.refs.forEach((r) => rs.appendChild(refChip(r))); d.insertBefore(rs, d.firstChild); }
     const lastUser = !conv.messages.slice(idx + 1).some((x) => x.role === "user");
     const actions = document.createElement("div"); actions.className = "user-actions";
-    if (lastUser && !replies.has(conv.id) && !conv.readonly) { const e = document.createElement("button"); e.type = "button"; e.className = "edit"; e.textContent = "Edit"; e.onclick = () => editFrom(conv, idx); actions.appendChild(e); }
-    const pin = pinAction(conv, m);
-    if (pin) actions.appendChild(pin);
+    if (lastUser && !replies.has(conv.id)) { const e = document.createElement("button"); e.type = "button"; e.className = "edit"; e.textContent = "Edit"; e.onclick = () => editFrom(conv, idx); actions.appendChild(e); }
     const branch = branchAction(conv, m);
     if (branch) actions.appendChild(branch);
     if (actions.childElementCount) d.appendChild(actions);
     return d;
   }
   d.className = "msg bot" + (isLast ? " last" : "");
-  d.innerHTML = `${jam()}<div class="mbody"><div class="parts"></div><div class="approvals" aria-live="polite" hidden></div><div class="foot"></div><div class="follow" hidden></div></div>`;
-  fillBot(d, m, isLast && !conv.readonly); fillFollow(d, m, conv);
+  d.innerHTML = `${jam()}<div class="mbody"><div class="parts"></div><div class="foot"></div><div class="follow" hidden></div></div>`;
+  fillBot(d, m, isLast); fillFollow(d, m, conv);
   return d;
 }
 
@@ -48,7 +44,7 @@ export function fillBot(d, m, isLast) {
   const partsEl = d.querySelector(".parts");
   const raw = m.content || "";
   const pendingReply = live || !!m.reply;
-  const question = isLast && !pendingReply && !m.error && !m.stopped && !m.waiting ? replyQuestion(raw) : null;
+  const question = isLast && !pendingReply && !m.error && !m.stopped ? replyQuestion(raw) : null;
   const parts = parseContent(question?.options.length > 1 ? raw.slice(0, question.start) : questionBody(raw, pendingReply), live);
   const tt = m.tt || [];
   const oldBody = partsEl.querySelector(".thought .body");
@@ -98,18 +94,11 @@ export function fillBot(d, m, isLast) {
     partsEl.appendChild(list);
   });
   if (thoughtBody && live && thoughtBody.clientHeight) thoughtBody.scrollTop = !kept || kept.end ? thoughtBody.scrollHeight : kept.top;
-  const approvals = live ? reply.approvals : null;
-  if (live && !approvals?.size && (parts.length ? parts[parts.length - 1].type === "tools" : !thoughtBody)) { const t = document.createElement("div"); t.className = "typing"; t.setAttribute("aria-label", "Jammy is working"); t.innerHTML = "<i></i><i></i><i></i>"; partsEl.appendChild(t); }
-  if (m.waiting && !live) { const w = document.createElement("div"); w.className = "stopped"; w.textContent = "↻ checking Hermes for this reply…"; partsEl.appendChild(w); const t = document.createElement("div"); t.className = "typing"; t.innerHTML = "<i></i><i></i><i></i>"; partsEl.appendChild(t); }
-  if (m.resynced && !live) { const w = document.createElement("div"); w.className = "stopped"; w.textContent = "↻ picked up from Hermes after a reload"; partsEl.appendChild(w); }
+  if (live && (parts.length ? parts[parts.length - 1].type === "tools" : !thoughtBody)) { const t = document.createElement("div"); t.className = "typing"; t.setAttribute("aria-label", "Jammy is working"); t.innerHTML = "<i></i><i></i><i></i>"; partsEl.appendChild(t); }
   if (m.stopped) { const s = document.createElement("div"); s.className = "stopped"; s.textContent = m.steered ? "↪ interrupted to take your new messages" : "■ stopped"; partsEl.appendChild(s); }
   if (m.error) { const e = document.createElement("div"); e.className = "err-card"; e.innerHTML = m.error; partsEl.appendChild(e); }
   setJam(d.querySelector(":scope > .jam"), mood);
-  if (live) {
-    renderApprovals(d.querySelector(".approvals"), m, approvals);
-    if (approvals.size) setPresence("think", "Waiting for approval", "Review the tool action in this reply.");
-    else setPresence(mood);
-  }
+  if (live) setPresence(mood);
 
   const foot = d.querySelector(".foot"); foot.innerHTML = "";
   if (live) return;
@@ -126,8 +115,6 @@ export function fillBot(d, m, isLast) {
     quote.title = "Quote selected text or the full reply";
     quote.addEventListener("pointerdown", () => { selected = selectedReplyText(d); });
     foot.append(download, quote);
-    const pin = pinAction(active(), m);
-    if (pin) foot.appendChild(pin);
   }
   const branch = branchAction(active(), m);
   if (branch) foot.appendChild(branch);
@@ -142,40 +129,11 @@ function replyAction(icon, label, click) {
 }
 
 function branchAction(chat, message) {
-  if (!chat || message.reply || message.waiting) return null;
+  if (!chat || message.reply) return null;
   const button = replyAction("i-branch", "Branch here", () => branchChat(chat, message));
   button.className = "branch-action";
   button.disabled = replies.has(chat.id);
   return button;
-}
-
-export const pinText = (m) => m.role === "user" ? m.content : stripTools(m.content || "");
-export const pinLimit = 5, pinMaxChars = 4000;
-
-function pinAction(c, m) {
-  if (!c || c.readonly || !compactOptions(c).enabled || m.reply || m.error || m.waiting) return null;
-  const body = pinText(m);
-  if (!body || body.length > pinMaxChars) return null;
-  const button = replyAction("i-pin", "Pin to context", () => {
-    if (!m.pinned && c.messages.filter((entry) => entry.pinned).length >= pinLimit) return;
-    m.pinned = !m.pinned; c.updated = Date.now(); save();
-    column.querySelectorAll(".pin-context").forEach(updatePin);
-  });
-  button.classList.add("pin-context");
-  button.dataset.message = m.id;
-  updatePin(button);
-  return button;
-}
-
-function updatePin(button) {
-  const c = active();
-  const pinned = c.messages.find((m) => m.id === button.dataset.message)?.pinned === true;
-  button.disabled = !pinned && c.messages.filter((m) => m.pinned).length >= pinLimit;
-  button.setAttribute("aria-pressed", String(pinned));
-  button.lastChild.textContent = pinned ? "Pinned" : "Pin";
-  const label = pinned ? "Unpin from context" : button.disabled ? "You can pin up to five messages." : "Pin to context";
-  button.setAttribute("aria-label", label);
-  button.title = label;
 }
 
 function selectedReplyText(message) {

@@ -1,20 +1,16 @@
 // Reading a live reply from the Jammy server and turning its events into text, thinking and tools.
-import { approvalKey } from "./approvals.js";
 import { EFFORT } from "./config.js";
-import { renderHistory } from "./history.js";
 import { prettyArgs } from "./markdown.js";
 import { normalizeOutputs } from "./outputs.js";
-import { updateLive } from "./render.js";
 import { settings } from "./state.js";
 import { esc } from "./util.js";
-import { state } from "./state.js";
 
 function chatRequest(messages, signal, mood) {
   const effort = EFFORT[mood] || "low";
   return {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-    body: JSON.stringify({ model: settings.model || "hermes-agent", messages, stream: true, reasoning_effort: effort, model_options: { reasoning_effort: effort } }),
+    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), messages, stream: true, reasoning_effort: effort }),
   };
 }
 
@@ -40,8 +36,6 @@ export async function replayReply(m, messages, info, push, toolCalls, sink) {
       const timer = setTimeout(() => start.abort(), 30000);
       const init = chatRequest(messages, start.signal, info.mood);
       Object.assign(init.headers, headers);
-      if (info.permissionsMode === "turbo") init.headers["X-Jammy-Permissions"] = "turbo";
-      if (sink.sid && !state.sidOff) init.headers["X-Hermes-Session-Id"] = sink.sid;
       let response;
       try { response = await fetch(path, init).catch(() => null); }
       finally { clearTimeout(timer); }
@@ -94,16 +88,7 @@ export async function replayReply(m, messages, info, push, toolCalls, sink) {
                 ({ status, sse } = event);
                 if (status >= 200 && status < 300) {
                   m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full;
-                  sink.kept = event.kept;
-                  if (event.rejected) state.sidOff = true;
                 }
-              } else if (event.type === "approval" || event.type === "approval_resolved") {
-                const wasWaiting = info.approvals.size > 0;
-                const key = approvalKey(event);
-                if (event.type === "approval") info.approvals.set(key, event);
-                else info.approvals.delete(key);
-                if (wasWaiting !== (info.approvals.size > 0)) renderHistory();
-                if (state.activeId === info.convId) updateLive(m);
               } else if (event.type === "data") {
                 sink.now = m.t + event.ms;
                 if (status < 200 || status >= 300) payload = (payload + event.text).slice(0, 400);
@@ -116,7 +101,7 @@ export async function replayReply(m, messages, info, push, toolCalls, sink) {
                   if (sse && status >= 200 && status < 300) parse("", true);
                   m.stopped = true;
                 } else if (status && (status < 200 || status >= 300)) throw replyHttp(status, payload);
-                else if (event.type === "error") throw new Error(event.message);
+                else if (event.type === "error") throw Object.assign(new Error(event.message), { kind: event.code === "no_backend" ? "no-backend" : "server" });
                 else if (sse) parse("", true);
                 else readCompletion(JSON.parse(payload), push, sink);
                 m.outputs = normalizeOutputs(event.outputs);
@@ -188,11 +173,8 @@ function handleEvent(block, push, toolCalls, sink) {
 }
 
 export function explainError(err) {
-  if (err.kind === "http") {
-    if (err.status === 401 || err.status === 403) return `<b>Hermes rejected the key (${err.status}).</b> Check <code>HERMES_API_KEY</code> in the Jammy server's <code>.env</code>.`;
-    if (err.status === 404) return `<b>Hermes returned 404.</b> Check <code>HERMES_URL</code> in the Jammy server's <code>.env</code>.`;
-    return `<b>Hermes returned ${err.status}.</b> ${esc(err.message || "")}`;
-  }
+  if (err.kind === "no-backend") return `<b>No backend is configured yet.</b> Chat will work once a model backend is connected.`;
+  if (err.kind === "http") return `<b>The backend returned ${err.status}.</b> ${esc(err.message || "")}`;
   if (err.kind === "network") return `<b>I can't reach the Jammy server.</b> Check that it is running and that this device is online.`;
   return `<b>Something went wrong.</b> ${esc(err.message || String(err))}`;
 }

@@ -15,7 +15,7 @@ const MAX_FILES: usize = 20;
 
 pub struct Outputs {
     root: Dir,
-    hermes_root: String,
+    workspace_root: String,
 }
 
 impl Outputs {
@@ -27,11 +27,11 @@ impl Outputs {
             return Ok(None);
         };
         let root = Dir::open_ambient_dir(&path, cap_std::ambient_authority())?;
-        let hermes_root = std::env::var("JAMMY_HERMES_FILES_DIR")
+        let workspace_root = std::env::var("JAMMY_WORKSPACE_FILES_DIR")
             .ok()
             .filter(|p| !p.is_empty())
             .unwrap_or(path);
-        Ok(Some(Self { root, hermes_root }))
+        Ok(Some(Self { root, workspace_root }))
     }
 
     pub fn prepare(&self, body: &[u8]) -> Option<(String, Vec<u8>)> {
@@ -44,9 +44,9 @@ impl Outputs {
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).ok()?;
         let id: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-        let dir = format!("{}/{id}", self.hermes_root.trim_end_matches(['/', '\\']));
+        let dir = format!("{}/{id}", self.workspace_root.trim_end_matches(['/', '\\']));
         let note = format!(
-            "[Jammy file delivery: If the user requested files, create the directory {} on the Hermes tool host and put only the finished files intended for this reply directly inside it. Use ordinary filenames and keep each file under 50 MiB. Jammy will add the files to the reply automatically. Refer to them by filename.]\n\n",
+            "[Jammy file delivery: If the user requested files, create the directory {} in the workspace and put only the finished files intended for this reply directly inside it. Use ordinary filenames and keep each file under 50 MiB. Jammy will add the files to the reply automatically. Refer to them by filename.]\n\n",
             json!(dir)
         );
         let content = message.get_mut("content")?;
@@ -161,7 +161,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let outputs = Outputs {
             root: Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()).unwrap(),
-            hermes_root: "/exports".into(),
+            workspace_root: "/exports".into(),
         };
         let initial = br#"{"messages":[{"role":"system","content":"Original system prompt"},{"role":"user","content":[{"type":"text","text":"Create a report"}]}]}"#;
         let (id, body) = outputs.prepare(initial).unwrap();
@@ -184,7 +184,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let outputs = Outputs {
             root: Dir::open_ambient_dir(temp.path(), cap_std::ambient_authority()).unwrap(),
-            hermes_root: "/exports".into(),
+            workspace_root: "/exports".into(),
         };
         let id = "01234567890123456789012345678901";
         let folder = temp.path().join(id);

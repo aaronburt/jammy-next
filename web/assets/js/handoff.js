@@ -1,12 +1,11 @@
 // Continue on another device: creating and claiming handoff links, and opening chats from the address bar.
 import { accessUploads, chatFiles, imageLimit, imageUrl, isUpload, loadUploads, textLimit } from "./drafts.js";
 import { abortFollow } from "./followups.js";
-import { JAMMY, remote, wantsHermes } from "./hermes.js";
-import { chatPins, open, openRemote } from "./history.js";
+import { open } from "./history.js";
 import { normalizeOutputs } from "./outputs.js";
-import { active, compactOptions, replies } from "./state.js";
+import { active, replies } from "./state.js";
 import { writeChats } from "./storage.js";
-import { $, contextKeep, isPrivateKey, privateKey, uid } from "./util.js";
+import { $, isPrivateKey, privateKey, uid } from "./util.js";
 import { state } from "./state.js";
 
 export const handoffDialog = $("handoffDialog"), handoffLink = $("handoffLink");
@@ -35,7 +34,6 @@ async function offerHandoff(c) {
   try {
     const chat = structuredClone(c);
     delete chat.unreadReply;
-    chat.compaction = compactOptions(c);
     const refs = chatFiles(chat.messages);
     const files = await loadUploads(refs);
     if (refs.some((r) => typeof files.get(r.key) !== "string")) throw new Error("A file in this chat is missing from this browser.");
@@ -68,7 +66,6 @@ function handoffReceiver() {
 
 function transferChat(raw) {
   const validId = (id) => typeof id === "string" && /^[\w.:-]{1,128}$/.test(id);
-  const validSid = (id) => validId(id) && id.startsWith(JAMMY);
   const text = (value) => typeof value === "string" ? value : "";
   const number = (value) => Number.isFinite(value) ? value : 0;
   const timing = (entry) => ({ s: number(entry?.s), e: number(entry?.e) });
@@ -77,11 +74,10 @@ function transferChat(raw) {
   const messages = raw.messages.map((m, index) => {
     if (!validId(m?.id) || !["user", "assistant"].includes(m.role) || typeof m.content !== "string") throw invalid();
     const out = { id: m.id, role: m.role, content: m.content, t: number(m.t) || Date.now() };
-    if (m.pinned === true) out.pinned = true;
     if (m.role === "user") {
       if (m.steer === true) out.steer = true;
       if (Array.isArray(m.refs)) out.refs = m.refs.map((r) => {
-        if (!r || !["skill", "chat", "image", "file", "quote", "goal"].includes(r.kind)) throw invalid();
+        if (!r || !["chat", "image", "file", "quote"].includes(r.kind)) throw invalid();
         if (isUpload(r) && (!isPrivateKey(r.key) || !Number.isSafeInteger(r.size) || r.size < 1 || r.size > (r.kind === "image" ? imageLimit : textLimit))) throw invalid();
         return { kind: r.kind, key: text(r.key), title: text(r.title).slice(0, 255), name: text(r.name), sub: text(r.sub), ctx: text(r.ctx), size: number(r.size), cut: r.cut === true };
       });
@@ -89,7 +85,6 @@ function transferChat(raw) {
     }
     if (index === raw.messages.length - 1 && isPrivateKey(m.reply)) {
       out.reply = m.reply;
-      if (m.turbo === true) out.turbo = true;
     }
     if (m.error) out.error = "An error occurred on the other device.";
     const outputs = normalizeOutputs(m.outputs);
@@ -98,14 +93,9 @@ function transferChat(raw) {
     if (m.full && typeof m.full === "object") out.full = Object.fromEntries(Object.entries(m.full).filter(([key, value]) => /^\d+$/.test(key) && typeof value === "string"));
     if (Array.isArray(m.follow)) out.follow = m.follow.filter((item) => typeof item === "string").slice(0, 3);
     return { ...out, ms: number(m.ms), reasoning: text(m.reasoning), stopped: m.stopped === true, steered: m.steered === true,
-      resynced: m.resynced === true, tt: Array.isArray(m.tt) ? m.tt.map(timing) : [] };
+      tt: Array.isArray(m.tt) ? m.tt.map(timing) : [] };
   });
-  const hid = validSid(raw.hid) ? raw.hid : undefined;
-  const hids = Array.isArray(raw.hids) ? raw.hids.filter(validSid) : [];
-  const compaction = raw.compaction && typeof raw.compaction.enabled === "boolean"
-    ? { enabled: raw.compaction.enabled, keep: contextKeep(raw.compaction.keep) } : undefined;
-  return { id: raw.id, title: text(raw.title).slice(0, 255) || "New chat", messages, hid, hids, hsync: raw.hsync === hid ? hid : "",
-    kept: !!hid && raw.kept === true, fork: raw.fork === true, created: number(raw.created), updated: number(raw.updated), compaction };
+  return { id: raw.id, title: text(raw.title).slice(0, 255) || "New chat", messages, created: number(raw.created), updated: number(raw.updated) };
 }
 
 async function restoreChat(snapshot, attempt) {
@@ -133,7 +123,7 @@ async function restoreChat(snapshot, attempt) {
     (chat.messages.at(-1).reply && !local.messages.at(-1).reply) || (prefix(local, chat) && local.updated > chat.updated))) return local.id;
   if (local && !running && prefix(local, chat)) { abortFollow(local.id); next[next.indexOf(local)] = chat; }
   else {
-    if (local) { chat.id = uid(); chat.hids = []; chat.fork = true; }
+    if (local) chat.id = uid();
     next.push(chat);
   }
   const before = state.convs;
@@ -160,7 +150,7 @@ async function claimHandoff(token) {
   } catch (err) { handoffFailed(attempt, err, () => claimHandoff(token)); }
 }
 
-$("handoffBtn").onclick = () => { const c = active(); if (c?.messages.length && !c.readonly) offerHandoff(c); };
+$("handoffBtn").onclick = () => { const c = active(); if (c?.messages.length) offerHandoff(c); };
 $("handoffCopy").onclick = async () => {
   try { await navigator.clipboard.writeText(handoffLink.value); }
   catch {
@@ -179,14 +169,6 @@ export function openFromLocation() {
   if (handoffDialog.open) handoffDialog.close();
   const id = new URLSearchParams(location.hash.slice(1)).get("chat");
   if (id && state.convs.some((c) => c.id === id)) { open(id, undefined, true); return; }
-  if (id?.startsWith("r:") && wantsHermes()) {
-    const sid = id.slice(2);
-    const session = remote.list.find((s) => s.id === sid) || chatPins.get(id);
-    if (session && !session.demo) { openRemote(session, true); return; }
-    if (/^[\w.:-]{1,128}$/.test(sid) && sid !== "." && sid !== "..") {
-      openRemote({ id: sid, at: 0 }, true); return;
-    }
-  }
   open(null, undefined, true);
 }
 addEventListener("hashchange", openFromLocation);

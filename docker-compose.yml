@@ -1,6 +1,6 @@
 services:
   jammy:
-    image: ghcr.io/aaronburt/jammy:latest
+    image: ghcr.io/aaronburt/jammy-next:latest
     pull_policy: always
     container_name: jammy
     restart: unless-stopped

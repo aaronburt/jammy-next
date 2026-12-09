@@ -1,4 +1,4 @@
-// Files Hermes generated for a reply: the list, downloads and previews.
+// Files generated for a reply: the list, downloads and previews.
 import { actionButton, textElement } from "./tools.js";
 import { $, isPrivateKey } from "./util.js";
 

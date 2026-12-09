@@ -1,11 +1,11 @@
 // Fixed text and settings: the persona, thinking profiles, starters, the jar logo, and the server's config block.
-export const DEFAULT_PERSONA = `You are Jammy, a warm, quick-witted assistant running on Hermes. You talk like a friendly collaborator: casual, upbeat and direct, never at the expense of being useful. Keep answers tight. Use Markdown when it helps (lists, code blocks, tables). When you use tools, say briefly what you found. If something fails, say so plainly and suggest the next move.`;
+export const DEFAULT_PERSONA = `You are Jammy, a warm, quick-witted assistant. You talk like a friendly collaborator: casual, upbeat and direct, never at the expense of being useful. Keep answers tight. Use Markdown when it helps (lists, code blocks, tables). When you use tools, say briefly what you found. If something fails, say so plainly and suggest the next move.`;
 export const PROFILES = {
   quick: "Thinking profile: Quick. Answer directly and briefly. Skip preamble and caveats unless they change the answer.",
   deep: "Thinking profile: Balanced. Reason step by step before answering. Consider edge cases and say what you're unsure about.",
   critical: "Thinking profile: Smart. Think as hard as you can. Question assumptions and look for failure modes and counterarguments. Before you answer, check your work: re-verify every fact, calculation, command and line of code, test your conclusion against the strongest objection, and fix anything that doesn't hold up. Be honest about weak spots and anything you couldn't verify.",
 };
-export const EFFORT = { quick: "low", deep: "high", critical: "ultra" }; // Hermes accepts minimal, low, medium, high, xhigh, max, ultra
+export const EFFORT = { quick: "low", deep: "high", critical: "ultra" }; // reasoning effort per thinking profile; the backend maps these to its model
 export const LEVEL_LABELS = { quick: "Quick", deep: "Balanced", critical: "Smart" };
 export const QUESTION_FENCE = "\x60\x60\x60jammy-question";
 export const QUESTION_PROMPT = "Use a question card only if the user needs to choose between two to four distinct options that would change what you do next. End the reply with this fenced format:\n" + QUESTION_FENCE + "\n{\"question\":\"Which format would you prefer?\",\"options\":[\"Markdown\",\"Plain text\"],\"recommended\":\"Markdown\"}\n\x60\x60\x60\nMake each option a short answer the user could send. Include recommended only when one of the listed answers is a sensible default. Put the question and choices in the block once, with any explanation before it. Ask open-ended questions and requests for missing information in ordinary text when there are no meaningful choices. Skip the block for rhetorical questions and optional follow-up offers.";
@@ -15,7 +15,7 @@ export const STARTERS = [
   ["🧑‍💻", "Write some code", "Write a Python script that renames photos by the date they were taken."],
   ["🗓️", "Plan my day", "Help me plan a focused afternoon around three tasks I'll give you."],
 ];
-// Greetings: written by Hermes from the time of day and recent chats when connected, with a local fallback
+// Greetings: written by the model from the time of day and recent chats when a backend is connected, with a local fallback
 export const POOLS = {
   morning: [["Morning. What are we *cooking* first?", "Fresh pot, clear head. Point me at the first thing on your list."], ["Rise and *spread*.", "I'll handle the sticky bits while you get going."], ["A clean slate, ready for *jam*.", "Pick something small to warm up, or go big. Both work."]],
   afternoon: [["Got something *sticky* for me?", "The afternoon slump is my favourite time to take a task off your plate."], ["What's next on the *shelf*?", "Hand me a task, a bug or a half-formed idea."], ["Midday *refill*?", "Quick question or long project, I'm warmed up either way."]],
@@ -37,9 +37,7 @@ export function jam(cls = "") {
     <ellipse class="cheek" cx="18" cy="45" rx="3" ry="2"/><ellipse class="cheek" cx="46" cy="45" rx="3" ry="2"/>
   </g></svg>`;
 }
-// Set by the Jammy server, which serves this page and holds the Hermes key.
+// Set by the Jammy server, which serves this page.
 const serverConfig = JSON.parse(document.getElementById("jammy-config")?.textContent || "{}");
-export const toolSafety = serverConfig.toolSafety === true;
-export const nativeGoals = serverConfig.nativeGoals === true;
+export const backend = serverConfig.backend === true; // whether the server has a model backend to answer with
 export const appUpdates = serverConfig.appUpdates === true;
-export const CHAT_URL = "/v1/chat/completions";

@@ -1,16 +1,16 @@
 // Follow-up suggestions and question cards under the latest reply.
 import { send } from "./composer.js";
-import { CHAT_URL } from "./config.js";
+import { backend } from "./config.js";
 import { input } from "./dom.js";
 import { draft } from "./drafts.js";
-import { FOLLOW_HEAD, auxId, dropAux, hfetch } from "./hermes.js";
+import { complete } from "./backend.js";
 import { replyQuestion, stripTools, toolsOf } from "./markdown.js";
 import { column, scrollDown } from "./scroll.js";
 import { active, activeReply, replies, save, settings } from "./state.js";
 import { actionButton, setDraft, textElement } from "./tools.js";
 import { state } from "./state.js";
 
-// Hermes writes them from the last question and answer; a local set is used as a fallback.
+// The model writes them from the last question and answer when a backend is connected; a local set is used otherwise.
 const followups = new Map();
 const cleanQ = (s) => String(s).replace(/^[\s\-\d.)*•"'`]+|["'`]+\s*$/g, "").replace(/\s+/g, " ").trim();
 const hashStr = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
@@ -27,12 +27,8 @@ function localFollowups(q, a, nTools) {
   return [...new Set([...specific, ...generic])].slice(0, 3);
 }
 async function aiFollowups(q, a, signal) {
-  const brief = `${FOLLOW_HEAD}\n\nThe user asked: ${q.slice(0, 600)}\n\nYou answered: ${a.slice(0, 1800)}\n\nSuggest 3 follow-up questions the user is likely to ask next. Write each one the way the user would type it to you (first person, e.g. "How do I…?"), specific to this exchange, at most 12 words, and different in kind: one that digs deeper, one that applies it or asks for the next step, and one that questions or double-checks it. Do not use any tools. Reply with ONLY a JSON array of 3 strings, no markdown fences.`;
-  const headers = { "Content-Type": "application/json" };
-  const { res, sid: aux } = await hfetch(CHAT_URL, { method: "POST", signal, headers, body: JSON.stringify({ model: settings.model || "hermes-agent", messages: [{ role: "user", content: brief }], stream: false, reasoning_effort: "low", model_options: { reasoning_effort: "low" } }) }, auxId());
-  dropAux(aux);
-  if (!res.ok) throw new Error("http " + res.status);
-  const j = await res.json(); const txt = j.choices?.[0]?.message?.content || "";
+  const brief = `Here is an exchange from a chat.\n\nThe user asked: ${q.slice(0, 600)}\n\nYou answered: ${a.slice(0, 1800)}\n\nSuggest 3 follow-up questions the user is likely to ask next. Write each one the way the user would type it to you (first person, e.g. "How do I…?"), specific to this exchange, at most 12 words, and different in kind: one that digs deeper, one that applies it or asks for the next step, and one that questions or double-checks it. Do not use any tools. Reply with ONLY a JSON array of 3 strings, no markdown fences.`;
+  const txt = await complete([{ role: "user", content: brief }], { signal, effort: "low" });
   const arr = JSON.parse((txt.match(/\[[\s\S]*\]/) || [""])[0]);
   const out = [...new Set(arr.map((x) => cleanQ(typeof x === "string" ? x : (x && (x.q || x.question)) || "")).filter((x) => x.length >= 8 && x.length <= 140))].slice(0, 3);
   if (out.length < 2) throw new Error("empty");
@@ -48,7 +44,7 @@ export function startFollowups(c, m) {
   const a = stripTools(m.content || "");
   if (m.error || m.stopped || m.follow || !a || c.messages.at(-1) !== m || replyQuestion(m.content || "")) return;
   const q = askedFor(c, m), local = () => localFollowups(q, a, toolsOf(m).length);
-  if (!settings.aiFollow) { m.follow = local(); save(); refreshFollow(c, m); return; }
+  if (!settings.aiFollow || !backend) { m.follow = local(); save(); refreshFollow(c, m); return; }
   const ctl = new AbortController();
   const follow = { controller: ctl, messageId: m.id };
   followups.set(c.id, follow); refreshFollow(c, m);
@@ -62,7 +58,7 @@ export function fillFollow(d, m, c) {
   const box = d.querySelector(".follow"); if (!box) return;
   box.innerHTML = "";
   const a = stripTools(m.content || "");
-  const show = d.classList.contains("last") && !c.readonly && replies.get(c.id)?.msgId !== m.id && !m.reply && !m.error && !m.stopped && !m.waiting;
+  const show = d.classList.contains("last") && replies.get(c.id)?.msgId !== m.id && !m.reply && !m.error && !m.stopped;
   const prompt = show ? replyQuestion(m.content || "") : null;
   const question = prompt?.options.length > 1 ? prompt : null;
   box.classList.toggle("question-card", !!question);

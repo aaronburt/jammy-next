@@ -7,7 +7,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
-IMAGE = "ghcr.io/aaronburt/jammy:latest"
+IMAGE = "ghcr.io/aaronburt/jammy-next:latest"
 RUN = ("compose", "up", "-d", "--no-deps", "--no-build", "--pull", "never",
        "--wait", "--wait-timeout", "60", "jammy")
 UPDATE_ERRORS = (OSError, ValueError, subprocess.SubprocessError)

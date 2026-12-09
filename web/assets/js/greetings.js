@@ -1,7 +1,7 @@
 // The new-chat screen: greetings and starter prompts.
 import { send } from "./composer.js";
-import { CHAT_URL, POOLS, STARTERS, jam } from "./config.js";
-import { auxId, dropAux, hfetch } from "./hermes.js";
+import { complete } from "./backend.js";
+import { POOLS, STARTERS, backend, jam } from "./config.js";
 import { open } from "./history.js";
 import { column } from "./scroll.js";
 import { active, replies, settings } from "./state.js";
@@ -12,12 +12,12 @@ import { state } from "./state.js";
 
 const bucket = () => { const h = new Date().getHours(); return h >= 23 || h < 5 ? "late" : h < 12 ? "morning" : h < 18 ? "afternoon" : "evening"; };
 const recentChats = () => state.convs.filter((c) => c.messages.length).sort((a, b) => b.updated - a.updated);
-const greetKey = () => settings.aiGreet
+const greetKey = () => settings.aiGreet && backend
   ? JSON.stringify(["v2", new Date().toDateString(), bucket(), settings.name, recentChats().slice(0, 8).map((c) => c.title)])
   : null;
 let greet = store.get("greet", null), gi = -1, greeting = false, greetFailed = "";
 
-// Starter prompts from recent chats and the time of day, used when Hermes hasn't written any
+// Starter prompts from recent chats and the time of day, used when the model hasn't written any
 function localStarters() {
   const out = recentChats().slice(0, 2).map((c) => {
     const t = c.title.replace(/\*/g, "").slice(0, 28).trim();
@@ -50,10 +50,7 @@ async function ensureGreetings() {
     const messages = [];
     if (settings.persona && settings.prompt.trim()) messages.push({ role: "system", content: settings.prompt.trim() });
     messages.push({ role: "user", content: brief });
-    const { res, sid: aux } = await hfetch(CHAT_URL, { method: "POST", signal: ctl.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: settings.model || "hermes-agent", messages, stream: false }) }, auxId());
-    dropAux(aux);
-    if (!res.ok) throw new Error("http " + res.status);
-    const j = await res.json(); const txt = j.choices?.[0]?.message?.content || "";
+    const txt = await complete(messages, { signal: ctl.signal });
     const data = JSON.parse((txt.match(/\{[\s\S]*\}/) || [""])[0]);
     const list = (data.greetings || [])
       .filter((g) => g && typeof g.h === "string" && g.h.trim() && g.h.length < 90 && !/^back\s+to\b/i.test(g.h.replace(/\*/g, "").trim()))
