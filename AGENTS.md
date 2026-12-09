@@ -1,0 +1,41 @@
+# Notes for coding agents
+
+jammy-next is a self-hosted chat app with an agent behind it: a Rust (Rocket) server and a plain-JS page in the `jammy`
+container, a Pydantic AI agent with a real shell in the Ubuntu `workspace` container, and a LiteLLM proxy (`llm`) in
+front of any model provider. See `README.md` and `docs/docker.md`.
+
+## What to work on
+
+The roadmap is [docs/PARITY.md](docs/PARITY.md): a checklist of self-contained items that bring jammy-next up to what
+the original Jammy did on Hermes. Unless you were given a specific task, take the first unticked item whose
+dependencies are ticked, follow its **Done when**, and tick it in the same pull request.
+
+## Rules
+
+Follow the [ground rules in docs/PARITY.md](docs/PARITY.md#ground-rules). The short version: no Hermes; keep it
+streamlined; every model call goes through the LiteLLM proxy; show provider errors as they come with no retries; the
+workspace container is the safety boundary; the page has no build step, a strict CSP and no third-party URLs; secrets
+live in `.env`, passed only to the container that needs them.
+
+[aaronburt/jammy](https://github.com/aaronburt/jammy) is the original Hermes-based app. Read it for reference; never
+change it from this repo's work.
+
+## Layout
+
+- `server/src/`: `main.rs` (routes, page config block, CSP), `replies.rs` (live replies), `workspace.rs` (calls to
+  the sidecar), `outputs.rs` (generated files), `handoff.rs`, `updates.rs`.
+- `web/`: `index.html` and `assets/` (`jammy.css`, ES modules in `js/`, vendored libraries and fonts).
+- `workspace/`: `Dockerfile`, `entrypoint.sh`, `sidecar/` (`server.py` HTTP side, `agent.py` agent and event stream,
+  `shell.py`, `memory.py`) and `tests/`.
+- `litellm/config.yaml`: the proxy's routes. `scripts/jammy-updater.py`: the host-side updater.
+
+## Checks
+
+```sh
+cd server && cargo test && cargo clippy --all-targets -- -D warnings
+cd workspace && pip install -r requirements.txt && python3 -B -m unittest discover -s tests -t .
+```
+
+To look at the page without Docker: `cd server && JAMMY_WEB=../web cargo run`, then open http://localhost:8080.
+Without `WORKSPACE_URL` replies end with a "no backend" error; point it at a mock sidecar to test streaming.
+CI (`.github/workflows/docker.yml`) runs the same checks and builds both images.
