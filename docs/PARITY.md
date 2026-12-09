@@ -29,7 +29,7 @@ These come from decisions the owner has already made. Don't reverse them in an i
   `X-Hermes-Session-Id`, `/api/sessions`). The old repo is reference only.
 - **Streamlined, not a clone.** Build the simplest thing that covers how Jammy was used. When in doubt, leave a feature
   out and add a line to [Out of scope](#out-of-scope).
-- **Three containers** (see `docs/docker.md`): `jammy` (Alpine, Rust/Rocket server, the only published port),
+- **Three core containers** (see `docs/docker.md`): `jammy` (Alpine, Rust/Rocket server, the only published port),
   `workspace` (Ubuntu, the Pydantic AI agent sidecar and its shell; reachable only from `jammy` with
   `WORKSPACE_TOKEN`) and `llm` (LiteLLM proxy; the only container with provider keys).
 - **Any model endpoint** goes through the LiteLLM proxy. The sidecar only speaks OpenAI-style to `http://llm:4000/v1`.
@@ -89,6 +89,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P8 App updates update every container](#p8-app-updates-update-every-container) · M · after P7
 - [ ] [P9 MCP tools](#p9-mcp-tools) · M
 - [x] [P31 Background shell commands](#p31-background-shell-commands) · S
+- [x] [P32 Optional browser tools](#p32-optional-browser-tools) · S
 
 **Server-side chats and history**
 
@@ -324,6 +325,17 @@ its ID on `tool.end`. The server proxies status and cancellation and the page sh
 **Done when:** a follow-up can finish in the same chat while the job runs, progress and logs survive a browser
 reload, and **Cancel job** stops the command. A completion callback writes one model update even if the browser
 is closed.
+
+### P32 Optional browser tools
+
+**What:** Provide an optional Camofox browser service with isolated sessions per chat. Jammy exposes navigation,
+page reading, link clicks, tab management, and screenshots through the Camofox MCP adapter.
+
+**Where:** `docker-compose.camofox.yml`, `browser/`, and `workspace/sidecar/browser.py`. Screenshots use the existing
+generated-file delivery path.
+
+**Done when:** an enabled deployment can open and read a page, follow a link, and attach a valid PNG from the
+browser. A separate chat sees a separate set of tabs, and the default deployment runs without the browser.
 
 ## Server-side chats and history
 

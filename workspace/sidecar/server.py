@@ -23,6 +23,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, StreamingRespon
 from starlette.routing import Route
 
 from .agent import BadRequest, Deps, build_agent, explain, parse_request, stream_reply
+from .browser import Camofox
 from .memory import Memory
 from .shell import ShellJobs
 
@@ -89,7 +90,9 @@ def create_app(backend: Any = None) -> Starlette:
             parse_request(body.get("messages"))
         except (BadRequest, ValueError) as e:
             return PlainTextResponse(str(e), status_code=400)
-        agent = build_agent(backend.model(body.get("model")), jobs=jobs)
+        settings = model_settings(body.get("chat_id"))
+        browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"))
+        agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser)
 
         async def events():
             # A producer task feeds a queue so keepalives can go out while a long command runs. When the browser's
@@ -98,7 +101,7 @@ def create_app(backend: Any = None) -> Starlette:
 
             async def produce() -> None:
                 try:
-                    async for frame in stream_reply(agent, backend.memory, body["messages"], model_settings(body.get("chat_id"))):
+                    async for frame in stream_reply(agent, backend.memory, body["messages"], settings):
                         await queue.put(frame)
                 finally:
                     await queue.put(None)
