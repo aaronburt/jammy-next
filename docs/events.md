@@ -8,7 +8,7 @@ The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has on
 | `text` | `delta` | Text to append to the reply. |
 | `reasoning` | `delta` | Text to append to the thinking panel. |
 | `tool.start` | `id`, `tool`, `emoji`, `label`, `args` | A tool call. The short label is ready for display and arguments are an object. |
-| `tool.end` | `id`, `ok`, `output`, `truncated` | The result of the call with the same ID. `output` is UTF-8 text capped at 16 KiB, with `truncated: true` if any bytes were omitted. |
+| `tool.end` | `id`, `ok`, `output`, `truncated`, optional `job_id` | The result of the call with the same ID. `output` is UTF-8 text capped at 16 KiB, with `truncated: true` if any bytes were omitted. A successful background shell launch includes its job ID. |
 | `approval` | `id`, `tool`, `label`, `args`, `reason` | Reserved for approval requests in P17. |
 | `error` | `message` | The reply failed. The message includes the provider's error when available. |
 | `done` | Empty object | The reply finished successfully. |
@@ -25,3 +25,10 @@ available, a successful `done` record includes the file manifest in `outputs`. A
 `code` and `message`.
 
 `POST /api/complete` still returns one JSON response.
+
+For a background shell job, `GET /api/shell-jobs/<id>` returns its `status`, `command` label, and bounded `output`.
+`DELETE /api/shell-jobs/<id>` requests cancellation and returns a fresh snapshot. Both return 404 once the job
+is unavailable.
+
+A completed command can have `reply_pending: true` while Jammy writes its update. The next snapshots carry
+`reply` or `reply_error` when that call finishes. The workspace generates the update independently of polling.

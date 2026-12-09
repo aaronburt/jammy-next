@@ -10,6 +10,7 @@ import { refPrefix, takeRefs } from "./mentions.js";
 import { setPresence } from "./presence.js";
 import { renderChat, updateLive } from "./render.js";
 import { column, scrollDown } from "./scroll.js";
+import { normalizeShellUpdates } from "./shell-jobs.js";
 import { activeReply, replies, save, settings } from "./state.js";
 import { explainError, replayReply } from "./stream.js";
 import { privateKey, uid } from "./util.js";
@@ -108,7 +109,11 @@ async function buildMessages(c, mood) {
         turn.content = mergeContent(turn.content, content);
       } else msgs.push({ role: "user", content });
       inUser = true;
-    } else { const t = stripTools(m.content || ""); if (t) { msgs.push({ role: "assistant", content: t }); inUser = false; noted = false; } }
+    } else {
+      const updates = Object.entries(normalizeShellUpdates(m)).map(([id, text]) => `Background job ${id} update:\n${text}`);
+      const content = [stripTools(m.content || ""), ...updates].filter(Boolean).join("\n\n");
+      if (content) { msgs.push({ role: "assistant", content }); inUser = false; noted = false; }
+    }
   });
   return msgs;
 }
@@ -155,6 +160,7 @@ export async function run(c, previous) {
   const sink = {
     think: (s) => { const now = sink.now ?? Date.now(); m.reasoning = (m.reasoning || "") + s; m.tk = m.tk ? { s: m.tk.s, e: now } : { s: now, e: now }; paint(); },
     full: (s) => { const k = parseContent(m.content, false).toolCount; (m.full || (m.full = {}))[k] = s; },
+    job: (id) => { (m.shellJobs ||= []).push(id); save(); paint(); },
   };
   try {
     let history;

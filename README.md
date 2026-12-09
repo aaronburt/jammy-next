@@ -11,6 +11,7 @@ A chat window with a jam-jar personality. One small Rust (Rocket) container serv
 - **Chat links** use the chat ID in the address bar (`#chat=<id>`). Copy the URL to reopen a chat saved in this browser, or open Jammy without the ID to start a fresh conversation. An unsent draft from the new-chat screen is saved as a chat in History when you reopen the bare URL.
 - **Chats** are saved in this browser's IndexedDB, with attachments alongside them. Jammy shows a warning if the browser refuses to save, and removes stored attachments once no chat or draft uses them.
 - **Live replies** can run in separate chats at the same time, with Stop scoped to the open chat. Replies keep running on the Jammy server if the browser disconnects and catch up when it returns or reloads.
+- **Background commands** let long shell commands run while you keep chatting. Open **Command logs** to follow the output, or use **Cancel job** to stop the command. Jammy posts an update in the job card when the command finishes.
 - **Drafts** keep unsent text and attachments in their own chat in this browser. Scroll up while a reply is arriving and use **Jump to latest** when you're ready to return to it.
 - **Continue on another device** creates a link in the chat header. Open it on your other device within 10 minutes to pick up the chat, its attached files, and any live reply. Each link can be claimed by one browser.
 - **Branch here** opens a separate chat with the conversation up to the selected message, including attachments.

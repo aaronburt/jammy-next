@@ -88,6 +88,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P7 Keep apt-installed packages when the workspace is recreated](#p7-keep-apt-installed-packages-when-the-workspace-is-recreated) · S
 - [ ] [P8 App updates update every container](#p8-app-updates-update-every-container) · M · after P7
 - [ ] [P9 MCP tools](#p9-mcp-tools) · M
+- [x] [P31 Background shell commands](#p31-background-shell-commands) · S
 
 **Server-side chats and history**
 
@@ -311,6 +312,18 @@ volume, never `.env` of the jammy container).
 **Done when:** a configured MCP server's tools are called by the agent and shown as pills with output (P3); a server
 that fails to start produces one clear tool error and doesn't break replies; tool names are prefixed by server so two
 servers can't collide. Once P16 lands, MCP tools go through the safety policy.
+
+### P31 Background shell commands
+
+**What:** Let long shell commands run as jobs while the current chat continues. Short commands return their results
+to the model in the same turn.
+
+**Where:** `workspace/sidecar/shell.py` owns job lifetimes and bounded logs. A successful background launch carries
+its ID on `tool.end`. The server proxies status and cancellation and the page shows a card in the originating reply.
+
+**Done when:** a follow-up can finish in the same chat while the job runs, progress and logs survive a browser
+reload, and **Cancel job** stops the command. A completion callback writes one model update even if the browser
+is closed.
 
 ## Server-side chats and history
 

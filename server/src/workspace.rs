@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::valid_token;
+
 pub struct Workspace {
     url: String,
     token: String,
@@ -49,6 +51,39 @@ impl Workspace {
             .header("Content-Type", "application/json")
             .body(body)
     }
+}
+
+async fn shell_job(
+    id: &str,
+    method: reqwest::Method,
+    workspace: &State<Option<Arc<Workspace>>>,
+) -> Result<RawJson<String>, Status> {
+    if !valid_token(id) {
+        return Err(Status::NotFound);
+    }
+    let workspace = workspace.inner().as_ref().ok_or(Status::ServiceUnavailable)?;
+    let response = workspace
+        .client
+        .request(method, format!("{}/shell-jobs/{id}", workspace.url))
+        .bearer_auth(&workspace.token)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| Status::BadGateway)?;
+    if !response.status().is_success() {
+        return Err(Status::from_code(response.status().as_u16()).unwrap_or(Status::BadGateway));
+    }
+    response.text().await.map(RawJson).map_err(|_| Status::BadGateway)
+}
+
+#[get("/<id>")]
+pub async fn read_shell_job(id: &str, workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson<String>, Status> {
+    shell_job(id, reqwest::Method::GET, workspace).await
+}
+
+#[delete("/<id>")]
+pub async fn cancel_shell_job(id: &str, workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson<String>, Status> {
+    shell_job(id, reqwest::Method::DELETE, workspace).await
 }
 
 /// One-shot completion for the page's helper calls (greetings, follow-ups, summaries): no tools, no memory.

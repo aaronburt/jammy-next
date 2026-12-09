@@ -9,6 +9,7 @@ import { copyText, decorate, downloadText, parseContent, questionBody, renderMd,
 import { refChip } from "./mentions.js";
 import { serveOutputs } from "./outputs.js";
 import { setJam, setPresence } from "./presence.js";
+import { renderShellJobs } from "./shell-jobs.js";
 import { active, activeReply, replies, settings } from "./state.js";
 import { esc, secs, uid } from "./util.js";
 
@@ -27,7 +28,7 @@ export function msgEl(m, idx, conv) {
     return d;
   }
   d.className = "msg bot" + (isLast ? " last" : "");
-  d.innerHTML = `${jam()}<div class="mbody"><div class="parts"></div><div class="foot"></div><div class="follow" hidden></div></div>`;
+  d.innerHTML = `${jam()}<div class="mbody"><div class="parts"></div><div class="shell-jobs" hidden></div><div class="foot"></div><div class="follow" hidden></div></div>`;
   fillBot(d, m, isLast); fillFollow(d, m, conv);
   return d;
 }
@@ -39,6 +40,7 @@ const isOpen = (key, dflt) => (openState.has(key) ? openState.get(key) : dflt);
 function toggleOpen(key, el, btn) { const now = !el.classList.contains("open"); openState.set(key, now); el.classList.toggle("open", now); btn.setAttribute("aria-expanded", String(now)); }
 const CHEV = '<svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 export function fillBot(d, m, isLast) {
+  renderShellJobs(d.querySelector(".shell-jobs"), m);
   const reply = activeReply();
   const live = reply?.msgId === m.id;
   const partsEl = d.querySelector(".parts");
