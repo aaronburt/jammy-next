@@ -121,7 +121,7 @@ when overriding the model in the browser.
 
 Camofox runs in a separate container when you include `docker-compose.camofox.yml`. Its MCP adapter runs in
 the workspace and reaches Camofox over a dedicated Docker network. Each chat gets its own browser session. Jammy can navigate public HTTP
-and HTTPS pages, read their accessibility snapshots, follow links, and attach screenshots to a reply.
+and HTTPS pages, read their accessibility snapshots, click links and buttons, and attach screenshots to a reply.
 
 Generate a random `CAMOFOX_ACCESS_KEY` in `.env` and then start the browser-enabled configuration:
 

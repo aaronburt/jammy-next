@@ -29,6 +29,7 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             {"tabId": "tab-1"},
             [{"snapshot": "- link [ref=e1]", "hasMore": False}, BinaryContent(data=screenshot, media_type="image/png")],
             {"ok": True},
+            {"ok": True},
             BinaryContent(data=screenshot, media_type="image/png"),
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -39,6 +40,7 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
                 ("browser_open", {"url": "https://example.org"}),
                 ("browser_read", {"tab_id": "tab-1"}),
                 ("browser_click", {"tab_id": "tab-1", "ref": "e1"}),
+                ("browser_click", {"tab_id": "tab-1", "ref": "e2", "role": "button"}),
                 ("browser_screenshot", {"tab_id": "tab-1"}),
                 "Screenshot saved.",
             )
@@ -49,6 +51,7 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
                                           "browser_screenshot", "browser_tabs", "browser_close"})
             calls = browser.client.direct_call_tool.await_args_list
             self.assertEqual(calls[2].args, ("camofox_click", {"tabId": "tab-1", "ref": "e1", "expected_role": "link"}))
+            self.assertEqual(calls[3].args, ("camofox_click", {"tabId": "tab-1", "ref": "e2", "expected_role": "button"}))
             result = [data for event, data in out if event == "tool.end"]
             self.assertEqual(json.loads(result[1]["output"])["snapshot"], "- link [ref=e1]")
             self.assertEqual(next(browser.output_dir.glob("screenshot-*.png")).read_bytes(), screenshot)

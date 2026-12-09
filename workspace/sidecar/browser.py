@@ -2,6 +2,7 @@ import os
 import re
 from functools import cached_property
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -96,11 +97,11 @@ class Camofox:
             return result
 
         @agent.tool_plain
-        async def browser_click(tab_id: str, ref: str):
-            """Click a navigation element using its reference from the current page snapshot."""
+        async def browser_click(tab_id: str, ref: str, role: Literal["link", "button"] = "link"):
+            """Click a link or button by its reference. Set role to the control's role in the latest page snapshot."""
             if not ELEMENT_REF.fullmatch(ref):
                 raise ModelRetry("Use an element reference such as e1 from the latest page snapshot.")
-            return await self.call("click", tabId=tab_id, ref=ref, expected_role="link")
+            return await self.call("click", tabId=tab_id, ref=ref, expected_role=role)
 
         @agent.tool_plain
         async def browser_tabs():
