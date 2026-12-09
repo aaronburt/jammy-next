@@ -1,5 +1,6 @@
 // Drafts and attachments: unsent text and files per chat, and attachment storage.
 import { autosize, updateSend } from "./composer.js";
+import { uploadLimit } from "./config.js";
 import { composer, input } from "./dom.js";
 import { handoffDialog } from "./handoff.js";
 import { mentionClose, renderRefs } from "./mentions.js";
@@ -41,8 +42,13 @@ export function draftRefsChanged(d) {
 }
 export const refsBlocked = () => draft().refs.some((r) => r.loading || r.failed);
 export const refEmoji = () => "💬";
+// "file" and "image" attachments are stored in this browser and go into the prompt. An "upload" is saved by the server in
+// the workspace and the prompt only names its path, so any size or type works.
 export const isUpload = (r) => r.kind === "file" || r.kind === "image";
-export const messageText = () => input.value.trim() || (draft().refs.some(isUpload) ? "Review the attached files." : "");
+export const isWorkspaceFile = (r) => r.kind === "upload";
+export const isAttachment = (r) => isUpload(r) || isWorkspaceFile(r);
+export const workspacePath = /^\/[^\n\r]*\/[0-9a-f]{32}\/[^/\n\r]{1,255}$/;
+export const messageText = () => input.value.trim() || (draft().refs.some(isAttachment) ? "Review the attached files." : "");
 const imageType = /^image\/(?:png|jpeg|webp|gif)$/;
 export const imageUrl = /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+={0,2}$/i;
 export const textLimit = 64 * 1024, imageLimit = 4 * 1024 * 1024, composerFileLimit = 8 * 1024 * 1024;
@@ -81,7 +87,7 @@ export async function restoreDraftRefs(d) {
   const files = await loadUploads(refs.filter(isUpload)).catch(() => new Map());
   for (const r of refs) {
     r.loading = false;
-    if (typeof files.get(r.key) !== "string") r.failed = "The attachment was interrupted. Remove it and add it again.";
+    if (isWorkspaceFile(r) || typeof files.get(r.key) !== "string") r.failed = "The attachment was interrupted. Remove it and add it again.";
   }
   draftRefsChanged(d);
   if (d === draft()) showDraftFailure();
@@ -96,6 +102,10 @@ function imageData(file, type) {
   });
 }
 
+const sizeLabel = (bytes) => bytes >= 1024 * 1024 ? Math.round(bytes / (1024 * 1024)) + " MiB" : Math.round(bytes / 1024) + " KiB";
+const documentType = /^(?:pdf|docx?|pptx?|xlsx?|zip)$/i;
+const maxInlineFiles = 4, maxWorkspaceFiles = 8;
+
 function addUploads(files) {
   const d = draft();
   const notice = $("fileStatus");
@@ -105,40 +115,68 @@ function addUploads(files) {
     const extension = file.name.split(".").at(-1).toLowerCase();
     const type = file.type || ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp" })[extension] || "";
     const image = imageType.test(type);
-    const supportedText = !/^(?:pdf|docx?|pptx?|xlsx?|zip)$/i.test(extension) && !/^(?:image|audio|video)\//.test(type);
+    const binary = documentType.test(extension) || /^(?:image|audio|video)\//.test(type);
+    // Small images and small text go into the prompt. Everything else is saved in the workspace for the agent to open,
+    // when the server has somewhere to put it.
+    const inline = image ? file.size <= imageLimit : !binary && file.size <= textLimit;
     let error = "";
-    if (!image && !supportedText) error = "Choose a PNG, JPEG, WebP, GIF, or UTF-8 text file.";
-    else if (!file.size) error = "The file is empty.";
-    else if (file.size > (image ? imageLimit : textLimit)) error = image ? "Images can be up to 4 MiB each." : "Text files can be up to 64 KiB each.";
-    else {
+    if (!file.size) error = "The file is empty.";
+    else if (!inline && !uploadLimit) error = image ? "Images can be up to 4 MiB each." : binary ? "Choose a PNG, JPEG, WebP, GIF, or UTF-8 text file." : "Text files can be up to 64 KiB each.";
+    else if (!inline && file.size > uploadLimit) error = "Files can be up to " + sizeLabel(uploadLimit) + " each.";
+    else if (inline) {
       const uploads = d.refs.filter(isUpload);
-      if (uploads.length >= 4 || uploads.reduce((total, r) => total + r.size, 0) + file.size > composerFileLimit) {
-        error = "Attach up to four files, with 8 MiB total per message.";
+      if (uploads.length >= maxInlineFiles || uploads.reduce((total, r) => total + r.size, 0) + file.size > composerFileLimit) {
+        error = "Attach up to four small files, with 8 MiB total per message. Larger files go to the workspace.";
       }
-    }
+    } else if (d.refs.filter(isWorkspaceFile).length >= maxWorkspaceFiles) error = "Attach up to eight workspace files per message.";
     if (error) { notice.textContent = file.name + " — " + error; continue; }
-    const ref = { key: privateKey(), kind: image ? "image" : "file", title: file.name.slice(0, 255), size: file.size, loading: true };
+    const ref = { key: privateKey(), kind: inline ? (image ? "image" : "file") : "upload", title: file.name.slice(0, 255), size: file.size, loading: true };
     d.refs.push(ref);
     saveUpload(file, type, ref, d);
   }
   draftRefsChanged(d);
 }
 
+// Sends the file to the server, which saves it in the folder the workspace shares and answers with its path there.
+async function sendToWorkspace(file, ref) {
+  let response;
+  try { response = await fetch(`/api/uploads/${ref.key}?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file }); }
+  catch { throw new Error("I can't reach the Jammy server."); }
+  if (!response.ok) throw new Error(response.status === 413 ? "The file is larger than this server accepts." : "The server couldn't save the file (HTTP " + response.status + ").");
+  const saved = await response.json().catch(() => ({}));
+  if (typeof saved.path !== "string" || !workspacePath.test(saved.path)) throw new Error("The server's answer wasn't understood.");
+  ref.path = saved.path; ref.kind = "upload";
+}
+
 async function saveUpload(file, type, ref, d) {
   try {
-    let data;
-    if (ref.kind === "image") data = await imageData(file, type);
+    if (ref.kind === "upload") await sendToWorkspace(file, ref);
     else {
-      try { data = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
-      catch { throw new Error("Choose a UTF-8 text file."); }
-      if (/[\u0000-\u0008\u000e-\u001f]/.test(data)) throw new Error("Choose a UTF-8 text file.");
+      let data;
+      if (ref.kind === "image") data = await imageData(file, type);
+      else {
+        try {
+          data = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+          if (/[\u0000-\u0008\u000e-\u001f]/.test(data)) throw new Error("binary");
+        } catch {
+          // Not text after all (a .jar, say): the agent can open it from the workspace instead.
+          if (!uploadLimit) throw new Error("Choose a UTF-8 text file.");
+          data = null;
+          await sendToWorkspace(file, ref);
+        }
+      }
+      if (data !== null && d.refs.includes(ref)) await accessUploads("readwrite", (storage) => [storage.put(data, ref.key)]);
     }
-    if (d.refs.includes(ref)) await accessUploads("readwrite", (storage) => [storage.put(data, ref.key)]);
+    if (ref.kind === "upload" && !d.refs.includes(ref)) removeWorkspaceFile(ref);
   } catch (err) {
     ref.failed = err.message;
     if (d === draft() && d.refs.includes(ref)) $("fileStatus").textContent = ref.title + " — " + ref.failed;
   }
   ref.loading = false; draftRefsChanged(d);
+}
+// Deletes a workspace file the user took off a message before sending it. Best effort: a leftover is harmless.
+export function removeWorkspaceFile(ref) {
+  if (isWorkspaceFile(ref) && ref.path) fetch("/api/uploads/" + ref.key, { method: "DELETE" }).catch(() => {});
 }
 
 const filePicker = $("filePicker");

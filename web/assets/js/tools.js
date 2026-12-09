@@ -3,7 +3,7 @@ import { newConv } from "./chats.js";
 import { complete } from "./backend.js";
 import { LEVEL_LABELS } from "./config.js";
 import { input } from "./dom.js";
-import { draft, isUpload } from "./drafts.js";
+import { draft, isAttachment } from "./drafts.js";
 import { renderEmpty } from "./greetings.js";
 import { open } from "./history.js";
 import { transcriptOf } from "./mentions.js";
@@ -113,7 +113,7 @@ function previewContext() {
     return;
   }
   const list = document.createElement("ul"); list.className = "context-list";
-  const labels = { file: "Text file", image: "Image", chat: "Earlier chat", quote: "Quoted reply" };
+  const labels = { file: "Text file", upload: "Workspace file", image: "Image", chat: "Earlier chat", quote: "Quoted reply" };
   for (const ref of attachments) {
     const item = document.createElement("li");
     item.appendChild(textElement("strong", labels[ref.kind] + " · " + ref.title));
@@ -121,7 +121,7 @@ function previewContext() {
     if (ref.loading) detail = "Still loading";
     else if (ref.failed) detail = ref.failed;
     else if (ref.cut || ref.ctx?.startsWith("(the earlier part is left out)\n")) detail = "Shortened before sending";
-    else if (isUpload(ref)) detail = Math.max(1, Math.ceil(ref.size / 1024)) + " KiB";
+    else if (isAttachment(ref)) detail = (ref.kind === "upload" ? "Saved in the workspace, " : "") + Math.max(1, Math.ceil(ref.size / 1024)) + " KiB";
     if (detail) item.appendChild(textElement("small", detail));
     list.appendChild(item);
   }

@@ -278,7 +278,7 @@ mod tests {
     async fn client_with(workspace: Option<Arc<Workspace>>) -> Client {
         Client::tracked(
             rocket::build()
-                .manage(Config { page: "".into(), outputs: None })
+                .manage(Config { page: "".into(), outputs: None, uploads: None })
                 .manage(workspace)
                 .manage(Replies::default())
                 .mount("/api/reply", routes![start, read, stop]),

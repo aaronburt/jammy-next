@@ -41,3 +41,5 @@ export function jam(cls = "") {
 const serverConfig = JSON.parse(document.getElementById("jammy-config")?.textContent || "{}");
 export const backend = serverConfig.backend === true; // whether the server has a model backend to answer with
 export const appUpdates = serverConfig.appUpdates === true;
+// Largest file the server saves into the workspace for the agent, in bytes. 0 means the server has no uploads folder.
+export const uploadLimit = Number.isSafeInteger(serverConfig.uploadLimit) && serverConfig.uploadLimit > 0 ? serverConfig.uploadLimit : 0;
