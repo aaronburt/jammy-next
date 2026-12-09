@@ -2,7 +2,7 @@
 
 A chat window with a jam-jar personality. One small Rust (Rocket) container serves the page and keeps live replies, so replies survive a closed tab.
 
-**Status: first backend milestone.** The agent can run shell commands in an Ubuntu workspace container and keeps memories across chats, on any model endpoint you point the LiteLLM proxy at. Not built yet: scheduled jobs, Discord, compaction, approvals. This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+**Status: first backend milestone.** The agent can run shell commands in an Ubuntu workspace container and keeps memories across chats, on any model endpoint you point the LiteLLM proxy at. Not built yet: scheduled jobs, Discord, compaction, approvals. What's left before it matches the original Jammy is tracked in [docs/PARITY.md](docs/PARITY.md). This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
 - `web/` is the UI: `index.html`, a stylesheet, and plain ES modules in `web/assets/js/` with no build step. marked, DOMPurify and the fonts are bundled in `web/assets/`, so the page makes no third-party requests.
 - `server/` is the Rocket server. It serves the page, keeps live replies (relaying the workspace agent's stream), hands chats between devices and serves generated files.
@@ -56,3 +56,5 @@ Never commit `.env`.
 cd server && cargo test && cargo clippy --all-targets -- -D warnings
 cd workspace && pip install -r requirements.txt && python3 -B -m unittest discover -s tests -t .
 ```
+
+Coding agents: start with [AGENTS.md](AGENTS.md).
