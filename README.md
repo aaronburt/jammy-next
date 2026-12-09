@@ -2,10 +2,11 @@
 
 A chat window with a jam-jar personality. One small Rust (Rocket) container serves the page and keeps live replies, so replies survive a closed tab.
 
-**Status: there is no model backend yet.** Chat shows "No backend is configured yet" until one is connected. This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it; the plan is a Pydantic AI workspace container (an Ubuntu box with a shell) behind the server, with memory and scheduled jobs.
+**Status: first backend milestone.** The agent can run shell commands in an Ubuntu workspace container and keeps memories across chats, on any model endpoint you point the LiteLLM proxy at. Not built yet: scheduled jobs, Discord, compaction, approvals. This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
 - `web/` is the UI: `index.html`, a stylesheet, and plain ES modules in `web/assets/js/` with no build step. marked, DOMPurify and the fonts are bundled in `web/assets/`, so the page makes no third-party requests.
-- `server/` is the Rocket server. It serves the page, keeps live replies, hands chats between devices and serves generated files. Jammy always runs behind this server; the page can't be opened on its own.
+- `server/` is the Rocket server. It serves the page, keeps live replies (relaying the workspace agent's stream), hands chats between devices and serves generated files.
+- `workspace/` is the Ubuntu workspace image: a Pydantic AI agent with a bash tool (`agent` has sudo) and file-based memory. `litellm/` configures the LLM proxy it talks to. Jammy always runs behind this server; the page can't be opened on its own.
 - **History** lists the chats saved in this browser and shows which replies are running or new. Pin chats to keep them at the top. Search a chat by message text and open a matching snippet to jump to it.
 - **Chat links** use the chat ID in the address bar (`#chat=<id>`). Copy the URL to reopen a chat saved in this browser, or open Jammy without the ID to start a fresh conversation. An unsent draft from the new-chat screen is saved as a chat in History when you reopen the bare URL.
 - **Chats** are saved in this browser's IndexedDB, with attachments alongside them. Jammy shows a warning if the browser refuses to save, and removes stored attachments once no chat or draft uses them.
@@ -25,13 +26,13 @@ A chat window with a jam-jar personality. One small Rust (Rocket) container serv
 
 ```sh
 git clone https://github.com/aaronburt/jammy-next && cd jammy-next
-cp .env.example .env     # nothing in it is required yet
+cp .env.example .env     # fill in the model endpoint and two secrets
 docker compose up -d
 ```
 
 Open http://localhost:8080.
 
-This pulls `ghcr.io/aaronburt/jammy-next:latest`. To build locally instead:
+This starts three containers (the page, the workspace, the LLM proxy); see [docs/docker.md](docs/docker.md). To build locally instead:
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
@@ -43,13 +44,9 @@ The first time, GitHub keeps a new package private: on github.com open your prof
 
 ## Prebuilt image
 
-Every push to `main` builds the image in GitHub Actions and publishes it to
-`ghcr.io/aaronburt/jammy-next` (`latest`, plus a tag per commit and per `v*` release).
-To use it instead of building locally:
-
-```sh
-docker run -d -p 127.0.0.1:8080:8080 --env-file .env ghcr.io/aaronburt/jammy-next:latest
-```
+Every push to `main` builds both images in GitHub Actions and publishes them to
+`ghcr.io/aaronburt/jammy-next` and `ghcr.io/aaronburt/jammy-next-workspace` (`latest`, plus a tag per commit
+and per `v*` release). `docker-compose.yml` uses them.
 
 Never commit `.env`.
 
@@ -57,4 +54,5 @@ Never commit `.env`.
 
 ```sh
 cd server && cargo test && cargo clippy --all-targets -- -D warnings
+cd workspace && pip install -r requirements.txt && python3 -B -m unittest discover -s tests -t .
 ```

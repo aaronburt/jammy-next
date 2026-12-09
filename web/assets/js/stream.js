@@ -173,7 +173,7 @@ function handleEvent(block, push, toolCalls, sink) {
 }
 
 export function explainError(err) {
-  if (err.kind === "no-backend") return `<b>No backend is configured yet.</b> Chat will work once a model backend is connected.`;
+  if (err.kind === "no-backend") return `<b>No backend is configured.</b> Set <code>WORKSPACE_URL</code> and <code>WORKSPACE_TOKEN</code> in <code>.env</code> and restart Jammy.`;
   if (err.kind === "http") return `<b>The backend returned ${err.status}.</b> ${esc(err.message || "")}`;
   if (err.kind === "network") return `<b>I can't reach the Jammy server.</b> Check that it is running and that this device is online.`;
   return `<b>Something went wrong.</b> ${esc(err.message || String(err))}`;
