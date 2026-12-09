@@ -1,6 +1,5 @@
 // Reading a live reply from the Jammy server and turning its events into text, thinking and tools.
 import { EFFORT } from "./config.js";
-import { prettyArgs } from "./markdown.js";
 import { normalizeOutputs } from "./outputs.js";
 import { settings } from "./state.js";
 import { esc } from "./util.js";
@@ -18,12 +17,11 @@ const replyHttp = (status, message = "") => Object.assign(new Error(message), { 
 const jammyHttp = (status) => new Error("Jammy's reply service returned HTTP " + status + ".");
 const replyMissing = () => Object.assign(new Error("Jammy no longer has this live reply."), { kind: "reply-missing" });
 
-export async function replayReply(m, messages, info, push, toolCalls, sink) {
+export async function replayReply(m, messages, info, push, sink) {
   const path = "/api/reply";
   const headers = { "X-Jammy-Reply": m.reply };
   let connection, offset = 0, delay = 500, missing = 0, cancelled = false;
-  let status, sse, payload = "";
-  const parse = sseReader(push, toolCalls, sink);
+  let status, payload = "";
   const wake = info.wake = () => connection?.abort();
   const foreground = () => { if (!document.hidden) wake(); };
   const restored = (e) => { if (e.persisted) wake(); };
@@ -85,25 +83,21 @@ export async function replayReply(m, messages, info, push, toolCalls, sink) {
               offset++;
               delay = 500;
               if (event.type === "start") {
-                ({ status, sse } = event);
+                ({ status } = event);
                 if (status >= 200 && status < 300) {
                   m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full;
                 }
               } else if (event.type === "data") {
                 sink.now = m.t + event.ms;
                 if (status < 200 || status >= 300) payload = (payload + event.text).slice(0, 400);
-                else if (sse) parse(event.text);
-                else payload += event.text;
+                else handleEvent(event.text, push, sink);
               } else {
                 sink.ms = event.ms;
                 sink.now = m.t + event.ms;
                 if (event.type === "stopped") {
-                  if (sse && status >= 200 && status < 300) parse("", true);
                   m.stopped = true;
                 } else if (status && (status < 200 || status >= 300)) throw replyHttp(status, payload);
                 else if (event.type === "error") throw Object.assign(new Error(event.message), { kind: event.code === "no_backend" ? "no-backend" : "server" });
-                else if (sse) parse("", true);
-                else readCompletion(JSON.parse(payload), push, sink);
                 m.outputs = normalizeOutputs(event.outputs);
                 return;
               }
@@ -125,51 +119,23 @@ export async function replayReply(m, messages, info, push, toolCalls, sink) {
   }
 }
 
-function readCompletion(json, push, sink) {
-  const msg = json.choices?.[0]?.message || {}, reasoning = msg.reasoning_content || msg.reasoning;
-  if (typeof reasoning === "string" && reasoning) sink.think(reasoning);
-  push(msg.content || "");
-}
-
-function sseReader(push, toolCalls, sink) {
-  let buffer = "", finished = false;
-  return (text, flush) => {
-    if (finished) return true;
-    buffer += text;
-    let gap;
-    while ((gap = /\r?\n\r?\n/.exec(buffer))) {
-      const block = buffer.slice(0, gap.index);
-      buffer = buffer.slice(gap.index + gap[0].length);
-      if (handleEvent(block, push, toolCalls, sink) === "done") return (finished = true);
+function handleEvent(block, push, sink) {
+  const [event, data] = block.split("\n", 2);
+  if (!data?.startsWith("data: ")) return;
+  switch (event) {
+    case "event: text":
+      push(JSON.parse(data.slice(6)).delta);
+      break;
+    case "event: reasoning":
+      sink.think(JSON.parse(data.slice(6)).delta);
+      break;
+    case "event: tool.start": {
+      const { id, tool, emoji, label, args } = JSON.parse(data.slice(6));
+      sink.full(JSON.stringify({ id, tool, emoji, label, args }, null, 2));
+      push(`\n\`${emoji} ${tool}${label ? ": " + label : ""}\`\n`);
+      break;
     }
-    if (flush && buffer.trim()) handleEvent(buffer, push, toolCalls, sink);
-    return false;
-  };
-}
-
-function handleEvent(block, push, toolCalls, sink) {
-  let event = "message"; const data = [];
-  block.split(/\r?\n/).forEach((l) => { if (l.startsWith(":")) return; if (l.startsWith("event:")) event = l.slice(6).trim(); else if (l.startsWith("data:")) data.push(l.slice(5).replace(/^ /, "")); });
-  const payload = data.join("\n"); if (!payload) return;
-  if (payload.trim() === "[DONE]") return "done";
-  let j; try { j = JSON.parse(payload); } catch { if (/tool/i.test(event)) push("\n`🔧 " + payload + "`\n"); return; }
-  if (/tool/i.test(event)) {
-    const name = j.tool || j.name || j.tool_name || "tool"; const detail = j.label || j.preview || j.message || j.args || "";
-    sink.full(JSON.stringify(j, null, 2));
-    push(`\n\`${j.emoji || "🔧"} ${name}${detail ? ": " + (typeof detail === "string" ? detail : JSON.stringify(detail)) : ""}\`\n`); return;
   }
-  if (j.error) throw Object.assign(new Error(j.error.message || JSON.stringify(j.error)), { kind: "server" });
-  const ch = j.choices && j.choices[0]; if (!ch) return;
-  const delta = ch.delta || ch.message || {};
-  const rs = delta.reasoning_content || delta.reasoning || delta.thinking;
-  if (typeof rs === "string" && rs) sink.think(rs);
-  if (delta.content) push(delta.content);
-  (delta.tool_calls || []).forEach((tc) => {
-    const k = tc.index ?? tc.id ?? 0; const slot = toolCalls[k] || (toolCalls[k] = { name: "", args: "", shown: false });
-    if (tc.function?.name) slot.name += tc.function.name;
-    if (tc.function?.arguments) slot.args += tc.function.arguments;
-  });
-  if (ch.finish_reason) Object.values(toolCalls).forEach((s) => { if (!s.shown && s.name) { s.shown = true; sink.full(prettyArgs(s.args)); push(`\n\`🔧 ${s.name}: ${s.args.slice(0, 160).replace(/`/g, "'")}\`\n`); } });
 }
 
 export function explainError(err) {

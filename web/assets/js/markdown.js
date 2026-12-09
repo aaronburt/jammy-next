@@ -75,7 +75,6 @@ export function parseContent(raw, live) {
   return parts;
 }
 export const stripTools = (raw) => parseContent(questionBody(raw), false).filter((p) => p.type === "text").map((p) => p.text).join("\n\n").trim();
-export const prettyArgs = (a) => { try { return JSON.stringify(JSON.parse(a), null, 2); } catch { return a; } };
 export const toolsOf = (m) => parseContent(m.content || "", false).filter((p) => p.type === "tools").flatMap((p) => p.items);
 
 function inCodeFence(text) {
