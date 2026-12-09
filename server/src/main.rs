@@ -1,8 +1,10 @@
 //! Jammy server: serves the Jammy page and its assets, keeps live replies, and hands chats between devices.
 //!
-//! There is no model backend yet: replies end with a "no backend configured" error (see replies.rs).
+//! Replies are answered by the workspace container's agent sidecar (see workspace.rs and ../workspace); without it they
+//! end with a "no backend configured" error.
 //!
 //! Config comes from the environment (.env via docker compose), never the page:
+//!      WORKSPACE_URL and WORKSPACE_TOKEN (the agent sidecar in the workspace container, see workspace.rs),
 //!      JAMMY_WEB (the web folder with index.html and assets/, default /app/web),
 //!      JAMMY_FILES_DIR and JAMMY_WORKSPACE_FILES_DIR (generated files, see outputs.rs),
 //!      JAMMY_UPDATER_URL and JAMMY_UPDATER_TOKEN (Settings -> App updates, see updates.rs).
@@ -14,6 +16,7 @@ mod handoff;
 mod outputs;
 mod replies;
 mod updates;
+mod workspace;
 
 use rocket::fairing::AdHoc;
 use rocket::fs::FileServer;
@@ -94,7 +97,11 @@ fn rocket() -> _ {
         eprintln!("jammy: {e}");
         std::process::exit(1);
     });
-    let page = render_page(&raw, replies::BACKEND_CONFIGURED, updater.is_some()).unwrap_or_else(|e| {
+    let workspace = workspace::Workspace::from_env().unwrap_or_else(|e| {
+        eprintln!("jammy: {e}");
+        std::process::exit(1);
+    }).map(Arc::new);
+    let page = render_page(&raw, workspace.is_some(), updater.is_some()).unwrap_or_else(|e| {
         eprintln!("jammy: {e}");
         std::process::exit(1);
     });
@@ -102,8 +109,8 @@ fn rocket() -> _ {
         eprintln!("jammy: can't open JAMMY_FILES_DIR: {e}");
         std::process::exit(1);
     }).map(Arc::new);
-    if !replies::BACKEND_CONFIGURED {
-        println!("jammy: no model backend is configured yet; chat replies will say so");
+    if workspace.is_none() {
+        println!("jammy: WORKSPACE_URL is not set, so there is no model backend; chat replies will say so");
     }
 
     let figment = rocket::Config::figment()
@@ -115,6 +122,8 @@ fn rocket() -> _ {
         .attach(security_headers())
         .mount("/", routes![index, healthz])
         .mount("/assets", FileServer::from(web.join("assets")))
+        .manage(workspace)
+        .mount("/api/complete", routes![workspace::complete])
         .manage(replies::Replies::default())
         .mount("/api/reply", routes![replies::start, replies::read, replies::stop])
         .mount("/api/outputs", routes![outputs::download])

@@ -2,8 +2,9 @@
 //! stream from `GET /api/reply?offset=N`. The server keeps the event log, so a browser that
 //! disconnects (or reloads) catches up from where it stopped instead of restarting the reply.
 //!
-//! There is no model backend yet. `run_backend` is the one place a backend plugs in; until then
-//! every reply ends with a "no backend configured" error.
+//! The model backend is the workspace sidecar (see workspace.rs): `run_backend` streams its server-sent events into the
+//! reply's log unchanged, and the page parses them. Without `WORKSPACE_URL` every reply ends with a "no backend" error.
+use super::workspace::Workspace;
 use super::{valid_token, Config};
 use rocket::data::{Data, ToByteUnit};
 use rocket::http::hyper::body::Bytes;
@@ -21,10 +22,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Whether a model backend is wired in. The page reads this to say so up front.
-pub const BACKEND_CONFIGURED: bool = false;
-
-const NO_BACKEND: &str = "No backend is configured yet, so Jammy has nothing to answer with. Chat will work once a model backend is connected.";
+const NO_BACKEND: &str = "No backend is configured, so Jammy has nothing to answer with. Set WORKSPACE_URL and WORKSPACE_TOKEN (see docs/docker.md).";
 
 /// Why a reply failed. `code` lets the page tell the failures it has a message of its own for.
 struct Failure {
@@ -67,9 +65,53 @@ impl<'r> FromRequest<'r> for ReplyId {
     }
 }
 
-/// Runs one reply against the model backend, appending its events to the reply's log.
-async fn run_backend(_reply: &Reply, _request: Bytes, _started: Instant) -> Result<(), Failure> {
-    Err(Failure { code: "no_backend", message: NO_BACKEND.into() })
+fn emit(reply: &Reply, event: Value) {
+    reply.log.send_modify(|log| log.frames.push(frame(event)));
+}
+
+/// Runs one reply against the workspace sidecar, appending its events to the reply's log. The sidecar's stream is the
+/// page's format already, so it is relayed whole event by event; only keepalive comments are dropped.
+async fn run_backend(
+    workspace: Option<&Workspace>,
+    reply: &Reply,
+    request: Bytes,
+    started: Instant,
+) -> Result<(), Failure> {
+    let Some(workspace) = workspace else {
+        return Err(Failure { code: "no_backend", message: NO_BACKEND.into() });
+    };
+    let unreachable = |e: reqwest::Error| Failure {
+        code: "workspace",
+        message: format!("Jammy can't reach the workspace container: {e}"),
+    };
+    let mut response = workspace.reply(request.to_vec()).await.map_err(unreachable)?;
+    let status = response.status();
+    emit(reply, json!({ "type": "start", "status": status.as_u16(), "sse": status.is_success() }));
+    let data = |text: String| json!({ "type": "data", "text": text, "ms": started.elapsed().as_millis() as u64 });
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        emit(reply, data(body));
+        return Ok(());
+    }
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut finished = false;
+    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+        buffer.extend_from_slice(&chunk);
+        while let Some(end) = buffer.windows(2).position(|w| w == b"\n\n") {
+            let block = String::from_utf8_lossy(&buffer[..end]).into_owned();
+            buffer.drain(..end + 2);
+            if block.lines().all(|line| line.starts_with(':')) {
+                continue;
+            }
+            finished |= block.contains("data: [DONE]") || block.starts_with("data: {\"error\"");
+            emit(reply, data(format!("{block}\n\n")));
+        }
+    }
+    if finished {
+        Ok(())
+    } else {
+        Err(Failure { code: "workspace", message: "The workspace ended the reply before it finished.".into() })
+    }
 }
 
 #[post("/", data = "<data>")]
@@ -77,6 +119,7 @@ pub async fn start(
     id: ReplyId,
     data: Data<'_>,
     cfg: &State<Config>,
+    workspace: &State<Option<Arc<Workspace>>>,
     replies: &State<Replies>,
 ) -> Result<Status, Status> {
     let body = data
@@ -110,6 +153,7 @@ pub async fn start(
     };
     let outputs = cfg.outputs.clone();
     let replies = replies.inner().clone();
+    let workspace = workspace.inner().clone();
     tokio::spawn(async move {
         let started = Instant::now();
         let mut body: Bytes = body.into_inner().into();
@@ -121,7 +165,7 @@ pub async fn start(
         let mut terminal = tokio::select! {
             biased;
             _ = reply.stop.notified() => json!({ "type": "stopped" }),
-            result = timeout(Duration::from_secs(3600), run_backend(&reply, body, started)) => {
+            result = timeout(Duration::from_secs(3600), run_backend(workspace.as_deref(), &reply, body, started)) => {
                 match result {
                     Ok(Ok(())) => json!({ "type": "done" }),
                     Ok(Err(failure)) => json!({ "type": "error", "code": failure.code, "message": failure.message }),
@@ -221,9 +265,14 @@ mod tests {
     const ID: &str = "00000000000000000000000000000001";
 
     async fn client() -> Client {
+        client_with(None).await
+    }
+
+    async fn client_with(workspace: Option<Arc<Workspace>>) -> Client {
         Client::tracked(
             rocket::build()
                 .manage(Config { page: "".into(), outputs: None })
+                .manage(workspace)
                 .manage(Replies::default())
                 .mount("/api/reply", routes![start, read, stop]),
         )
@@ -276,5 +325,129 @@ mod tests {
         assert_eq!(client.delete("/api/reply").header(id()).dispatch().await.status(), Status::NotFound);
         let bad = Header::new("X-Jammy-Reply", "not-a-token");
         assert_eq!(client.get("/api/reply?offset=0").header(bad).dispatch().await.status(), Status::BadRequest);
+    }
+
+    /// A stand-in for the sidecar: answers one request with `response` and reports what it was sent.
+    async fn mock_workspace(response: &'static str) -> (Arc<Workspace>, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = socket.read(&mut buf).await.unwrap();
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).into_owned();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length: ").and_then(|v| v.parse::<usize>().ok()))
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break;
+                    }
+                }
+            }
+            socket.write_all(response.as_bytes()).await.unwrap();
+            socket.shutdown().await.unwrap();
+            String::from_utf8_lossy(&request).into_owned()
+        });
+        (Arc::new(Workspace::new(&url, "s3cret")), seen)
+    }
+
+    #[rocket::async_test]
+    async fn a_reply_relays_the_sidecars_events_and_finishes() {
+        timeout(Duration::from_secs(5), async {
+            let (workspace, seen) = mock_workspace(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n\
+                 event: tool\ndata: {\"tool\":\"shell\",\"label\":\"ls\"}\n\n: keepalive\n\n\
+                 data: {\"choices\":[{\"delta\":{\"content\":\"Hi 🍓\"}}]}\n\ndata: [DONE]\n\n",
+            )
+            .await;
+            let client = client_with(Some(workspace)).await;
+            let body = r#"{"messages":[{"role":"user","content":"Hello"}]}"#;
+            assert_eq!(client.post("/api/reply").header(id()).body(body).dispatch().await.status(), Status::Accepted);
+            let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            assert!(log.contains(r#""type":"start""#) && log.contains(r#""sse":true"#));
+            assert!(log.contains(r#"event: tool"#) && log.contains("\\\"tool\\\":\\\"shell\\\""));
+            assert!(log.contains("Hi 🍓"));
+            assert!(!log.contains("keepalive"));
+            assert!(log.contains(r#""type":"done""#));
+            let request = seen.await.unwrap();
+            assert!(request.starts_with("POST /reply"));
+            assert!(request.to_ascii_lowercase().contains("authorization: bearer s3cret"));
+            assert!(request.ends_with(body));
+        })
+        .await
+        .unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn a_stream_that_stops_early_is_an_error_and_a_provider_error_event_is_relayed() {
+        timeout(Duration::from_secs(5), async {
+            let (workspace, _) = mock_workspace("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[]}\n\n").await;
+            let client = client_with(Some(workspace)).await;
+            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            assert!(log.contains("ended the reply before it finished"));
+            assert!(!log.contains(r#""type":"done""#));
+
+            let (workspace, _) = mock_workspace(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"error\":{\"message\":\"The model provider returned 429: slow down\"}}\n\n",
+            )
+            .await;
+            let client = client_with(Some(workspace)).await;
+            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            assert!(log.contains("429: slow down"));
+            assert!(log.contains(r#""type":"done""#), "the page raises the provider error when it reads the relayed event");
+        })
+        .await
+        .unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn a_rejected_or_unreachable_workspace_ends_the_reply_with_what_happened() {
+        timeout(Duration::from_secs(5), async {
+            let (workspace, _) = mock_workspace("HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\nConnection: close\r\n\r\nunauthorised").await;
+            let client = client_with(Some(workspace)).await;
+            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            assert!(log.contains(r#""status":401"#) && log.contains(r#""sse":false"#) && log.contains("unauthorised"));
+
+            let client = client_with(Some(Arc::new(Workspace::new("http://127.0.0.1:1", "x")))).await;
+            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            assert!(log.contains("can't reach the workspace container"));
+        })
+        .await
+        .unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn stopping_a_reply_closes_the_connection_to_the_sidecar() {
+        use tokio::io::AsyncReadExt;
+        timeout(Duration::from_secs(5), async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let workspace = Arc::new(Workspace::new(&format!("http://{}", listener.local_addr().unwrap()), "x"));
+            let closed = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await.unwrap();
+                // Never answers; resolves when jammy hangs up.
+                while socket.read(&mut buf).await.unwrap_or(0) > 0 {}
+            });
+            let client = client_with(Some(workspace)).await;
+            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            sleep(Duration::from_millis(200)).await;
+            assert_eq!(client.delete("/api/reply").header(id()).dispatch().await.status(), Status::NoContent);
+            closed.await.unwrap();
+            let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            assert!(log.contains(r#""type":"stopped""#));
+        })
+        .await
+        .unwrap();
     }
 }

@@ -1,4 +1,4 @@
-name: Build Docker image
+name: Build Docker images
 
 on:
   push:
@@ -16,14 +16,38 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        include:
+          - name: jammy
+            context: .
+            file: Dockerfile
+            suffix: ""
+          - name: workspace
+            context: workspace
+            file: workspace/Dockerfile
+            suffix: "-workspace"
     steps:
       - uses: actions/checkout@v4
 
       - name: Test and lint the server
+        if: matrix.name == 'jammy'
         working-directory: server
         run: |
           cargo test --locked
           cargo clippy --locked --all-targets -- -D warnings
+
+      - uses: actions/setup-python@v5
+        if: matrix.name == 'workspace'
+        with:
+          python-version: "3.12"
+
+      - name: Test the workspace agent
+        if: matrix.name == 'workspace'
+        working-directory: workspace
+        run: |
+          pip install -r requirements.txt
+          python -B -m unittest discover -s tests -t .
 
       - uses: docker/setup-buildx-action@v3
 
@@ -37,7 +61,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ env.IMAGE }}${{ matrix.suffix }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha
@@ -45,10 +69,10 @@ jobs:
 
       - uses: docker/build-push-action@v6
         with:
-          context: .
-          file: Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}

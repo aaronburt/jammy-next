@@ -5,3 +5,8 @@ services:
       dockerfile: Dockerfile
     image: jammy:local
     pull_policy: never
+  workspace:
+    build:
+      context: workspace
+    image: jammy-workspace:local
+    pull_policy: never
