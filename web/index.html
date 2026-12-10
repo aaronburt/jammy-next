@@ -32,6 +32,7 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></g></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4M15 3v4M6.5 7h11v3.5a5.5 5.5 0 0 1-11 0V7ZM12 16v5"/></g></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
@@ -44,6 +45,7 @@
     <button class="dock-btn" id="histBtn" type="button" aria-label="Chat history" aria-pressed="false"><svg width="20" height="20"><use href="#i-hist"/></svg><span class="tip">History</span></button>
     <button class="dock-btn" id="jobsTab" type="button" aria-label="Scheduled jobs" aria-pressed="false"><svg width="20" height="20"><use href="#i-clock"/></svg><span class="tip">Scheduled jobs</span></button>
     <button class="dock-btn" id="mcpTab" type="button" aria-label="MCP servers" aria-pressed="false"><svg width="20" height="20"><use href="#i-plug"/></svg><span class="tip">MCP servers</span></button>
+    <button class="dock-btn" id="filesTab" type="button" aria-label="Uploaded files" aria-pressed="false" hidden><svg width="20" height="20"><use href="#i-folder"/></svg><span class="tip">Uploaded files</span></button>
     <div class="spacer"></div>
     <button class="dock-btn" id="themeBtn" type="button" aria-label="Theme"><svg width="19" height="19"><use href="#i-moon"/></svg><span class="tip" id="themeTip">Theme: system</span></button>
     <button class="dock-btn" id="openSettings" type="button" aria-label="Settings"><svg width="19" height="19"><use href="#i-gear"/></svg><span class="tip">Settings</span></button>
@@ -55,6 +57,7 @@
       <div class="title" id="chatTitle">New chat</div>
       <h1 class="title" id="jobsTitle">Scheduled jobs</h1>
       <h1 class="title" id="mcpTitle">MCP servers</h1>
+      <h1 class="title" id="filesTitle">Uploads</h1>
       <button class="icon-btn handoff-button" id="handoffBtn" type="button" aria-label="Continue on another device" title="Continue on another device" hidden><svg width="20" height="20" aria-hidden="true"><use href="#i-handoff"/></svg></button>
       <details class="chat-tools" id="chatTools">
         <summary class="icon-btn" aria-label="Chat tools" title="Chat tools"><svg width="20" height="20" aria-hidden="true"><use href="#i-more"/></svg></summary>
@@ -81,6 +84,14 @@
         <div id="mcpList"></div>
         <div id="mcpForm"></div>
         <p class="jobs-status" id="mcpStatus" role="status"></p>
+      </div>
+    </section>
+    <section class="jobs-view files-view" id="filesView" aria-labelledby="filesTitle" tabindex="-1">
+      <div class="jobs-inner">
+        <p class="jobs-intro">Files you attach that are too big to send with the message are saved in the workspace, where the agent opens them from <code>/uploads</code>. Delete the ones you no longer need. A chat that mentions a deleted file still shows it, but the agent can't open it any more.</p>
+        <div class="files-summary" id="filesSummary"></div>
+        <div id="filesList"></div>
+        <p class="jobs-status" id="filesStatus" role="status"></p>
       </div>
     </section>
     <div class="scroll" id="scroll" role="region" aria-label="Conversation" tabindex="-1"><div class="column" id="column"></div></div>
