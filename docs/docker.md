@@ -250,8 +250,8 @@ MCP tools act outside the workspace, so each server has an **Ask before a tool c
 | Before every call | Every call waits for **Approve once** or **Deny**, whatever the risk check says. |
 | Never | Calls run without asking. Only for servers you fully trust. |
 
-Scheduled jobs use the same servers, but a call that would need approval is refused at once, as for shell commands
-([details](tool-safety.md#mcp-tools)).
+Scheduled jobs use the same servers. A call that needs approval pauses the job until you answer the card in the job's
+chat, as for shell commands ([details](tool-safety.md#scheduled-jobs)).
 
 ## The workspace and memory
 

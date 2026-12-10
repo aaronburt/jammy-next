@@ -118,14 +118,14 @@ fn rocket() -> _ {
     let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
     let zone = or_exit(jobs::Jobs::zone_from_env());
-    let jobs = store.clone().map(|store| jobs::Jobs::new(store, workspace.clone(), outputs.clone(), zone));
+    let replies = replies::Replies::new(store.clone());
+    let jobs = store.clone().map(|store| jobs::Jobs::new(store, workspace.clone(), outputs.clone(), replies.clone(), zone));
     if jobs.is_none() {
         println!("jammy: JAMMY_DATA_DIR is not set, so scheduled jobs are off");
     }
     if workspace.is_none() {
         println!("jammy: WORKSPACE_URL is not set, so there is no model backend; chat replies will say so");
     }
-    let replies = replies::Replies::new(store.clone());
     let discord = match (or_exit(discord::Settings::from_env()), store.clone()) {
         (Some(settings), Some(store)) => Some((settings, store)),
         (Some(_), None) => {

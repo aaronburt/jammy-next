@@ -121,7 +121,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [x] [P22 Job storage and scheduler](#p22-job-storage-and-scheduler) · M
 - [x] [P23 Jobs panel](#p23-jobs-panel) · S · after P22
 - [x] [P24 The agent can create and change jobs](#p24-the-agent-can-create-and-change-jobs) · S · after P22
-- [ ] [P25 Unattended runs and approvals](#p25-unattended-runs-and-approvals) · S · after P17, P22
+- [x] [P25 Unattended runs and approvals](#p25-unattended-runs-and-approvals) · S · after P17, P22
 
 **Discord**
 
@@ -334,8 +334,8 @@ values stored there and never sent back to the page, and adds the enabled server
 filtered by the per-tool switches and prefixed `mcp_<server>_`; a server that fails to connect is one failed 🔌 card.
 `POST /api/mcp/<id>/test` lists a server's tools. Approvals don't wait for P16: each server has a policy (`risky`
 follows the P33 risk check with an MCP-specific classifier prompt and a read-only rule, `always` asks every call,
-`never` trusts it), using the P33 approval plumbing (`ToolGate` in `approvals.py`). Scheduled jobs refuse calls that
-would need approval. See [docker.md](docker.md#mcp-servers) and [tool-safety.md](tool-safety.md#mcp-tools). When P16
+`never` trusts it), using the P33 approval plumbing (`ToolGate` in `approvals.py`). Scheduled jobs wait for an
+approval (P25). See [docker.md](docker.md#mcp-servers) and [tool-safety.md](tool-safety.md#mcp-tools). When P16
 lands, fold the per-server policy into its policy file or keep it as the page's view of it.
 
 ### P31 Background shell commands
@@ -590,10 +590,8 @@ stays open while it waits, so nothing has to be stored or resumed. P17 should re
 still missing there: approvals that survive the sidecar restarting (none do today), the History badge for chats opened
 on another device, and Continue on another device carrying the card. Settings are env vars (`SHELL_RISK`,
 `RISK_MODEL_NAME`) plus an Auto/Off choice in the page kept by the server (`/api/safety`), rather than the P16 policy file, which doesn't exist yet; fold them into it when P16 lands. A
-classifier failure holds the command for approval whatever `ask_at` is (stricter than "rate it medium"). Each shell call's rating shows on its tool card and tool group. Not done: Turbo (P18). Scheduled jobs (P22) call the same `/reply` with `job: true`; the gate
-refuses a command that would need approval at once, because a job's run isn't a live reply with a card to answer (`unattended` on
-`ShellGate`). That settles the shell half of P25. Approving a job's command later from History would need job runs to go
-through the live reply log. See [tool-safety.md](tool-safety.md).
+classifier failure holds the command for approval whatever `ask_at` is (stricter than "rate it medium"). Each shell call's rating shows on its tool card and tool group. Not done: Turbo (P18). Scheduled jobs (P22) call the same `/reply` with `job: true`
+and wait for approval like any reply ([P25](#p25-unattended-runs-and-approvals)). See [tool-safety.md](tool-safety.md).
 
 ## Compaction and pinning
 
@@ -701,6 +699,15 @@ answers within the approval timeout, it is denied and the agent carries on.
 
 **Done when:** a job that hits a `review_actions` tool waits for approval, can be approved later from History, and is
 denied cleanly after the timeout.
+
+**Built as:** P16 and P17 aren't built, so "needs approval" means what the P33 risk check and the per-server MCP policy
+(P9) hold, using the P33 approval plumbing. Each job run is now a live reply (`replies::launch`, as Discord's are)
+whose message, with the run's id as both message and reply id, sits in the job's chat; the page follows it from History
+and answers its card there, so "approve later from History" is the ordinary card. The sidecar's `unattended` gates ask
+instead of refusing, with a 12-hour timeout (`UNATTENDED_SECONDS`) instead of 10 minutes, and the `approval` event
+carries `unattended` and `expires` for the card. The reply's one-hour limit doesn't count time spent waiting. The Jobs
+tab shows `waiting` from the server's job list. Jobs don't run as Auto (Auto is P18); Discord pings for a waiting job
+are P27.
 
 ## Discord
 

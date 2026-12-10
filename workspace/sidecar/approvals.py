@@ -1,5 +1,6 @@
 import asyncio
 import os
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -8,23 +9,29 @@ from uuid import uuid4
 from .risk import LEVELS, Ask, Risk, classify, classify_tool
 
 APPROVAL_SECONDS = 600
+# A scheduled job runs with nobody watching, so its requests wait much longer for someone to open the job's chat.
+UNATTENDED_SECONDS = 12 * 3600
 CHOICES = {"once": "approved", "deny": "denied"}
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
 class Approvals:
-    def __init__(self, timeout: float = APPROVAL_SECONDS) -> None:
+    def __init__(self, timeout: float = APPROVAL_SECONDS, unattended_timeout: float | None = None) -> None:
         self.timeout = timeout
+        self.unattended_timeout = UNATTENDED_SECONDS if unattended_timeout is None else unattended_timeout
         self.open: dict[str, asyncio.Future[str]] = {}
 
-    async def ask(self, emit: Emit, **details: Any) -> str:
+    async def ask(self, emit: Emit, unattended: bool = False, **details: Any) -> str:
+        """Emits an `approval` event and waits for its answer: `approved`, `denied` or `expired`. A scheduled job's
+        request (`unattended`) waits longer, and says so, since nobody is watching when it is made."""
         request = uuid4().hex
         answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self.open[request] = answer
+        wait = self.unattended_timeout if unattended else self.timeout
         try:
-            await emit("approval", {"id": request, **details})
+            await emit("approval", {"id": request, **details, "unattended": unattended, "expires": int(time.time() + wait)})
             try:
-                choice = await asyncio.wait_for(answer, self.timeout)
+                choice = await asyncio.wait_for(answer, wait)
             except asyncio.TimeoutError:
                 choice = "expired"
         finally:
@@ -88,20 +95,20 @@ class ShellGate:
         if not asking:
             return risk, None
         why = f"Jammy rated it {risk.level} risk: {risk.reason}"
-        if self.unattended:
-            return risk, f"Not run. This is an unattended scheduled job, so nobody can approve it. {why} Do something safer, or leave it out and say so in your report."
         choice = await self.approvals.ask(
-            self.emit, call=call_id, tool="shell", label=" ".join(command.split())[:160], args={"command": command},
+            self.emit, unattended=self.unattended, call=call_id, tool="shell", label=" ".join(command.split())[:160], args={"command": command},
             level=risk.level, reason=risk.reason,
         )
         if choice == "approved":
             return risk, None
         if choice == "expired":
-            return risk, f"Not run. Nobody answered the approval request in time. {why}"
+            return risk, f"Not run. Nobody answered the approval request in time. {why}{LATER if self.unattended else ''}"
         return risk, f"Not run. The user denied this command. {why} Don't retry it. Carry on without it or ask what they want instead."
 
 
 APPROVAL_POLICIES = ("risky", "always", "never")
+# Added to an expired request's refusal in a scheduled job, whose report is read later.
+LATER = " Leave it out and say in your report that it wasn't approved in time."
 
 
 @dataclass
@@ -133,16 +140,14 @@ class ToolGate:
             if not asking:
                 return None
             level, why = risk.level, f"Jammy rated it {risk.level} risk: {risk.reason}"
-        if self.unattended:
-            return f"Not called. This is an unattended scheduled job, so nobody can approve it. {why} Leave it out and say so in your report."
         choice = await self.approvals.ask(
-            self.emit, call=call_id, tool=name, server=server, label=tool, args=args, level=level,
+            self.emit, unattended=self.unattended, call=call_id, tool=name, server=server, label=tool, args=args, level=level,
             reason=why if level is None else why.partition(": ")[2],
         )
         if choice == "approved":
             return None
         if choice == "expired":
-            return f"Not called. Nobody answered the approval request in time. {why}"
+            return f"Not called. Nobody answered the approval request in time. {why}{LATER if self.unattended else ''}"
         return f"Not called. The user denied this call. {why} Don't retry it. Carry on without it or ask what they want instead."
 
 
