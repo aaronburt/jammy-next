@@ -156,7 +156,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 **Update:** `docker compose pull && docker compose up -d`. Update both app containers together, since they share a [reply event format](docs/events.md). **Settings → App updates** can update the `jammy` container from the page with a small [host-side updater](docs/docker.md#update-from-settings).
 
-> **Security:** Jammy has no login of its own and the agent has `sudo` in its container. The compose file binds to `127.0.0.1` only. Put your own authentication (reverse proxy, Cloudflare Access, Tailscale) in front before exposing it to a network. See [Security](docs/docker.md#security).
+> **Sign-in:** the agent has `sudo` in its container, so Jammy stays locked until you set `JAMMY_PASSWORD` (12 characters or more) in `.env`. Behind a sign-in proxy such as Authelia or Cloudflare Access you can set `JAMMY_AUTH_PROXY_HEADER` instead. The compose file binds to `127.0.0.1` only. See [Sign-in](docs/docker.md#sign-in).
 
 ## Architecture
 
@@ -244,7 +244,7 @@ cd workspace && pip install -r requirements.txt && python3 -B -m unittest discov
 To look at the page without Docker:
 
 ```sh
-cd server && JAMMY_WEB=../web JAMMY_DATA_DIR=/tmp/jammy-data cargo run    # then open http://localhost:8080
+cd server && JAMMY_WEB=../web JAMMY_DATA_DIR=/tmp/jammy-data JAMMY_AUTH=off cargo run    # then open http://localhost:8080
 ```
 
 With no `WORKSPACE_URL`, replies end with a "no backend" error. Point it at a mock sidecar to try streaming. CI builds all four images and, for pushes to `main` and same-repository pull requests, publishes them.
