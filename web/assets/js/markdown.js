@@ -1,4 +1,5 @@
 import { QUESTION_FENCE } from "./config.js";
+import { richBlocks } from "./blocks.js";
 import { esc } from "./util.js";
 
 const hasMarked = typeof window.marked !== "undefined";
@@ -88,6 +89,7 @@ export function decorate(el, finished) {
   el.querySelectorAll("ol[start]").forEach((ol) => { const n = parseInt(ol.getAttribute("start"), 10); if (Number.isFinite(n)) ol.style.counterReset = "step " + (n - 1); });
   el.querySelectorAll("td").forEach(statusChip);
   el.querySelectorAll("table").forEach((t) => { const w = document.createElement("div"); w.className = "tbl"; t.replaceWith(w); w.appendChild(t); });
+  if (finished) richBlocks(el);
   el.querySelectorAll("pre").forEach((pre, index) => {
     const code = pre.querySelector("code");
     const m = code && /language-([\w+#-]+)/.exec(code.className || "");
@@ -108,6 +110,7 @@ export function decorate(el, finished) {
       wrap.firstChild.appendChild(save);
     }
     pre.replaceWith(wrap); wrap.appendChild(pre);
+    if (pre.hidden) { pre.hidden = false; wrap.hidden = true; }
   });
 }
 export function copyText(text, label) {

@@ -1,6 +1,12 @@
 marked 12.0.2 (MIT) and DOMPurify 3.1.6 (MPL-2.0 or Apache-2.0), copied from the npm packages.
 highlight.min.js is highlight.js 11.11.1 (BSD-3-Clause): highlight.min.js from @highlightjs/cdn-assets with its
 dockerfile, powershell and nginx language files appended.
+mermaid/ is mermaid 12.4.1 (MIT): dist/mermaid.esm.min.mjs and dist/chunks/mermaid.esm.min/*.mjs from the npm
+package, without source maps and without the optional ELK layout chunk (elk-*.mjs, EPL-2.0), so `layout: elk`
+diagrams fail and show their source. The chunks bundle mermaid's npm dependencies (d3, d3-sankey and dagre-d3-es:
+ISC, BSD-3-Clause or MIT; cytoscape, katex, es-toolkit, dayjs, khroma, stylis, marked, roughjs, @iconify/utils and
+@braintree/sanitize-url: MIT; chevrotain: Apache-2.0; DOMPurify: MPL-2.0 or Apache-2.0) under
+their own licenses. Mermaid's own third-party notice follows its license below.
 
 --- marked LICENSE ---
 # License information
@@ -647,3 +653,74 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--- mermaid LICENSE ---
+The MIT License (MIT)
+
+Copyright (c) 2014 - 2022 Knut Sveidqvist
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--- mermaid THIRD_PARTY_NOTICES ---
+Third-party notices for mermaid
+===============================
+
+Pele
+----
+
+The `layered` layout engine in src/rendering-util/layout-algorithms/layered/ and its edge path
+builder in src/rendering-util/rendering-elements/ are ported from mermaid-v13
+(packages/core/src/layout/ and packages/diagram-flowchart/src/render/edges.ts), which ported them
+from, or based them on, Pele (https://github.com/obsidianmd/pele). Each file's header says where
+it came from. Pele is used under the MIT License:
+
+  src/rendering-util/layout-algorithms/layered/compound.ts
+  src/rendering-util/layout-algorithms/layered/index.ts
+  src/rendering-util/layout-algorithms/layered/layered.ts
+  src/rendering-util/layout-algorithms/layered/types.ts
+  src/rendering-util/rendering-elements/routeGeometry.ts
+  src/rendering-util/rendering-elements/routePath.ts
+
+and, in the source repository only, the test files in layered/ (*.spec.ts, layered.fixtures.ts
+and validate.test-support.ts).
+
+The @mermaid-js/tiny package and the bundled builds include this code too; this notice ships
+with both packages.
+
+MIT License
+
+Copyright (c) 2026 kepano
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
