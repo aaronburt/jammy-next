@@ -96,7 +96,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 - [x] [P10 Chats stored by the server (SQLite)](#p10-chats-stored-by-the-server-sqlite) · L
 - [x] [P11 The page reads and writes server chats](#p11-the-page-reads-and-writes-server-chats) · M · after P10
-- [ ] [P12 The server builds each model request](#p12-the-server-builds-each-model-request) · M · after P10
+- [x] [P12 The server builds each model request](#p12-the-server-builds-each-model-request) · M · after P10
 - [ ] [P13 Tool calls stay in context across turns](#p13-tool-calls-stay-in-context-across-turns) · M · after P10
 - [ ] [P14 History panel from the server](#p14-history-panel-from-the-server) · S · after P11
 - [x] [P15 Generated files are saved with the message](#p15-generated-files-are-saved-with-the-message) · S · after P10
@@ -232,11 +232,11 @@ the output survives reload and Continue on another device; a 1 MB output doesn't
 
 ### P4 Thinking levels set the model's reasoning effort
 
-**What:** Quick / Balanced / Smart only change a line of the prompt (`PROFILES` in `web/assets/js/config.js`). The page
-also sends `reasoning_effort` (`EFFORT` in `config.js`: low, high, "ultra"), but the sidecar ignores it. Make the level
+**What:** Quick / Balanced / Smart only change a line of the prompt (`profile` in `server/src/request.rs`). The server
+also sends `reasoning_effort` (low, high, "ultra", from the same function), but the sidecar ignores it. Make the level
 set the model's thinking effort as well.
 
-**Where:** `web/assets/js/config.js` (`EFFORT`: use real values, e.g. quick `low`, deep `medium`, critical `high`;
+**Where:** `server/src/request.rs` (`profile`: use real values, e.g. quick `low`, deep `medium`, critical `high`;
 "ultra" is not a valid value); `workspace/sidecar/server.py` `reply` and `complete` (read `reasoning_effort` from the
 body); `workspace/sidecar/agent.py` (pass it as the run's model settings, `ModelSettings(thinking=...)`);
 `litellm/config.yaml` (set `litellm_settings: drop_params: true` so models without reasoning support don't reject the
@@ -447,6 +447,12 @@ server-side settings record.
 
 **Done when:** a Rust test builds the same request as today's page for a chat with an attachment, an `@` transcript
 and a steered message; the page no longer sends message history; replies from the page behave as before.
+
+**Notes (done):** `server/src/request.rs` has `build` (page and Discord replies) and `for_job` (scheduled runs). The
+test fixture `server/src/request/fixture.json` and `expected.json` (the old `buildMessages` output for it) pin the
+format. The persona is a server setting (`/api/persona`, settings key `persona`); a browser with a custom persona
+sends it up once. A scheduled run now carries the last 40 messages (20 runs) of its job's chat as history, so it
+can compare with earlier runs; compaction (P19) shortens that if it grows.
 
 ### P13 Tool calls stay in context across turns
 

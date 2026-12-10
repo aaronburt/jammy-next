@@ -152,6 +152,11 @@ export async function saveNow() {
   return new Set(synced.keys());
 }
 
+// Write one chat now: the server builds a reply's request from the stored chat, so it must have the latest copy.
+export async function saveChatNow(c) {
+  await pushChat(c);
+}
+
 export function saveChats() {
   if (!timer) timer = setTimeout(flush, 50);
 }

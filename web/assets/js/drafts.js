@@ -46,7 +46,6 @@ export const workspacePath = /^\/[^\n\r]*\/[0-9a-f]{32}\/[^/\n\r]{1,255}$/;
 export const messageText = () => input.value.trim() || (draft().refs.some(isAttachment) ? "Review the attached files." : "");
 const imageType = /^image\/(?:png|jpeg|webp|gif)$/;
 export const textLimit = 64 * 1024, imageLimit = 4 * 1024 * 1024, composerFileLimit = 8 * 1024 * 1024;
-export const chatFiles = (messages) => [...new Map(messages.flatMap((m) => (m.refs || []).filter(isUpload)).map((r) => [r.key, r])).values()];
 // Small attachments (images and text sent inline to the model) are kept by the server under their key. They never
 // change, so the page keeps the ones it has read for as long as it is open. The server deletes the ones no message
 // refers to after a week.

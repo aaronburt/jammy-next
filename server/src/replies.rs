@@ -1,6 +1,9 @@
 use super::chats::{self, valid_id};
 use super::store::Store;
 use super::workspace::{is_keepalive, take_event_block, Workspace};
+use super::jobs::{fail, JsonResponse};
+use super::outputs::Outputs;
+use super::request;
 use super::{valid_token, Config};
 use rocket::data::{Data, ToByteUnit};
 use rocket::http::hyper::body::Bytes;
@@ -141,6 +144,16 @@ fn evict_oldest_finished(entries: &mut HashMap<String, Arc<Reply>>) -> Result<()
     Ok(())
 }
 
+/// The page's request for a reply: which chat and message it answers, and how. The server builds the model request.
+fn page_request(body: &[u8]) -> Result<(String, String, String, Option<String>), &'static str> {
+    let request: Value = serde_json::from_slice(body).map_err(|_| "The request must be JSON.")?;
+    let chat = request["chat_id"].as_str().filter(|id| valid_id(id)).ok_or("chat_id is missing or invalid.")?;
+    let message = request["message_id"].as_str().filter(|id| valid_id(id)).ok_or("message_id is missing or invalid.")?;
+    let level = request["level"].as_str().unwrap_or("quick");
+    let model = request["model"].as_str().map(|m| m.chars().take(200).collect());
+    Ok((chat.into(), message.into(), level.into(), model))
+}
+
 #[post("/", data = "<data>")]
 pub async fn start(
     id: ReplyId,
@@ -148,19 +161,42 @@ pub async fn start(
     cfg: &State<Config>,
     workspace: &State<Option<Arc<Workspace>>>,
     replies: &State<Replies>,
-) -> Result<Status, Status> {
-    let body = data
-        .open(20.mebibytes())
-        .into_bytes()
-        .await
-        .map_err(|_| Status::BadRequest)?;
+) -> Result<Status, JsonResponse> {
+    let body = data.open(64.kibibytes()).into_bytes().await.map_err(|_| fail(Status::BadRequest, "Unreadable request."))?;
     if !body.is_complete() {
-        return Err(Status::PayloadTooLarge);
+        return Err(fail(Status::PayloadTooLarge, "The request is too large."));
     }
+    if replies.entries.lock().unwrap().contains_key(&id.0) {
+        return Ok(Status::Accepted);
+    }
+    let (chat_id, message_id, level, model) = page_request(&body).map_err(|e| fail(Status::BadRequest, e))?;
+    let Some(store) = replies.store.clone() else {
+        return Err(fail(Status::ServiceUnavailable, "This Jammy server has nowhere to keep chats, so it can't build a reply. Set JAMMY_DATA_DIR."));
+    };
+    let (chat, message) = (chat_id.clone(), message_id.clone());
+    let built = tokio::task::spawn_blocking(move || request::build(&store.conn(), &chat, &message, &level, model.as_deref()))
+        .await
+        .map_err(|_| fail(Status::InternalServerError, "Building the request failed."))?
+        .map_err(|e| fail(Status::Conflict, e))?;
+    launch(replies, cfg.outputs.clone(), workspace.inner().clone(), id.0, built, Some((chat_id, message_id)))
+        .map(|()| Status::Accepted)
+        .map_err(|status| fail(status, "Too many replies are running at once."))
+}
+
+/// Start a reply with a built request body. `target` is the chat and message the server writes the reply into if
+/// no page saves it. Starting a reply id that is already running does nothing.
+pub fn launch(
+    replies: &Replies,
+    outputs: Option<Arc<Outputs>>,
+    workspace: Option<Arc<Workspace>>,
+    id: String,
+    body: Value,
+    target: Option<(String, String)>,
+) -> Result<(), Status> {
     let reply = {
         let mut entries = replies.entries.lock().unwrap();
-        if entries.contains_key(&id.0) {
-            return Ok(Status::Accepted);
+        if entries.contains_key(&id) {
+            return Ok(());
         }
         if entries.len() == MAX_REPLIES {
             evict_oldest_finished(&mut entries)?;
@@ -169,20 +205,13 @@ pub async fn start(
             log: watch::Sender::new(Log::default()),
             stop: Notify::new(),
         });
-        entries.insert(id.0.clone(), reply.clone());
+        entries.insert(id.clone(), reply.clone());
         reply
     };
-    let outputs = cfg.outputs.clone();
-    let replies = replies.inner().clone();
-    let target = serde_json::from_slice::<Value>(&body).ok().and_then(|request| {
-        let chat = request["chat_id"].as_str().filter(|id| valid_id(id))?.to_owned();
-        let message = request["message_id"].as_str().filter(|id| valid_id(id))?.to_owned();
-        Some((chat, message))
-    });
-    let workspace = workspace.inner().clone();
+    let replies = replies.clone();
     tokio::spawn(async move {
         let started = Instant::now();
-        let mut body: Bytes = body.into_inner().into();
+        let mut body: Bytes = body.to_string().into_bytes().into();
         let mut output_id = None;
         if let Some((id, prepared)) = outputs.as_ref().and_then(|files| files.prepare(&body)) {
             output_id = Some(id);
@@ -216,7 +245,7 @@ pub async fn start(
             waited = replies.grace();
             sleep(waited).await;
             let frames = reply.log.borrow().frames.clone();
-            let reply_id = id.0.clone();
+            let reply_id = id.clone();
             let saved = tokio::task::spawn_blocking(move || {
                 chats::finish_reply(&mut store.conn(), &chat_id, &message_id, &reply_id, |started| build_reply(&frames, started))
             })
@@ -230,13 +259,13 @@ pub async fn start(
         sleep(RETENTION.saturating_sub(waited)).await;
         let mut entries = replies.entries.lock().unwrap();
         if entries
-            .get(&id.0)
+            .get(&id)
             .is_some_and(|entry| completed.as_ptr() == Arc::as_ptr(entry))
         {
-            entries.remove(&id.0);
+            entries.remove(&id);
         }
     });
-    Ok(Status::Accepted)
+    Ok(())
 }
 
 #[post("/approval", data = "<data>")]
@@ -501,6 +530,19 @@ mod tests {
     use rocket::local::asynchronous::Client;
 
     const ID: &str = "00000000000000000000000000000001";
+    /// What the page sends: the chat and the assistant message the reply is for.
+    const PAGE: &str = r#"{"chat_id":"c1","message_id":"m2","level":"quick"}"#;
+
+    /// A store holding chat c1: "Hello" (m1) and the reply's message (m2).
+    fn waiting_store() -> Arc<Store> {
+        let store = Arc::new(Store::memory());
+        let chat = json!({ "id": "c1", "title": "Hi", "messages": [
+            { "id": "m1", "role": "user", "content": "Hello", "t": 1000 },
+            { "id": "m2", "role": "assistant", "content": "", "t": 1000, "reply": ID, "tt": [] }
+        ]});
+        chats::put(&mut store.conn(), "c1", &chat, None).unwrap();
+        store
+    }
 
     async fn client() -> Client {
         client_with(None).await
@@ -511,7 +553,7 @@ mod tests {
             rocket::build()
                 .manage(Config { page: "".into(), outputs: None, uploads: None })
                 .manage(workspace)
-                .manage(Replies::default())
+                .manage(Replies::new(Some(waiting_store())))
                 .mount("/api/reply", routes![start, read, stop, approve]),
         )
         .await
@@ -526,7 +568,7 @@ mod tests {
     async fn a_reply_without_a_backend_ends_with_a_clear_error() {
         timeout(Duration::from_secs(5), async {
             let client = client().await;
-            let body = r#"{"messages":[{"role":"user","content":"Hello"}]}"#;
+            let body = PAGE;
             assert_eq!(client.post("/api/reply").header(id()).body(body).dispatch().await.status(), Status::Accepted);
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains(r#""type":"error""#));
@@ -543,7 +585,7 @@ mod tests {
         timeout(Duration::from_secs(5), async {
             let client = client().await;
             for _ in 0..2 {
-                assert_eq!(client.post("/api/reply").header(id()).body("{}").dispatch().await.status(), Status::Accepted);
+                assert_eq!(client.post("/api/reply").header(id()).body(PAGE).dispatch().await.status(), Status::Accepted);
             }
             let full = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert_eq!(full.matches("data: ").count(), 1, "starting twice must not run the reply twice");
@@ -554,6 +596,17 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn a_reply_for_a_chat_or_message_the_server_does_not_have_is_refused_with_why() {
+        let client = client().await;
+        let response = client.post("/api/reply").header(id()).body(r#"{"chat_id":"c1","message_id":"m9"}"#).dispatch().await;
+        assert_eq!(response.status(), Status::Conflict);
+        assert!(response.into_string().await.unwrap().contains("isn't saved on the server"));
+        let response = client.post("/api/reply").header(id()).body(r#"{"messages":[]}"#).dispatch().await;
+        assert_eq!(response.status(), Status::BadRequest);
+        assert_eq!(client.get("/api/reply?offset=0").header(id()).dispatch().await.status(), Status::NotFound, "nothing was started");
     }
 
     #[rocket::async_test]
@@ -605,7 +658,7 @@ mod tests {
             )
             .await;
             let client = client_with(Some(workspace)).await;
-            let body = r#"{"messages":[{"role":"user","content":"Hello"}]}"#;
+            let body = PAGE;
             assert_eq!(client.post("/api/reply").header(id()).body(body).dispatch().await.status(), Status::Accepted);
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains(r#""type":"start""#) && log.contains(r#""sse":true"#));
@@ -617,7 +670,10 @@ mod tests {
             let request = seen.await.unwrap();
             assert!(request.starts_with("POST /reply"));
             assert!(request.to_ascii_lowercase().contains("authorization: bearer s3cret"));
-            assert!(request.ends_with(body));
+            let sent: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+            assert_eq!(sent["messages"][1], json!({ "role": "user", "content": "Hello" }));
+            assert!(sent["messages"][0]["content"].as_str().unwrap().contains("Thinking profile: Quick."));
+            assert_eq!((sent["chat_id"].clone(), sent["reasoning_effort"].clone(), sent["stream"].clone()), (json!("c1"), json!("low"), json!(true)));
         })
         .await
         .unwrap();
@@ -628,7 +684,7 @@ mod tests {
         timeout(Duration::from_secs(5), async {
             let (workspace, _) = mock_workspace("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: text\ndata: {\"delta\":\"No event: done here\"}\n\n").await;
             let client = client_with(Some(workspace)).await;
-            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            client.post("/api/reply").header(id()).body(PAGE).dispatch().await;
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains("ended the reply before it finished"));
             assert!(!log.contains(r#""type":"done""#));
@@ -638,7 +694,7 @@ mod tests {
             )
             .await;
             let client = client_with(Some(workspace)).await;
-            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            client.post("/api/reply").header(id()).body(PAGE).dispatch().await;
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains("429: slow down"));
             assert!(log.contains(r#""type":"error""#));
@@ -653,12 +709,12 @@ mod tests {
         timeout(Duration::from_secs(5), async {
             let (workspace, _) = mock_workspace("HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\nConnection: close\r\n\r\nunauthorised").await;
             let client = client_with(Some(workspace)).await;
-            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            client.post("/api/reply").header(id()).body(PAGE).dispatch().await;
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains(r#""status":401"#) && log.contains(r#""sse":false"#) && log.contains("unauthorised"));
 
             let client = client_with(Some(Arc::new(Workspace::new("http://127.0.0.1:1", "x")))).await;
-            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            client.post("/api/reply").header(id()).body(PAGE).dispatch().await;
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains("can't reach the workspace container"));
         })
@@ -673,7 +729,7 @@ mod tests {
             let client = client_with(Some(workspace)).await;
             let answer = r#"{"id":"abc","choice":"once"}"#;
             assert_eq!(client.post("/api/reply/approval").header(id()).body(answer).dispatch().await.status(), Status::NotFound);
-            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            client.post("/api/reply").header(id()).body(PAGE).dispatch().await;
             client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert_eq!(client.post("/api/reply/approval").header(id()).body(answer).dispatch().await.status(), Status::Gone);
         })
@@ -703,7 +759,7 @@ mod tests {
                 seen
             });
             let client = client_with(Some(workspace)).await;
-            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            client.post("/api/reply").header(id()).body(PAGE).dispatch().await;
             sleep(Duration::from_millis(200)).await;
             let answer = r#"{"id":"abc","choice":"once"}"#;
             assert_eq!(client.post("/api/reply/approval").header(id()).body(answer).dispatch().await.status(), Status::NoContent);
@@ -725,7 +781,7 @@ mod tests {
             safety.set(Some("off")).unwrap();
             let workspace = Arc::new(Arc::try_unwrap(workspace).ok().unwrap().with_safety(safety));
             let client = client_with(Some(workspace)).await;
-            client.post("/api/reply").header(id()).body(r#"{"messages":[],"shell_risk":"auto"}"#).dispatch().await;
+            client.post("/api/reply").header(id()).body(r#"{"chat_id":"c1","message_id":"m2","shell_risk":"auto"}"#).dispatch().await;
             client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             let request = seen.await.unwrap();
             assert!(request.contains(r#""shell_risk":"off""#) && !request.contains(r#""shell_risk":"auto""#), "{request}");
@@ -762,7 +818,7 @@ mod tests {
             )
             .await
             .unwrap();
-            let body = r#"{"chat_id":"c1","message_id":"m2","messages":[{"role":"user","content":"What's here?"}]}"#;
+            let body = r#"{"chat_id":"c1","message_id":"m2"}"#;
             client.post("/api/reply").header(id()).body(body).dispatch().await;
             client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             let message = loop {
@@ -821,7 +877,7 @@ mod tests {
                 while socket.read(&mut buf).await.unwrap_or(0) > 0 {}
             });
             let client = client_with(Some(workspace)).await;
-            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            client.post("/api/reply").header(id()).body(PAGE).dispatch().await;
             sleep(Duration::from_millis(200)).await;
             assert_eq!(client.delete("/api/reply").header(id()).dispatch().await.status(), Status::NoContent);
             closed.await.unwrap();

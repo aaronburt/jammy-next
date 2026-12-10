@@ -1,8 +1,9 @@
 import { stop } from "./composer.js";
-import { DEFAULT_PERSONA, version } from "./config.js";
+import { version } from "./config.js";
 import { input } from "./dom.js";
 import { markReplyRead, open, renderHistory } from "./history.js";
 import { outputDialog } from "./outputs.js";
+import { defaultPersona, savePersona } from "./persona.js";
 import { renderAll, renderChrome } from "./render.js";
 import { loadSafety } from "./safety.js";
 import { active, activeReply, persist, save, settings, ui } from "./state.js";
@@ -19,11 +20,12 @@ function openSettings() {
   loadSafety();
 }
 function closeSettings() { drawer.hidden = true; syncScrim(); }
-const readForm = () => ({ model: $("sModel").value.trim(), name: $("sName").value.trim(), persona: $("sPersona").checked, aiGreet: $("sGreet").checked, aiFollow: $("sFollow").checked, thinkView: $("sThink").value, prompt: $("sPrompt").value || DEFAULT_PERSONA });
+const readForm = () => ({ model: $("sModel").value.trim(), name: $("sName").value.trim(), persona: $("sPersona").checked, aiGreet: $("sGreet").checked, aiFollow: $("sFollow").checked, thinkView: $("sThink").value, prompt: $("sPrompt").value || defaultPersona() });
 $("openSettings").onclick = openSettings;
 $("closeSettings").onclick = closeSettings; $("cancelSettings").onclick = closeSettings;
 $("saveSettings").onclick = () => {
   Object.assign(settings, readForm()); persist(); closeSettings(); renderAll();
+  savePersona(settings);
 };
 function syncScrim() { scrim.hidden = drawer.hidden && !app.classList.contains("nav-open"); }
 export function closeNav(keepScrim) { app.classList.remove("nav-open"); if (!keepScrim) syncScrim(); }

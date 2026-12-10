@@ -173,8 +173,8 @@ async fn a_run_collects_the_reply_and_sends_the_job_as_an_unattended_request() {
 }
 
 #[rocket::async_test]
-async fn each_run_is_added_to_the_jobs_chat_in_history() {
-    let (workspace, _) = mock(DONE, false).await;
+async fn each_run_is_added_to_the_jobs_chat_in_history_and_the_next_run_sees_it() {
+    let (workspace, seen) = mock(DONE, false).await;
     let jobs = jobs_with(Some(workspace));
     let job = jobs.create(&job_body()).unwrap();
     let id = job.id.clone();
@@ -195,6 +195,16 @@ async fn each_run_is_added_to_the_jobs_chat_in_history() {
     assert_eq!(messages[3]["content"], "Backups \n`💻 shell: ls /backups`\nare fine.");
     let run_chat: String = jobs.store.conn().query_row("SELECT chat_id FROM runs WHERE id = ?1", [job.last_run_id.unwrap()], |r| r.get(0)).unwrap();
     assert_eq!(run_chat, chat_id);
+    let second = seen.lock().unwrap()[1].clone();
+    let body: Value = serde_json::from_str(second.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(
+        body["messages"].as_array().unwrap()[1..],
+        [
+            json!({ "role": "user", "content": "Check the backups." }),
+            json!({ "role": "assistant", "content": "Backups \n\nare fine." }),
+            json!({ "role": "user", "content": "Check the backups." }),
+        ]
+    );
 }
 
 #[rocket::async_test]

@@ -1,0 +1,37 @@
+[
+ {
+  "role": "system",
+  "content": "You are Jammy, testing.\nThe person you're talking to is called Aaron.\nThinking profile: Balanced. Reason step by step before answering. Consider edge cases and say what you're unsure about.\n\nOnly when you cannot go on without the user choosing between two to four distinct options, end the reply with a question card in this fenced format:\n```jammy-question\n{\"question\":\"Which format would you prefer?\",\"options\":[\"Markdown\",\"Plain text\"],\"recommended\":\"Markdown\"}\n```\nMake each option a short answer the user could send; add recommended only for a sensible default. Put the question once, inside the block. For anything else, including open questions, missing information and offers of follow-up, write ordinary text and do not mention question cards."
+ },
+ {
+  "role": "user",
+  "content": "[Text attachment: \"old.txt\"]\nan older note\n[End of text attachment]\n\nKeep this for later."
+ },
+ {
+  "role": "assistant",
+  "content": "Noted.\n\nWhich format?\n\n1. Plain text (recommended)\n2. markdown\n\nBackground job 0123456789abcdef0123456789abcdef update:\nexit 0"
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "text",
+    "text": "[Text attachment: \"notes \\\"v2\\\".txt\"]\nline one\nline two\n[End of text attachment]\n\n[Image attachment: \"photo.png\"]\n\n[Context: an earlier chat titled \"Trip plans\". Use it as background for my message below; don't answer it.]\n\nMe: where to?\n\nYou: Paris.\n\n[End of that chat.]\n\nLook at these with my trip."
+   },
+   {
+    "type": "image_url",
+    "image_url": {
+     "url": "data:image/png;base64,iVBORw0KGgo="
+    }
+   },
+   {
+    "type": "text",
+    "text": "\n\n[I sent this while you were still working, so I interrupted you. Take it into account and carry on with the task.]\n\n[File attachment: \"big.zip\", 3.0 MiB. It is not shown here: it is saved in the workspace at \"/uploads/dddddddddddddddddddddddddddddddd/big.zip\" (read-only; copy it to change it). Open it with your shell if the request needs it.]\n\n[Quoted reply to use as context]\nParis is lovely.\n[Quote shortened]\n[End quote]\n\nAlso this file."
+   },
+   {
+    "type": "text",
+    "text": "\n\nAnd hurry."
+   }
+  ]
+ }
+]

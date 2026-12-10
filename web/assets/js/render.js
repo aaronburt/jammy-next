@@ -1,5 +1,5 @@
 import { autosize, updateSend } from "./composer.js";
-import { PROFILES, backend } from "./config.js";
+import { LEVEL_LABELS, backend } from "./config.js";
 import { renderEmpty } from "./greetings.js";
 import { renderHistory } from "./history.js";
 import { fillBot, msgEl } from "./messages.js";
@@ -41,7 +41,7 @@ export function renderChrome() {
   const root = document.documentElement;
   root.dataset.flavour = settings.flavour;
   document.querySelectorAll(".flav").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.f === settings.flavour)));
-  if (!PROFILES[settings.mood]) settings.mood = "quick";
+  if (!Object.hasOwn(LEVEL_LABELS, settings.mood)) settings.mood = "quick";
   document.querySelectorAll(".mood").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.m === settings.mood)));
   if (state.theme === "system") root.removeAttribute("data-theme"); else root.dataset.theme = state.theme;
   $("themeTip").textContent = "Theme: " + state.theme;

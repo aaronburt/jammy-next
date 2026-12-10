@@ -26,9 +26,11 @@ The last replay record has type `done`, `error`, or `stopped` and includes the e
 available, a successful `done` record includes the file manifest in `outputs`. An `error` record includes
 `code` and `message`.
 
-The page starts a reply with `POST /api/reply` (header `X-Jammy-Reply`, a fresh 32-hex id), sending the request with
-`chat_id` and `message_id` naming the stored chat and the assistant message that waits for the reply (the message
-carries the same id in `reply`). When the reply ends, the server waits 15 seconds for the page to save the finished
+The page starts a reply with `POST /api/reply` (header `X-Jammy-Reply`, a fresh 32-hex id), sending
+`{chat_id, message_id, level, model?}`: the stored chat, the assistant message that waits for the reply (the message
+carries the same id in `reply`), the thinking level and an optional model. The page saves the chat first; the server
+builds the model request from it (`server/src/request.rs`) and answers 409 with an `error` if the chat or message
+isn't stored or an attachment of the last turn is missing. When the reply ends, the server waits 15 seconds for the page to save the finished
 message; if the stored message still carries the reply's id after that, the server rebuilds the message from the replay
 log, the way the page would, and writes it into the chat itself. So a reply finished with no browser open is saved.
 
