@@ -18,11 +18,14 @@ services:
       JAMMY_WORKSPACE_FILES_DIR: /files
       JAMMY_UPLOADS_DIR: /uploads
       JAMMY_UPLOAD_LIMIT_MIB: ${JAMMY_UPLOAD_LIMIT_MIB:-512}
+      JAMMY_DATA_DIR: /data
+      JAMMY_TIMEZONE: ${JAMMY_TIMEZONE:-UTC}
       JAMMY_UPDATER_URL: ${JAMMY_UPDATER_URL:-}
       JAMMY_UPDATER_TOKEN: ${JAMMY_UPDATER_TOKEN:-}
     volumes:
       - files:/files:ro
       - uploads:/uploads
+      - data:/data
     depends_on:
       - workspace
     extra_hosts:
@@ -38,6 +41,7 @@ services:
       MODEL_BASE_URL: http://llm:4000/v1
       MODEL_API_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
       MODEL_NAME: ${MODEL_NAME:?set MODEL_NAME in .env}
+      JAMMY_URL: http://jammy:8080
       TZ: ${JAMMY_TIMEZONE:-UTC}
     volumes:
       - home:/home/agent
@@ -69,3 +73,4 @@ volumes:
   memory:
   files:
   uploads:
+  data:

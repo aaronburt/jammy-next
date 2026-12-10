@@ -11,6 +11,7 @@ import { renderChrome } from "./render.js";
 import { chatText } from "./reply.js";
 import { active, activeReply, persist, replies, settings } from "./state.js";
 import { store } from "./storage.js";
+import { jobsDialog } from "./jobs.js";
 import { $, uid } from "./util.js";
 
 const chatTools = $("chatTools"), workDialog = $("workDialog"), workContent = $("workContent");
@@ -30,14 +31,14 @@ export function actionButton(label, click, primary = false) {
   return button;
 }
 
-function workField(id, label, control) {
+export function workField(id, label, control) {
   const field = document.createElement("div"), name = document.createElement("label");
   field.className = "field"; control.id = id; name.htmlFor = id; name.textContent = label;
   field.append(name, control);
   return field;
 }
 
-function openWork(title) {
+export function openWork(title) {
   chatTools.open = false;
   $("workTitle").textContent = title;
   workContent.replaceChildren();
@@ -74,12 +75,14 @@ function savedTaskDialog() {
     const use = actionButton(task.name, () => useTask(task));
     use.classList.add("task-use");
     use.title = LEVEL_LABELS[task.mood];
+    const schedule = actionButton("Schedule…", () => jobsDialog({ name: task.name, prompt: task.prompt, level: task.mood }));
+    schedule.setAttribute("aria-label", "Schedule task " + task.name);
     const remove = actionButton("Delete", () => {
       try { saveTasks(savedTasks.filter((t) => t.id !== task.id)); savedTaskDialog(); }
       catch (err) { status.textContent = err.message; }
     });
     remove.setAttribute("aria-label", "Delete task " + task.name);
-    row.append(use, remove); list.appendChild(row);
+    row.append(use, schedule, remove); list.appendChild(row);
   }
   const form = document.createElement("form");
   form.className = "task-form";

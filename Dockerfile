@@ -7,11 +7,12 @@ COPY server/src ./src
 RUN touch src/main.rs && cargo build --release
 
 FROM alpine:3.20
-RUN adduser -D -H jammy && mkdir /uploads && chown jammy /uploads
+RUN adduser -D -H jammy && mkdir /uploads /data && chown jammy /uploads /data
 WORKDIR /app
 COPY --from=build /src/target/release/jammy-server /app/jammy-server
 COPY web /app/web
 ENV JAMMY_WEB=/app/web \
+    JAMMY_DATA_DIR=/data \
     ROCKET_PORT=8080
 USER jammy
 EXPOSE 8080

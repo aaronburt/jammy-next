@@ -8,14 +8,17 @@
 //!      JAMMY_WEB (the web folder with index.html and assets/, default /app/web),
 //!      JAMMY_FILES_DIR and JAMMY_WORKSPACE_FILES_DIR (generated files, see outputs.rs),
 //!      JAMMY_UPLOADS_DIR, JAMMY_WORKSPACE_UPLOADS_DIR and JAMMY_UPLOAD_LIMIT_MIB (attached files the workspace opens, see uploads.rs),
+//!      JAMMY_DATA_DIR and JAMMY_TIMEZONE (the SQLite database and the zone for scheduled jobs, see store.rs and jobs.rs),
 //!      JAMMY_UPDATER_URL and JAMMY_UPDATER_TOKEN (Settings -> App updates, see updates.rs).
 
 #[macro_use]
 extern crate rocket;
 
 mod handoff;
+mod jobs;
 mod outputs;
 mod replies;
+mod store;
 mod updates;
 mod uploads;
 mod workspace;
@@ -88,6 +91,11 @@ fn healthz() -> &'static str {
     "ok\n"
 }
 
+/// The jobs API. The page uses it at /api/jobs, and the agent's job tools at /internal/jobs, where it needs the token.
+fn job_routes() -> Vec<rocket::Route> {
+    routes![jobs::list, jobs::create, jobs::update, jobs::remove, jobs::run_now, jobs::stop, jobs::runs, jobs::run_detail]
+}
+
 #[launch]
 fn rocket() -> _ {
     let web = std::path::PathBuf::from(std::env::var("JAMMY_WEB").unwrap_or_else(|_| "/app/web".into()));
@@ -116,6 +124,18 @@ fn rocket() -> _ {
         eprintln!("jammy: can't open JAMMY_FILES_DIR: {e}");
         std::process::exit(1);
     }).map(Arc::new);
+    let store = store::Store::from_env().unwrap_or_else(|e| {
+        eprintln!("jammy: {e}");
+        std::process::exit(1);
+    });
+    let zone = jobs::Jobs::zone_from_env().unwrap_or_else(|e| {
+        eprintln!("jammy: {e}");
+        std::process::exit(1);
+    });
+    let jobs = store.map(|store| jobs::Jobs::new(store, workspace.clone(), outputs.clone(), zone));
+    if jobs.is_none() {
+        println!("jammy: JAMMY_DATA_DIR is not set, so scheduled jobs are off");
+    }
     if workspace.is_none() {
         println!("jammy: WORKSPACE_URL is not set, so there is no model backend; chat replies will say so");
     }
@@ -140,6 +160,16 @@ fn rocket() -> _ {
         .mount("/api/update", routes![updates::status, updates::start])
         .manage(handoff::Handoffs::default())
         .mount("/api/handoff", routes![handoff::create, handoff::claim])
+        .manage(jobs.clone())
+        .mount("/api/jobs", job_routes())
+        .mount("/internal/jobs", job_routes())
+        .attach(AdHoc::on_liftoff("Job scheduler", move |_| {
+            Box::pin(async move {
+                if let Some(jobs) = jobs {
+                    jobs::run_scheduler(jobs);
+                }
+            })
+        }))
 }
 
 #[cfg(test)]

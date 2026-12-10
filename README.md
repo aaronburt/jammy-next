@@ -2,7 +2,7 @@
 
 A chat window with a jam-jar personality. One small Rust (Rocket) container serves the page and keeps live replies, so replies survive a closed tab.
 
-**Status: first backend milestone.** The agent can run shell commands in an Ubuntu workspace container and keeps memories across chats, on any model endpoint you point the LiteLLM proxy at. Not built yet: scheduled jobs, Discord, compaction, approvals. What's left before it matches the original Jammy is tracked in [docs/PARITY.md](docs/PARITY.md). This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+**Status: first backend milestone.** The agent can run shell commands in an Ubuntu workspace container and keeps memories across chats, on any model endpoint you point the LiteLLM proxy at. Scheduled jobs (cron) run unattended and keep their last results. Not built yet: Discord, compaction, approvals. What's left before it matches the original Jammy is tracked in [docs/PARITY.md](docs/PARITY.md). This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
 - `web/` is the UI: `index.html`, a stylesheet, and plain ES modules in `web/assets/js/` with no build step. marked, DOMPurify and the fonts are bundled in `web/assets/`, so the page makes no third-party requests.
 - `server/` is the Rocket server. It serves the page, keeps live replies (relaying the workspace agent's stream), hands chats between devices and serves generated files.
@@ -20,6 +20,7 @@ A chat window with a jam-jar personality. One small Rust (Rocket) container serv
 - **Browser tools** are available with the optional Camofox container. Jammy can read public pages, follow links, and attach screenshots when asked. [Enable Camofox](docs/docker.md#browser-tools).
 - **Question cards** appear when Jammy offers distinct choices. Tap an option, including its recommendation when available, or write your own reply. If you already have a draft or attachments, tapping an answer adds the choice to your draft for review.
 - **Chat tools** include saved tasks, a preview of the next message's attachments, and an editable summary for starting a fresh chat. Saved tasks keep a prompt and thinking level in the browser.
+- **Scheduled jobs** run a prompt on a cron schedule with nobody watching (Chat tools → Scheduled jobs, or ask the agent: "every weekday at 9, check the backups"). The server keeps each job's last runs; **Open result** turns one into a chat. See [docs/events.md](docs/events.md#scheduled-jobs).
 - **Reply actions** let you download replies as Markdown, save individual code blocks, or quote selected text into the composer.
 - **@ in the message box** attaches an earlier chat to the message. It goes in front of the message as a transcript (capped at about 12,000 characters).
 - `Dockerfile` and the compose files run it. See [docs/docker.md](docs/docker.md).

@@ -32,3 +32,30 @@ is unavailable.
 
 A completed command can have `reply_pending: true` while Jammy writes its update. The next snapshots carry
 `reply` or `reply_error` when that call finishes. The workspace generates the update independently of polling.
+
+## Scheduled jobs
+
+Jobs are stored by the `jammy` server (SQLite, `JAMMY_DATA_DIR/jammy.db`) and run by its scheduler. A job is a name, a
+five-field cron `schedule`, a `timezone` (an IANA name; `JAMMY_TIMEZONE` or `TZ` when omitted), a `prompt`, a thinking
+`level` (`quick`, `deep` or `critical`) and optional `once` and `enabled` flags.
+
+A run sends the prompt to the workspace's `POST /reply` like any reply, with `"job": true` in the request. The sidecar
+leaves out the job tools for a request like that, so a job can't create jobs. The server reads the same events as the
+page does and keeps the answer (tool calls are written into it as the page writes them), an error if there was one, and
+the generated-file manifest. A run is `running`, then `ok`, `error` or `stopped`; the last 20 runs per job are kept.
+
+The page uses `/api/jobs`; the agent's tools use the same routes at `/internal/jobs`, which also need
+`Authorization: Bearer <WORKSPACE_TOKEN>`. The workspace reaches the server at `JAMMY_URL` (`http://jammy:8080`).
+
+| Route | Meaning |
+| --- | --- |
+| `GET /jobs` | `{timezone, jobs: [...]}`. Times are unix seconds; each job has `next_run`, `last_run`, `last_status`, `last_run_id` and `running`. |
+| `POST /jobs` | Create a job from `name`, `schedule`, `prompt` and optional `timezone`, `level`, `once`, `enabled`. 201 with the job, or 400 `{error}` saying what to fix. |
+| `PATCH /jobs/<id>` | Change any of those fields. |
+| `DELETE /jobs/<id>` | Delete the job, its runs, and stop a run in progress. |
+| `POST /jobs/<id>/run` | Run now. 202 `{run_id}`, or 409 if it is already running. |
+| `POST /jobs/<id>/stop` | Stop the run in progress. |
+| `GET /jobs/<id>/runs` | The saved runs, newest first, without their text. |
+| `GET /jobs/<id>/runs/<run>` | One run with its `content`, `error` and `outputs`. |
+
+The workspace tools are `schedule_job`, `list_jobs` and `cancel_job` (see `workspace/sidecar/jobs.py`).

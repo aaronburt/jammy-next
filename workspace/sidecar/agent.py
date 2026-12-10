@@ -16,6 +16,7 @@ from pydantic_ai.usage import UsageLimits
 
 from . import shell as shell_runner
 from .browser import Camofox
+from .jobs import Scheduler
 from .memory import Memory, MemoryRequestError
 
 WORKSPACE = os.environ.get("WORKSPACE_DIR", "/workspace")
@@ -36,6 +37,9 @@ WORKSPACE_PROMPT = """You work inside a long-lived Ubuntu workspace container, a
 {context}
 
 {memory_index}"""
+
+SCHEDULING_PROMPT = """- Jammy has Saved tasks (Chat tools in the page: reusable prompts the user keeps in their browser, which you cannot see) and Scheduled jobs (prompts that run later or on a repeating schedule, with nobody watching; each run's result is kept and the user opens it from Chat tools -> Scheduled jobs, where a saved task can also be scheduled). When the user asks for something to happen later or regularly, create a job with `schedule_job`, working out the time from the current time above, and tell them its next run time and that they can pause or edit it under Chat tools -> Scheduled jobs. Use `list_jobs` and `cancel_job` to look at or remove jobs.
+"""
 
 
 def run_context(model_name: str | None, now: datetime | None = None) -> str:
@@ -91,12 +95,15 @@ def shell_callback(ctx: RunContext[Deps], command: str) -> shell_runner.JobCallb
 
 def build_agent(
     model: Any, tools: bool = True, jobs: shell_runner.ShellJobs | None = None, browser: Camofox | None = None,
+    scheduler: Scheduler | None = None,
 ) -> Agent[Deps, str]:
     agent: Agent[Deps, str] = Agent(model, deps_type=Deps, retries=2)
     if not tools:
         return agent
     if browser is not None:
         browser.register(agent)
+    if scheduler is not None:
+        scheduler.register(agent)
 
     @agent.tool
     async def shell(
@@ -242,21 +249,24 @@ def tool_label(name: str, args: dict[str, Any]) -> str:
     elif name.startswith("browser_"):
         text = str(args.get("url") or args.get("ref") or "")
     else:
-        text = str(args.get("name", ""))
+        text = str(args.get("name") or args.get("job_id") or "")
     return " ".join(text.replace("`", "'").split())[:160]
 
 
-TOOL_EMOJI = {"shell": "💻", "shell_status": "💻", "remember": "🧠", "recall": "🧠", "forget": "🧠"}
+TOOL_EMOJI = {"shell": "💻", "shell_status": "💻", "remember": "🧠", "recall": "🧠", "forget": "🧠",
+              "schedule_job": "⏰", "list_jobs": "⏰", "cancel_job": "⏰"}
 
 
 async def stream_reply(
     agent: Agent[Deps, str], memory: Memory, messages: Any, model_settings: ModelSettings | None = None,
+    scheduling: bool = False,
 ) -> AsyncIterator[str]:
     system, history, prompt = parse_request(messages)
     context = run_context(getattr(agent.model, "model_name", None))
-    instructions = (system + "\n\n" if system else "") + WORKSPACE_PROMPT.format(
-        workspace=WORKSPACE, context=context, memory_index=memory.index(),
-    )
+    prompt_text = WORKSPACE_PROMPT.format(workspace=WORKSPACE, context=context, memory_index=memory.index())
+    if scheduling:
+        prompt_text = prompt_text.replace("- Open a memory with", SCHEDULING_PROMPT + "- Open a memory with", 1)
+    instructions = (system + "\n\n" if system else "") + prompt_text
     try:
         async with agent.run_stream_events(
             prompt, message_history=history, instructions=instructions, deps=Deps(memory, model_settings),
