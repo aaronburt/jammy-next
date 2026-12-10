@@ -1,7 +1,7 @@
 import asyncio
 import os
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
@@ -69,13 +69,20 @@ class ShellGate:
     ask_model: Ask | None
     emit: Emit
     unattended: bool = False
+    # Paths a command may not touch without an answer, whatever it is rated (Discord: the memory folder).
+    guarded: tuple[str, ...] = ()
 
     def needs_approval(self, risk: Risk) -> bool:
         return risk.failed or LEVELS.index(risk.level) >= LEVELS.index(self.ask_at)
 
     async def check(self, call_id: str, command: str, cwd: str) -> tuple[Risk, str | None]:
         risk = await classify(command, cwd, self.ask_model)
-        asking = self.needs_approval(risk)
+        touched = next((path for path in self.guarded if path in command), None)
+        if touched is not None and not self.needs_approval(risk):
+            risk = Risk(max(risk.level, "medium", key=LEVELS.index), f"It touches {touched}, Jammy's memory folder, which a Discord chat can't read or change without approval.", source="rules")
+            asking = True
+        else:
+            asking = self.needs_approval(risk)
         # The page shows the rating on the tool's card, whether or not it needs an answer. `id` is the tool call's ID.
         await self.emit("risk", {"id": call_id, "level": risk.level, "reason": risk.reason, "source": risk.source, "ask": asking})
         if not asking:
@@ -137,3 +144,49 @@ class ToolGate:
         if choice == "expired":
             return f"Not called. Nobody answered the approval request in time. {why}"
         return f"Not called. The user denied this call. {why} Don't retry it. Carry on without it or ask what they want instead."
+
+
+# Tools that read or change what Jammy keeps about the user. In a chat from outside Jammy's page (Discord) each call
+# waits for an approval first, and the memory index is left out of the prompt.
+GUARDED_TOOLS = {
+    "recall": "Discord chats can't read Jammy's memory without approval.",
+    "remember": "Discord chats can't change Jammy's memory without approval.",
+    "forget": "Discord chats can't change Jammy's memory without approval.",
+    "schedule_job": "Discord chats can't schedule jobs without approval.",
+    "cancel_job": "Discord chats can't delete scheduled jobs without approval.",
+}
+
+
+@dataclass
+class ChannelGuard:
+    """The rules for a reply that came from Discord rather than Jammy's page: the tools in `GUARDED_TOOLS` ask first."""
+
+    approvals: Approvals
+    emit: Emit
+    tools: dict[str, str] = field(default_factory=lambda: dict(GUARDED_TOOLS))
+
+    async def check(self, call_id: str | None, tool: str, label: str, args: dict[str, Any]) -> str | None:
+        """None when the call may run, otherwise what to tell the model."""
+        reason = self.tools.get(tool)
+        if reason is None:
+            return None
+        choice = await self.approvals.ask(self.emit, call=call_id, tool=tool, label=label, args=args, level=None, reason=reason)
+        if choice == "approved":
+            return None
+        if choice == "expired":
+            return f"Not done. Nobody answered the approval request in time. {reason}"
+        return f"Not done. The user denied this. {reason} Don't retry it. Carry on without it."
+
+
+async def guarded(ctx: Any, tool: str, label: str, args: dict[str, Any]) -> None:
+    """Waits for the user's answer when the reply's channel rules (Discord) say this tool asks first. Raises the
+    refusal for the model when it may not run."""
+    guard = getattr(ctx.deps, "guard", None)
+    if guard is not None:
+        refusal = await guard.check(ctx.tool_call_id, tool, label, args)
+        if refusal:
+            raise ToolRefused(refusal)
+
+
+class ToolRefused(Exception):
+    """A tool call the user didn't approve. The message is the tool's result, so the model reads why."""

@@ -126,7 +126,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 **Discord**
 
-- [ ] [P26 Discord bot: chat in a channel or thread](#p26-discord-bot-chat-in-a-channel-or-thread) · L · after P10, P12
+- [x] [P26 Discord bot: chat in a channel or thread](#p26-discord-bot-chat-in-a-channel-or-thread) · L · after P10, P12
 - [ ] [P27 Discord approvals, files and job pings](#p27-discord-approvals-files-and-job-pings) · M · after P26, P17, P22
 
 **Skills and goals (simplified)**
@@ -148,6 +148,7 @@ The owner has settled these. Don't reopen them in an item's PR.
 | --- | --- | --- |
 | Does the browser keep an offline copy of server chats? | No. Chats are served and streamed by the server. The browser may cache them only to make the page faster, and the page never depends on that cache (no offline mode). Drafts stay in the browser. | P11 |
 | Which shell commands need approval? | None while they run in the workspace container. The container is the boundary, so shell runs without approval. The reviewer and approvals apply to tools that act outside the container (MCP). An optional risk classifier for shell commands (P33, done) can hold risky ones for approval. | P16, P33 |
+| What may a Discord chat do without asking? | Less than the page. The memory index is hidden; memory tools, job tools and shell commands touching the memory folder wait for an Approve/Deny card that only trusted Discord ids can answer; the shell risk check is always on. See docs/tool-safety.md#discord. | P26, P27 |
 
 ### Open
 
@@ -744,6 +745,9 @@ attachments within Discord's upload size limit, with a link to Jammy for larger 
 
 **Done when:** an approval can be answered from Discord and the page updates; a generated image arrives as an
 attachment; a job posts its result to the chosen channel.
+
+**Progress:** approval cards (with trusted approvers, `DISCORD_APPROVERS`) and file attachments were built with P26.
+Left: job pings (`discord_channel` on a job).
 
 ## Skills and goals (simplified)
 

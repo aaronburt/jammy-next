@@ -3,6 +3,7 @@ extern crate rocket;
 
 mod auth;
 mod chats;
+mod discord;
 mod handoff;
 mod jobs;
 mod mcp;
@@ -133,6 +134,16 @@ fn rocket() -> _ {
     if workspace.is_none() {
         println!("jammy: WORKSPACE_URL is not set, so there is no model backend; chat replies will say so");
     }
+    let replies = replies::Replies::new(store.clone());
+    let discord = match (or_exit(discord::Settings::from_env()), store.clone()) {
+        (Some(settings), Some(store)) => Some((settings, store)),
+        (Some(_), None) => {
+            eprintln!("jammy: DISCORD_TOKEN is set but JAMMY_DATA_DIR is not; the Discord bot needs stored chats");
+            std::process::exit(1);
+        }
+        _ => None,
+    };
+    let (bot_replies, bot_workspace, bot_outputs) = (replies.clone(), workspace.clone(), outputs.clone());
 
     let figment = rocket::Config::figment()
         .merge(("address", "0.0.0.0"))
@@ -159,7 +170,7 @@ fn rocket() -> _ {
         .mount("/api/chats", routes![chats::index, chats::read, chats::write, chats::remove])
         .mount("/api/persona", routes![request::read_persona, request::write_persona])
         .mount("/api/attachments", routes![chats::attachment, chats::save_attachment])
-        .manage(replies::Replies::new(store.clone()))
+        .manage(replies)
         .mount("/api/reply", routes![replies::start, replies::read, replies::stop, replies::approve])
         .mount("/api/outputs", routes![outputs::download])
         .mount("/api/uploads", routes![uploads::list, uploads::upload, uploads::keep, uploads::remove])
@@ -177,6 +188,9 @@ fn rocket() -> _ {
                 }
                 if let Some(uploads) = sweeper {
                     uploads::run_sweeper(uploads);
+                }
+                if let Some((settings, store)) = discord {
+                    discord::start(settings, store, bot_replies, bot_workspace, bot_outputs);
                 }
             })
         }))

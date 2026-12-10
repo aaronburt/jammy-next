@@ -18,7 +18,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
 from . import shell as shell_runner
-from .approvals import Emit, ShellGate, ToolGate
+from .approvals import ChannelGuard, Emit, ShellGate, ToolGate, ToolRefused, guarded
 from .browser import Camofox
 from .compaction import Compaction, Settings as CompactionSettings
 from .errors import explain
@@ -66,6 +66,13 @@ SCHEDULING_PROMPT = """- Jammy has Saved tasks (Chat tools in the page: reusable
 """
 
 
+DISCORD_PROMPT = """This conversation is happening in Discord, not in Jammy's page. Discord's rules for it:
+- Discord shows plain Markdown only: bold, italics, lists, `###` headings, links, quotes and code blocks. Tables, charts, mermaid, callouts and <details> show as raw text there, so use short bullet lists instead. Keep replies shorter than you would in the page.
+- The memory index is hidden in Discord chats. `recall` (the name `index` lists the memories), `remember` and `forget` each wait for an approval from a trusted Discord user, and so do `schedule_job` and `cancel_job`, and shell commands that touch the memory folder. Use them only when the request needs them, and carry on without them if they are denied."""
+
+DISCORD_MEMORY_INDEX = "# Memory index\n\n(Hidden in Discord chats. `recall` with the name `index` lists the memories, once a trusted user approves.)\n"
+
+
 def run_context(model_name: str | None, now: datetime | None = None) -> str:
     now = now or datetime.now().astimezone()
     zone = os.environ.get("TZ", "").strip() or now.tzname() or "UTC"
@@ -87,6 +94,8 @@ class Deps:
     model_settings: ModelSettings | None = None
     gate: ShellGate | None = None
     tool_gate: ToolGate | None = None
+    guard: ChannelGuard | None = None
+
 
 
 def shell_callback(ctx: RunContext[Deps], command: str) -> shell_runner.JobCallback:
@@ -177,21 +186,27 @@ def build_agent(
             content: The memory itself, in Markdown.
         """
         try:
+            await guarded(ctx, "remember", name, {"name": name, "description": description, "content": content})
             return ctx.deps.memory.save(name, description, content)
         except MemoryRequestError as e:
             raise ModelRetry(str(e)) from e
+        except ToolRefused as e:
+            return str(e)
 
     @agent.tool
     async def recall(ctx: RunContext[Deps], name: str) -> str:
-        """Read one memory listed in the memory index.
+        """Read one memory listed in the memory index. The name `index` returns the index itself.
 
         Args:
             name: The memory's name from the index.
         """
         try:
+            await guarded(ctx, "recall", name, {"name": name})
             return ctx.deps.memory.read(name)
         except MemoryRequestError as e:
             raise ModelRetry(str(e)) from e
+        except ToolRefused as e:
+            return str(e)
 
     @agent.tool
     async def forget(ctx: RunContext[Deps], name: str) -> str:
@@ -201,9 +216,12 @@ def build_agent(
             name: The memory's name from the index.
         """
         try:
+            await guarded(ctx, "forget", name, {"name": name})
             return ctx.deps.memory.forget(name)
         except MemoryRequestError as e:
             raise ModelRetry(str(e)) from e
+        except ToolRefused as e:
+            return str(e)
 
     return agent
 
@@ -324,16 +342,23 @@ def frames_for(event: Any) -> list[str]:
 
 GateFactory = Callable[[Emit], ShellGate | None]
 ToolGateFactory = Callable[[Emit], ToolGate | None]
+GuardFactory = Callable[[Emit], ChannelGuard | None]
 
 
 async def stream_reply(
     agent: Agent[Deps, str], memory: Memory, messages: Any, model_settings: ModelSettings | None = None,
     scheduling: bool = False, make_gate: GateFactory | None = None, mcp_servers: list[McpServer] | None = None,
     make_tool_gate: ToolGateFactory | None = None, compaction: CompactionSettings | None = None,
+    channel: str | None = None, make_guard: GuardFactory | None = None,
 ) -> AsyncIterator[str]:
+    """`channel` is where the conversation is happening when it isn't Jammy's page (`discord`): its rules change the
+    prompt, and `make_guard` makes the gate that asks before the tools those rules cover."""
     system, history, prompt = parse_request(messages)
     context = run_context(getattr(agent.model, "model_name", None))
-    prompt_text = WORKSPACE_PROMPT.format(workspace=WORKSPACE, context=context, memory_index=memory.index())
+    index = DISCORD_MEMORY_INDEX if channel == "discord" else memory.index()
+    prompt_text = WORKSPACE_PROMPT.format(workspace=WORKSPACE, context=context, memory_index=index)
+    if channel == "discord":
+        prompt_text += "\n\n" + DISCORD_PROMPT
     if scheduling:
         prompt_text = prompt_text.replace("- Open a memory with", SCHEDULING_PROMPT + "- Open a memory with", 1)
     if mcp_servers:
@@ -370,7 +395,8 @@ async def stream_reply(
                     prompt, message_history=history,
                     instructions=instructions + ("\n\n" + "\n".join(missing) if missing else ""),
                     deps=Deps(memory, model_settings, make_gate(emit) if make_gate else None,
-                              make_tool_gate(emit) if make_tool_gate and toolsets else None),
+                              make_tool_gate(emit) if make_tool_gate and toolsets else None,
+                              make_guard(emit) if make_guard else None),
                     model_settings=model_settings, toolsets=toolsets or None,
                     usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
                     capabilities=[Compaction(compaction or CompactionSettings())],

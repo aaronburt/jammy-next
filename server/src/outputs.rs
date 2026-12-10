@@ -82,6 +82,24 @@ impl Outputs {
     }
 }
 
+impl Outputs {
+    /// One delivered file's bytes, when it is at most `max` bytes (Discord posts small files as attachments).
+    pub fn read(&self, id: &str, name: &str, max: u64) -> Option<Vec<u8>> {
+        use std::io::Read;
+        if !valid_token(id) {
+            return None;
+        }
+        let dir = self.root.open_dir_nofollow(id).ok()?;
+        let (file, size) = open_file(&dir, name).ok()?;
+        if size > max {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(size as usize);
+        file.take(max).read_to_end(&mut bytes).ok()?;
+        Some(bytes)
+    }
+}
+
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255

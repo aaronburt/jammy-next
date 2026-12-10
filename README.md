@@ -20,7 +20,7 @@ Jammy is a chat window with a jam-jar personality. Behind it, a Pydantic AI agen
 
 It runs as three small containers, talks to any OpenAI-compatible endpoint (or Anthropic, Gemini, a local model and so on, through [LiteLLM](https://docs.litellm.ai/)), and needs no build step: pull the images, fill in `.env`, start it.
 
-> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals, MCP servers and optional browser tools. Not built yet: Discord and compaction. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals, MCP servers and optional browser tools. Discord works too ([setup](docs/docker.md#discord)). Not built yet: compaction. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
 ## Contents
 

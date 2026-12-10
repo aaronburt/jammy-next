@@ -53,9 +53,9 @@ impl Replies {
 }
 
 #[derive(Default)]
-struct Log {
-    frames: Vec<Bytes>,
-    finished: Option<Instant>,
+pub struct Log {
+    pub frames: Vec<Bytes>,
+    pub finished: Option<Instant>,
 }
 
 struct Reply {
@@ -268,6 +268,42 @@ pub fn launch(
     Ok(())
 }
 
+impl Replies {
+    /// The reply's log, to follow as it grows: each frame is one replay record (see docs/events.md).
+    pub fn follow(&self, id: &str) -> Option<watch::Receiver<Log>> {
+        self.entries.lock().unwrap().get(id).map(|reply| reply.log.subscribe())
+    }
+
+    /// Ask a running reply to stop. False when there is no such reply.
+    pub fn stop(&self, id: &str) -> bool {
+        let entries = self.entries.lock().unwrap();
+        let Some(reply) = entries.get(id) else { return false };
+        reply.stop.notify_one();
+        true
+    }
+
+    /// Pass an answer to one of the reply's approval requests (`{"id", "choice"}`) to the workspace. The page and the
+    /// Discord bot both answer through here.
+    pub async fn answer(&self, id: &str, body: Vec<u8>, workspace: Option<&Workspace>) -> Status {
+        let finished = match self.entries.lock().unwrap().get(id) {
+            Some(reply) => reply.log.borrow().finished.is_some(),
+            None => return Status::NotFound,
+        };
+        if finished {
+            return Status::Gone;
+        }
+        let Some(workspace) = workspace else {
+            return Status::ServiceUnavailable;
+        };
+        match workspace.approval(body).await {
+            Ok(response) if response.status().is_success() => Status::NoContent,
+            Ok(response) if response.status() == reqwest::StatusCode::NOT_FOUND => Status::Gone,
+            Ok(response) if response.status().is_client_error() => Status::BadRequest,
+            _ => Status::BadGateway,
+        }
+    }
+}
+
 #[post("/approval", data = "<data>")]
 pub async fn approve(
     id: ReplyId,
@@ -275,28 +311,16 @@ pub async fn approve(
     workspace: &State<Option<Arc<Workspace>>>,
     replies: &State<Replies>,
 ) -> Status {
-    let finished = match replies.entries.lock().unwrap().get(&id.0) {
-        Some(reply) => reply.log.borrow().finished.is_some(),
-        None => return Status::NotFound,
-    };
-    if finished {
-        return Status::Gone;
+    if replies.follow(&id.0).is_none() {
+        return Status::NotFound;
     }
-    let Some(workspace) = workspace.inner() else {
-        return Status::ServiceUnavailable;
-    };
     let Ok(body) = data.open(4.kibibytes()).into_bytes().await else {
         return Status::BadRequest;
     };
     if !body.is_complete() {
         return Status::PayloadTooLarge;
     }
-    match workspace.approval(body.into_inner()).await {
-        Ok(response) if response.status().is_success() => Status::NoContent,
-        Ok(response) if response.status() == reqwest::StatusCode::NOT_FOUND => Status::Gone,
-        Ok(response) if response.status().is_client_error() => Status::BadRequest,
-        _ => Status::BadGateway,
-    }
+    replies.answer(&id.0, body.into_inner(), workspace.inner().as_deref()).await
 }
 
 const STEP_MARK: &str = "\u{2063}";
@@ -516,12 +540,11 @@ pub fn read(
 
 #[delete("/")]
 pub fn stop(id: ReplyId, replies: &State<Replies>) -> Status {
-    let entries = replies.entries.lock().unwrap();
-    let Some(reply) = entries.get(&id.0) else {
-        return Status::NotFound;
-    };
-    reply.stop.notify_one();
-    Status::NoContent
+    if replies.stop(&id.0) {
+        Status::NoContent
+    } else {
+        Status::NotFound
+    }
 }
 
 #[cfg(test)]
@@ -674,6 +697,26 @@ mod tests {
             assert_eq!(sent["messages"][1], json!({ "role": "user", "content": "Hello" }));
             assert!(sent["messages"][0]["content"].as_str().unwrap().contains("Thinking profile: Quick."));
             assert_eq!((sent["chat_id"].clone(), sent["reasoning_effort"].clone(), sent["stream"].clone()), (json!("c1"), json!("low"), json!(true)));
+        })
+        .await
+        .unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn a_launched_reply_can_be_followed_stopped_and_keeps_its_own_fields() {
+        timeout(Duration::from_secs(5), async {
+            let done = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: done\ndata: {}\n\n";
+            let (workspace, seen) = mock_workspace(done).await;
+            let replies = Replies::default();
+            let body = json!({ "channel": "discord", "messages": [{ "role": "user", "content": "Hello" }] });
+            launch(&replies, None, Some(workspace), ID.into(), body, None).unwrap();
+            let mut log = replies.follow(ID).unwrap();
+            while log.borrow_and_update().finished.is_none() {
+                log.changed().await.unwrap();
+            }
+            assert!(seen.await.unwrap().contains(r#""channel":"discord""#));
+            assert!(replies.stop(ID));
+            assert!(!replies.stop("00000000000000000000000000000002"));
         })
         .await
         .unwrap();

@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
+
+from .approvals import ToolRefused, guarded
 
 
 def when(timestamp: int | None, zone: str) -> str:
@@ -67,9 +70,9 @@ class Scheduler:
         return result
 
     def register(self, agent) -> None:
-        @agent.tool_plain
+        @agent.tool
         async def schedule_job(
-            name: str, schedule: str, prompt: str, timezone: str = "", once: bool = False,
+            ctx: RunContext[Any], name: str, schedule: str, prompt: str, timezone: str = "", once: bool = False,
             level: Literal["quick", "deep", "critical"] = "quick",
         ) -> str:
             """Schedule a prompt to run later or on a repeating schedule, as a new unattended conversation.
@@ -85,6 +88,10 @@ class Scheduler:
                 level: How hard the job should think.
             """
             body: dict[str, Any] = {"name": name, "schedule": schedule, "prompt": prompt, "once": once, "level": level}
+            try:
+                await guarded(ctx, "schedule_job", f"{name} ({schedule})", body)
+            except ToolRefused as e:
+                return str(e)
             if timezone:
                 body["timezone"] = timezone
             return "Scheduled. " + describe(await self.call("POST", body=body))
@@ -95,12 +102,16 @@ class Scheduler:
             jobs = (await self.call("GET"))["jobs"]
             return "\n".join(describe(job) for job in jobs) or "There are no scheduled jobs."
 
-        @agent.tool_plain
-        async def cancel_job(job_id: str) -> str:
+        @agent.tool
+        async def cancel_job(ctx: RunContext[Any], job_id: str) -> str:
             """Delete a scheduled job, and its saved results, for good.
 
             Args:
                 job_id: The job's ID from list_jobs.
             """
+            try:
+                await guarded(ctx, "cancel_job", job_id, {"job_id": job_id})
+            except ToolRefused as e:
+                return str(e)
             await self.call("DELETE", "/" + job_id)
             return "Job cancelled."
