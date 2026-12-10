@@ -139,6 +139,15 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(instructions, r"Right now it is \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d \(")
         self.assertIn("You run on the model `function:", instructions)
 
+    async def test_the_style_rules_ask_for_structure_and_name_the_blocks_the_page_renders(self):
+        model, seen = scripted("ok")
+        await collect(build_agent(model), self.memory, [{"role": "user", "content": "hi"}])
+        instructions = seen[0][1].instructions
+        self.assertIn("use a table when comparing", instructions.lower())
+        for block in ("> [!TIP]", "> [!WARNING]", "<details><summary>"):
+            self.assertIn(block, instructions)
+        self.assertNotIn("Do not use headings or tables", instructions)
+
     def test_run_context_formats_the_time_and_zone(self):
         from datetime import datetime, timezone
         with mock.patch.dict(os.environ, {"TZ": "Europe/London"}):
