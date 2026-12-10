@@ -1,73 +1,253 @@
+<div align="center">
+
 # Jammy
 
-A chat window with a jam-jar personality. One small Rust (Rocket) container serves the page and keeps live replies, so replies survive a closed tab.
+**A self-hosted chat app with an agent behind it.** Talk to any model, and let it run real commands in its own Linux box, remember things between chats, and work on a schedule while you're away.
 
-**Status: first backend milestone.** The agent can run shell commands in an Ubuntu workspace container and keeps memories across chats, on any model endpoint you point the LiteLLM proxy at. Scheduled jobs (cron) run unattended and keep their last results. Not built yet: Discord, compaction, MCP tool approvals. What's left before it matches the original Jammy is tracked in [docs/PARITY.md](docs/PARITY.md). This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+[![Build](https://github.com/aaronburt/jammy-next/actions/workflows/docker.yml/badge.svg?branch=main)](https://github.com/aaronburt/jammy-next/actions/workflows/docker.yml)
+[![Last commit](https://img.shields.io/github/last-commit/aaronburt/jammy-next?logo=github)](https://github.com/aaronburt/jammy-next/commits/main)
+[![Images on GHCR](https://img.shields.io/badge/images-ghcr.io-2088FF?logo=docker&logoColor=white)](https://github.com/aaronburt?tab=packages&repo_name=jammy-next)
+[![Rust](https://img.shields.io/badge/server-Rust%20%2B%20Rocket-CE422B?logo=rust&logoColor=white)](server/)
+[![Python](https://img.shields.io/badge/agent-Pydantic%20AI-3776AB?logo=python&logoColor=white)](workspace/)
+[![LiteLLM](https://img.shields.io/badge/models-any%20via%20LiteLLM-7C3AED)](docs/docker.md#choose-the-model-endpoint)
+[![No build step](https://img.shields.io/badge/page-plain%20JS%2C%20no%20build-F7DF1E?logo=javascript&logoColor=black)](web/)
 
-- `web/` is the UI: `index.html`, a stylesheet, and plain ES modules in `web/assets/js/` with no build step. marked, DOMPurify and the fonts are bundled in `web/assets/`, so the page makes no third-party requests.
-- `server/` is the Rocket server. It serves the page, keeps live replies (relaying the workspace agent's stream), hands chats between devices and serves generated files.
-- `workspace/` is the Ubuntu workspace image: a Pydantic AI agent with a bash tool (`agent` has sudo) and file-based memory. `litellm/` configures the LLM proxy it talks to. Jammy always runs behind this server; the page can't be opened on its own.
-- **History** lists the chats saved in this browser and shows which replies are running or new. Pin chats to keep them at the top. Search a chat by message text and open a matching snippet to jump to it.
-- **Chat links** use the chat ID in the address bar (`#chat=<id>`). Copy the URL to reopen a chat saved in this browser, or open Jammy without the ID to start a fresh conversation. An unsent draft from the new-chat screen is saved as a chat in History when you reopen the bare URL.
-- **Chats** are saved in this browser's IndexedDB, with attachments alongside them. Jammy shows a warning if the browser refuses to save, and removes stored attachments once no chat or draft uses them.
-- **Live replies** can run in separate chats at the same time, with Stop scoped to the open chat. Replies keep running on the Jammy server if the browser disconnects and catch up when it returns or reloads.
-- **Background commands** let long shell commands run while you keep chatting. Open **Command logs** to follow the output, or use **Cancel job** to stop the command. Jammy posts an update in the job card when the command finishes.
-- **Drafts** keep unsent text and attachments in their own chat in this browser. Scroll up while a reply is arriving and use **Jump to latest** when you're ready to return to it.
-- **Continue on another device** creates a link in the chat header. Open it on your other device within 10 minutes to pick up the chat, its attached files, and any live reply. Each link can be claimed by one browser.
-- **Branch here** opens a separate chat with the conversation up to the selected message, including attachments.
-- **File attachments** accept UTF-8 text files and PNG, JPEG, WebP, or GIF images. Use the paperclip, paste a screenshot, or drop files on the composer.
-- **Generated files** appear below the reply, with downloads and previews for PDF, common images, and text files. [Set up the shared output folder](docs/docker.md#generated-files).
-- **Shell approvals** are optional. With `SHELL_RISK` set, a second model rates each shell command and risky ones wait for your **Approve once** or **Deny** in the reply. [How it works](docs/tool-safety.md).
-- **Browser tools** are available with the optional Camofox container. Jammy can read public pages, follow links, and attach screenshots when asked. [Enable Camofox](docs/docker.md#browser-tools).
-- **Question cards** appear when Jammy offers distinct choices. Tap an option, including its recommendation when available, or write your own reply. If you already have a draft or attachments, tapping an answer adds the choice to your draft for review.
-- **Chat tools** include saved tasks, a preview of the next message's attachments, and an editable summary for starting a fresh chat. Saved tasks keep a prompt and thinking level in the browser.
-- **Scheduled jobs** run a prompt on a cron schedule with nobody watching (Chat tools → Scheduled jobs, or ask the agent: "every weekday at 9, check the backups"). The server keeps each job's last runs; **Open result** turns one into a chat. See [docs/events.md](docs/events.md#scheduled-jobs).
-- **Reply actions** let you download replies as Markdown, save individual code blocks, or quote selected text into the composer.
-- **@ in the message box** attaches an earlier chat to the message. It goes in front of the message as a transcript (capped at about 12,000 characters).
-- `Dockerfile` and the compose files run it. See [docs/docker.md](docs/docker.md).
+<img src="docs/images/chat.png" alt="Jammy answering a question about disk usage after running a shell command, with a table, a code block and follow-up suggestions" width="860">
 
-## Run it
+</div>
+
+Jammy is a chat window with a jam-jar personality. Behind it, a Pydantic AI agent has a real shell in an Ubuntu container, keeps file-based memory, and can run prompts on a cron schedule. Replies are kept on the server, so closing the tab doesn't lose them, and you can pick a chat up on another device.
+
+It runs as three small containers, talks to any OpenAI-compatible endpoint (or Anthropic, Gemini, a local model and so on, through [LiteLLM](https://docs.litellm.ai/)), and needs no build step: pull the images, fill in `.env`, start it.
+
+> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals and optional browser tools. Not built yet: server-side chats (history lives in your browser for now), Discord, compaction and MCP tools. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [Configuration](#configuration)
+- [Optional extras](#optional-extras)
+- [Develop](#develop)
+- [Documentation](#documentation)
+
+## What it does
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**An agent with a real shell**<br>
+Jammy runs commands in an Ubuntu workspace as a user with `sudo`. The toolkit is already installed: git, curl, ripgrep, jq, Node 22, Python with a ready-to-use venv (pandas, numpy, matplotlib and friends), ffmpeg, pandoc, ImageMagick, SQLite and more. Long commands run in the background while you keep chatting, with live logs and a **Cancel job** button.
+
+</td>
+<td width="50%" valign="top">
+
+**Tool calls you can follow**<br>
+Thinking and tool calls stream into the reply as they happen. Fold them away or open them to see the command and what it printed. **Stop** kills the command that's running.
+
+</td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/images/progress.png" alt="A reply in progress: the thinking panel is open and a shell command is shown as running" width="720"></td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Approval before risky commands**<br>
+Optional. With `SHELL_RISK` set, a second model rates each shell command. Ordinary ones run; risky ones pause the reply on a card showing the command and the reason, and wait for **Approve once** or **Deny**. [How it works](docs/tool-safety.md).
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/images/approval.png" alt="An approval card for 'curl ... | sh' rated high risk, with Approve once and Deny buttons" width="420">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**Scheduled jobs**<br>
+Run a prompt on a cron schedule with nobody watching, from **Chat tools → Scheduled jobs** or just by asking: *"every weekday at 9, check the backups"*. The server keeps each job's last 20 runs, and **Open result** turns one into a chat. [Details](docs/events.md#scheduled-jobs).
+
+</td>
+<td width="50%" valign="top">
+
+<img src="docs/images/jobs.png" alt="The Scheduled jobs panel listing three jobs with next and last run times and Open result, Run now, Pause, Edit and Delete buttons" width="420">
+
+</td>
+</tr>
+</table>
+
+And the rest:
+
+- **Memory.** The agent saves facts with `remember`, looks them up with `recall` and drops them with `forget`. They're plain markdown files in a volume, so you can read or edit them, and the agent sees an index of them on every turn.
+- **Live replies that survive a closed tab.** Replies run on the server and catch up when the browser comes back. Several chats can have replies running at once.
+- **Continue on another device.** A link in the chat header hands the chat, its attachments and any live reply to another browser (valid for 10 minutes, one claim each).
+- **Chats in your browser.** History with pinning and message search, drafts, **Branch here**, `@` to attach an earlier chat, saved tasks and **Start fresh with a summary**.
+- **Files in and out.** Attach text, images or anything else up to 512 MiB (the agent finds it under `/uploads`), and download or preview what it makes: PDFs, images and text.
+- **Question cards, follow-ups and reply actions.** Tap an option when Jammy offers choices, pick a suggested follow-up, or download, quote and save code from a reply.
+- **Optional browser tools.** Add the Camofox container and Jammy can read public pages, follow links and attach screenshots.
+- **Any model, honest errors.** Whatever the provider says (rate limit, bad key) is shown as it came. There are no retries.
+- **Light and dark.** Follows your system, with a toggle.
+
+<details>
+<summary><b>More screenshots</b></summary>
+<br>
+
+| New chat | Dark mode |
+| --- | --- |
+| <img src="docs/images/home.png" alt="The new-chat screen with a greeting and starter prompts"> | <img src="docs/images/dark-mode.png" alt="A scheduled-job conversation in dark mode"> |
+
+<img src="docs/images/settings.png" alt="The settings drawer: model name, personality, greetings, thinking display and follow-up suggestions" width="560">
+
+</details>
+
+## Quick start
+
+You need Docker with Compose, and an API key for a model endpoint.
 
 ```sh
-git clone --branch main https://github.com/aaronburt/jammy-next && cd jammy-next
-cp .env.example .env     # fill in the model endpoint and two secrets
-docker compose up -d
+git clone https://github.com/aaronburt/jammy-next && cd jammy-next
+cp .env.example .env     # then fill it in: the model endpoint and two secrets
+docker compose pull && docker compose up -d
 ```
 
-Open http://localhost:8080.
+Open <http://localhost:8080>.
 
-This starts three containers (the page, the workspace, the LLM proxy); see [docs/docker.md](docs/docker.md). To build locally instead:
+In `.env`, generate the two secrets and point Jammy at your model:
+
+```sh
+python3 -c "import secrets; print(secrets.token_hex(32))"     # WORKSPACE_TOKEN
+echo "sk-$(python3 -c 'import secrets; print(secrets.token_hex(24))')"   # LITELLM_MASTER_KEY
+```
+
+```dotenv
+LLM_API_BASE=https://api.openai.com/v1    # any OpenAI-compatible base URL
+LLM_API_KEY=sk-...
+MODEL_NAME=your-model-name                 # a model that endpoint serves
+```
+
+For Anthropic, Gemini, a local model, several providers at once, or [OpenCode Go](docs/docker.md#choose-the-model-endpoint), see the model endpoint notes.
+
+**Images.** GitHub Actions publishes `ghcr.io/aaronburt/jammy-next` and `ghcr.io/aaronburt/jammy-next-workspace` (plus `-workspace-camofox` and `-camofox` for browser tools). Every push to `main` publishes `latest` and a tag per commit, a `v*` release publishes its version, and a pull request from this repository publishes `pr-<number>`. Choose one with `JAMMY_TAG`:
+
+```sh
+JAMMY_TAG=pr-<number> docker compose pull && JAMMY_TAG=pr-<number> docker compose up -d   # try a pull request
+```
+
+If `docker compose pull` is refused, the package is still private on GitHub: run `docker login ghcr.io`, or set the package's visibility to Public under its package settings.
+
+**Build it yourself instead:**
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-To update: `docker compose pull && docker compose up -d`.
-Jammy and the workspace use the same [reply event format](docs/events.md), so update both containers together.
+**Update:** `docker compose pull && docker compose up -d`. Update both app containers together, since they share a [reply event format](docs/events.md). **Settings → App updates** can update the `jammy` container from the page with a small [host-side updater](docs/docker.md#update-from-settings).
 
-For OpenCode Go, see the [endpoint and model settings](docs/docker.md#choose-the-model-endpoint).
+> **Security:** Jammy has no login of its own and the agent has `sudo` in its container. The compose file binds to `127.0.0.1` only. Put your own authentication (reverse proxy, Cloudflare Access, Tailscale) in front before exposing it to a network. See [Security](docs/docker.md#security).
 
-The first time, GitHub keeps a new package private: on github.com open your profile > Packages > jammy-next > Package settings and set visibility to Public (or `docker login ghcr.io` first).
+## Architecture
 
-## Prebuilt image
-
-GitHub Actions builds and publishes the images to `ghcr.io/aaronburt/jammy-next` and
-`ghcr.io/aaronburt/jammy-next-workspace`, plus `-workspace-camofox` and `-camofox` for the optional
-[browser tools](docs/docker.md#browser-tools). Every push to `main` publishes `latest` and a tag per commit, a `v*`
-release publishes its version, and a pull request from this repository publishes `pr-<number>`. `docker-compose.yml`
-uses them. To try a pull request without building anything:
-
-```sh
-JAMMY_TAG=pr-10 docker compose pull && JAMMY_TAG=pr-10 docker compose up -d
+```mermaid
+flowchart LR
+    B["Browser<br/>plain-JS page"] -->|":8080 only published port"| J
+    subgraph compose["docker compose"]
+        J["<b>jammy</b><br/>Rust + Rocket on Alpine<br/>page, live replies, jobs, files<br/>SQLite for jobs"]
+        W["<b>workspace</b><br/>Ubuntu + Pydantic AI agent<br/>shell with sudo, memory, tools"]
+        L["<b>llm</b><br/>LiteLLM proxy<br/>holds the provider key"]
+        C["<b>camofox</b> (optional)<br/>headless browser"]
+        J -->|"events over SSE<br/>shared token"| W
+        W -->|"OpenAI-style calls"| L
+        W -.->|"browser tools"| C
+        W -.->|"schedule_job, list_jobs"| J
+    end
+    L --> P["Your model provider"]
 ```
 
-Never commit `.env`.
+| Container | What it is | What it can reach |
+| --- | --- | --- |
+| **jammy** | A small Rust ([Rocket](https://rocket.rs/)) server that serves the page, keeps live replies, stores scheduled jobs in SQLite and runs the scheduler, hands chats between devices and serves generated files. It is the only published port, and it has no provider keys. | The workspace |
+| **workspace** | An Ubuntu box running the agent ([Pydantic AI](https://ai.pydantic.dev/)) and its shell as a user with `sudo`. It has no Docker socket and no host mounts, only named volumes, and it holds the proxy's key rather than yours. The container is the safety boundary. | The proxy, the internet, and Jammy for jobs |
+| **llm** | A [LiteLLM](https://docs.litellm.ai/) proxy. It holds your provider key and turns the agent's OpenAI-style calls into whatever your provider speaks. | Your model provider |
+| **camofox** *(optional)* | A headless browser on a private network shared only with the workspace. | The public web |
 
-## Tests
+Every model call goes through the proxy, so provider keys live in exactly one container. Each service in `docker-compose.yml` lists only the variables it needs, so a secret reaches only the container that uses it.
+
+The page is plain ES modules with no build step and a strict Content Security Policy. Its libraries and fonts are bundled, so it makes no third-party requests.
+
+```
+web/          the page: index.html and assets/ (jammy.css, js/ modules, vendored marked and DOMPurify, fonts)
+server/       the Rocket server (replies, jobs, store, outputs, handoff, updates)
+workspace/    the workspace image: the agent sidecar (Python), its shell, memory and job tools, and tests
+litellm/      the proxy's routes
+browser/      the optional Camofox image
+scripts/      the host-side updater
+docs/         guides and the roadmap
+```
+
+## Configuration
+
+Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied with `docker compose up -d`.
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `WORKSPACE_TOKEN` | yes | Shared secret between the `jammy` and `workspace` containers. |
+| `LITELLM_MASTER_KEY` | yes | The proxy's own key, used by the workspace to call it. Must start with `sk-`. |
+| `LLM_API_BASE` | yes | The model endpoint the proxy forwards to: any OpenAI-compatible base URL. |
+| `LLM_API_KEY` | yes | The API key for that endpoint. |
+| `MODEL_NAME` | yes | The model the agent asks for. Can be overridden per browser in **Settings**. |
+| `JAMMY_TIMEZONE` | no | An IANA time zone such as `Europe/London` (default `UTC`). The agent is told the time in it, and scheduled jobs use it when they name none. |
+| `SHELL_RISK` | no | `off` (default), `high` (ask for high risk) or `medium` (ask for medium and high). [Details](docs/tool-safety.md). |
+| `RISK_MODEL_NAME` | no | The model that rates commands. Empty means `MODEL_NAME`; a small, fast model is best. |
+| `JAMMY_UPLOAD_LIMIT_MIB` | no | Largest attached file (default `512`). |
+| `CAMOFOX_ACCESS_KEY` | for browser tools | A random key shared by the workspace and the Camofox container. |
+| `JAMMY_UPDATER_URL`, `JAMMY_UPDATER_TOKEN` | no | Enable **Settings → App updates**. Set both or neither. |
+| `JAMMY_TAG` | no | Image tag to pull: `latest` (default), a commit, a release, or `pr-<number>`. |
+
+Never commit `.env`. The full set of paths, volumes and limits is in [docs/docker.md](docs/docker.md).
+
+## Optional extras
+
+**Browser tools.** Add the Camofox container and set `CAMOFOX_ACCESS_KEY` in `.env`:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
+```
+
+Each chat gets its own browser session. See [Browser tools](docs/docker.md#browser-tools).
+
+**Shell approvals.** Set `SHELL_RISK=high` (or `medium`) in `.env`. See [tool-safety.md](docs/tool-safety.md).
+
+**Generated files.** Files the agent writes to `/files` appear under the reply with downloads and previews. [Set up the shared output folder](docs/docker.md#generated-files).
+
+## Develop
+
+Rust server and Python sidecar tests, the same ones CI runs:
 
 ```sh
 cd server && cargo test && cargo clippy --all-targets -- -D warnings
 cd workspace && pip install -r requirements.txt && python3 -B -m unittest discover -s tests -t .
 ```
 
-Coding agents: start with [AGENTS.md](AGENTS.md).
+To look at the page without Docker:
+
+```sh
+cd server && JAMMY_WEB=../web JAMMY_DATA_DIR=/tmp/jammy-data cargo run    # then open http://localhost:8080
+```
+
+With no `WORKSPACE_URL`, replies end with a "no backend" error. Point it at a mock sidecar to try streaming. CI builds all four images and, for pushes to `main` and same-repository pull requests, publishes them.
+
+Coding agents: start with [AGENTS.md](AGENTS.md). The roadmap is [docs/PARITY.md](docs/PARITY.md): a checklist of self-contained items, each with a **Done when**.
+
+## Documentation
+
+| | |
+| --- | --- |
+| [docs/docker.md](docs/docker.md) | Containers, volumes, choosing a model endpoint, browser tools, files, security, and what the server does |
+| [docs/events.md](docs/events.md) | The reply event format, approvals, background jobs and the scheduled-jobs API |
+| [docs/tool-safety.md](docs/tool-safety.md) | The shell risk classifier and approval cards |
+| [docs/PARITY.md](docs/PARITY.md) | The roadmap: what's built, what's next, ground rules |
+| [AGENTS.md](AGENTS.md) | Notes for coding agents working in this repo |
