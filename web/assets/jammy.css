@@ -360,6 +360,12 @@ button { cursor: pointer; }
 .output-file-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
 .output-file-name small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
 .output-file .btn, .output-dialog .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding-inline: 11px; text-decoration: none; color: var(--fg); }
+.approvals:not([hidden]) { display: grid; gap: 10px; margin-top: 12px; }
+.approval-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); min-width: 0; }
+.approval-card h3 { margin: 0; font-size: 15px; line-height: 1.4; }
+.approval-card p { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.approval-card pre { margin: 0; max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.approval-card .btn { min-height: 44px; }
 .shell-jobs:not([hidden]) { display: grid; gap: 8px; margin: 4px 0; min-width: 0; }
 .shell-job { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); min-width: 0; }
 .shell-job-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; }

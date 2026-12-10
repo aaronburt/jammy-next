@@ -85,7 +85,7 @@ export async function replayReply(m, messages, info, push, sink) {
               if (event.type === "start") {
                 ({ status } = event);
                 if (status >= 200 && status < 300) {
-                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.shellJobs;
+                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.shellJobs; info.approvals.clear();
                 }
               } else if (event.type === "data") {
                 sink.now = m.t + event.ms;
@@ -135,6 +135,14 @@ function handleEvent(block, push, sink) {
       push(`\n\`${emoji} ${tool}${label ? ": " + label : ""}\`\n`);
       break;
     }
+    case "event: approval": {
+      const { id, args, level, reason, label } = JSON.parse(data.slice(6));
+      sink.ask({ id, command: String(args?.command ?? label ?? ""), level, reason });
+      break;
+    }
+    case "event: approval.resolved":
+      sink.answered(JSON.parse(data.slice(6)).id);
+      break;
     case "event: tool.end": {
       const { job_id } = JSON.parse(data.slice(6));
       if (isPrivateKey(job_id)) sink.job(job_id);

@@ -206,6 +206,39 @@ pub async fn start(
     Ok(Status::Accepted)
 }
 
+/// The user's answer to an approval card in a live reply: `{"id": ..., "choice": "once" | "deny"}`. The sidecar is
+/// waiting inside the reply's run, so its answer resumes that run. 410 means the request was already answered or expired.
+#[post("/approval", data = "<data>")]
+pub async fn approve(
+    id: ReplyId,
+    data: Data<'_>,
+    workspace: &State<Option<Arc<Workspace>>>,
+    replies: &State<Replies>,
+) -> Status {
+    let finished = match replies.0.lock().unwrap().get(&id.0) {
+        Some(reply) => reply.log.borrow().finished.is_some(),
+        None => return Status::NotFound,
+    };
+    if finished {
+        return Status::Gone;
+    }
+    let Some(workspace) = workspace.inner() else {
+        return Status::ServiceUnavailable;
+    };
+    let Ok(body) = data.open(4.kibibytes()).into_bytes().await else {
+        return Status::BadRequest;
+    };
+    if !body.is_complete() {
+        return Status::PayloadTooLarge;
+    }
+    match workspace.approval(body.into_inner()).await {
+        Ok(response) if response.status().is_success() => Status::NoContent,
+        Ok(response) if response.status() == reqwest::StatusCode::NOT_FOUND => Status::Gone,
+        Ok(response) if response.status().is_client_error() => Status::BadRequest,
+        _ => Status::BadGateway,
+    }
+}
+
 #[derive(Responder)]
 #[response(content_type = "text/event-stream")]
 pub struct Replay<T>(T, Header<'static>, Header<'static>);
@@ -281,7 +314,7 @@ mod tests {
                 .manage(Config { page: "".into(), outputs: None, uploads: None })
                 .manage(workspace)
                 .manage(Replies::default())
-                .mount("/api/reply", routes![start, read, stop]),
+                .mount("/api/reply", routes![start, read, stop, approve]),
         )
         .await
         .unwrap()
@@ -431,6 +464,58 @@ mod tests {
             client.post("/api/reply").header(id()).body("{}").dispatch().await;
             let log = client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             assert!(log.contains("can't reach the workspace container"));
+        })
+        .await
+        .unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn an_approval_answer_reaches_the_sidecar_and_a_stale_one_is_gone() {
+        timeout(Duration::from_secs(5), async {
+            let (workspace, _) = mock_workspace("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: done\ndata: {}\n\n").await;
+            let client = client_with(Some(workspace)).await;
+            let answer = r#"{"id":"abc","choice":"once"}"#;
+            assert_eq!(client.post("/api/reply/approval").header(id()).body(answer).dispatch().await.status(), Status::NotFound);
+            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            assert_eq!(client.post("/api/reply/approval").header(id()).body(answer).dispatch().await.status(), Status::Gone);
+        })
+        .await
+        .unwrap();
+
+        timeout(Duration::from_secs(5), async {
+            // A sidecar that keeps the reply open, first accepting an answer and then reporting it already answered.
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let workspace = Arc::new(Workspace::new(&format!("http://{}", listener.local_addr().unwrap()), "s3cret"));
+            let sidecar = tokio::spawn(async move {
+                let mut held = Vec::new();
+                let mut seen = Vec::new();
+                for _ in 0..3 {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap();
+                    let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    if request.starts_with("POST /reply") {
+                        held.push(socket); // never answered: the reply stays open
+                        continue;
+                    }
+                    let status = if seen.is_empty() { "204 No Content" } else { "404 Not Found" };
+                    seen.push(request);
+                    socket.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+                }
+                seen
+            });
+            let client = client_with(Some(workspace)).await;
+            client.post("/api/reply").header(id()).body("{}").dispatch().await;
+            sleep(Duration::from_millis(200)).await;
+            let answer = r#"{"id":"abc","choice":"once"}"#;
+            assert_eq!(client.post("/api/reply/approval").header(id()).body(answer).dispatch().await.status(), Status::NoContent);
+            assert_eq!(client.post("/api/reply/approval").header(id()).body(answer).dispatch().await.status(), Status::Gone);
+            let seen = sidecar.await.unwrap();
+            assert!(seen[0].starts_with("POST /approval"));
+            assert!(seen[0].to_ascii_lowercase().contains("authorization: bearer s3cret"));
+            assert!(seen[0].ends_with(answer));
         })
         .await
         .unwrap();

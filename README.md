@@ -2,7 +2,7 @@
 
 A chat window with a jam-jar personality. One small Rust (Rocket) container serves the page and keeps live replies, so replies survive a closed tab.
 
-**Status: first backend milestone.** The agent can run shell commands in an Ubuntu workspace container and keeps memories across chats, on any model endpoint you point the LiteLLM proxy at. Not built yet: scheduled jobs, Discord, compaction, approvals. What's left before it matches the original Jammy is tracked in [docs/PARITY.md](docs/PARITY.md). This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+**Status: first backend milestone.** The agent can run shell commands in an Ubuntu workspace container and keeps memories across chats, on any model endpoint you point the LiteLLM proxy at. Not built yet: scheduled jobs, Discord, compaction, MCP tool approvals. What's left before it matches the original Jammy is tracked in [docs/PARITY.md](docs/PARITY.md). This repo is a separate project from [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
 - `web/` is the UI: `index.html`, a stylesheet, and plain ES modules in `web/assets/js/` with no build step. marked, DOMPurify and the fonts are bundled in `web/assets/`, so the page makes no third-party requests.
 - `server/` is the Rocket server. It serves the page, keeps live replies (relaying the workspace agent's stream), hands chats between devices and serves generated files.
@@ -17,6 +17,7 @@ A chat window with a jam-jar personality. One small Rust (Rocket) container serv
 - **Branch here** opens a separate chat with the conversation up to the selected message, including attachments.
 - **File attachments** accept UTF-8 text files and PNG, JPEG, WebP, or GIF images. Use the paperclip, paste a screenshot, or drop files on the composer.
 - **Generated files** appear below the reply, with downloads and previews for PDF, common images, and text files. [Set up the shared output folder](docs/docker.md#generated-files).
+- **Shell approvals** are optional. With `SHELL_RISK` set, a second model rates each shell command and risky ones wait for your **Approve once** or **Deny** in the reply. [How it works](docs/tool-safety.md).
 - **Browser tools** are available with the optional Camofox container. Jammy can read public pages, follow links, and attach screenshots. [Enable Camofox](docs/docker.md#browser-tools).
 - **Question cards** appear when Jammy offers distinct choices. Tap an option, including its recommendation when available, or write your own reply. If you already have a draft or attachments, tapping an answer adds the choice to your draft for review.
 - **Chat tools** include saved tasks, a preview of the next message's attachments, and an editable summary for starting a fresh chat. Saved tasks keep a prompt and thinking level in the browser.

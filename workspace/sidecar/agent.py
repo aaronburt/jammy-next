@@ -1,12 +1,13 @@
+import asyncio
 import base64
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, AsyncIterator
 
 from pydantic_ai import (
-    Agent, BinaryContent, FunctionToolCallEvent, FunctionToolResultEvent, ImageUrl, ModelAPIError, ModelHTTPError,
-    ModelRequest, ModelResponse, PartDeltaEvent, PartStartEvent, RunContext, TextPart, TextPartDelta,
+    Agent, BinaryContent, FunctionToolCallEvent, FunctionToolResultEvent, ImageUrl, ModelRequest, ModelResponse, PartDeltaEvent, PartStartEvent, RunContext, TextPart, TextPartDelta,
     ThinkingPart, ThinkingPartDelta, ToolReturn, UserPromptPart,
 )
 from pydantic_ai.exceptions import ModelRetry
@@ -14,8 +15,11 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
 from . import shell as shell_runner
+from .approvals import Emit, ShellGate
 from .browser import Camofox
+from .errors import explain
 from .memory import Memory, MemoryRequestError
+from .risk import INSTRUCTIONS as RISK_INSTRUCTIONS, Ask
 
 WORKSPACE = os.environ.get("WORKSPACE_DIR", "/workspace")
 MAX_MODEL_REQUESTS = 60
@@ -36,6 +40,7 @@ WORKSPACE_PROMPT = """You work inside a long-lived Ubuntu workspace container, a
 class Deps:
     memory: Memory
     model_settings: ModelSettings | None = None
+    gate: ShellGate | None = None
 
 
 def shell_callback(ctx: RunContext[Deps], command: str) -> shell_runner.JobCallback:
@@ -88,6 +93,10 @@ def build_agent(
             background: Start a long command as a separate job so the chat can continue.
             notify: When running in the background, post a model-written update after the command exits.
         """
+        if ctx.deps.gate is not None:
+            _, refusal = await ctx.deps.gate.check(ctx.tool_call_id, command, WORKSPACE)
+            if refusal:
+                return refusal
         if background:
             if jobs is None:
                 raise ModelRetry("Background shell jobs are unavailable.")
@@ -204,16 +213,6 @@ def sse(event: str, **data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def explain(error: Exception) -> str:
-    """Provider errors are shown as they come: the status and the body the provider sent."""
-    if isinstance(error, ModelHTTPError):
-        body = error.body if isinstance(error.body, str) else json.dumps(error.body, ensure_ascii=False)
-        return f"The model provider returned {error.status_code}: {body}"
-    if isinstance(error, ModelAPIError):
-        return f"Could not reach the model provider: {error.message}"
-    return f"{type(error).__name__}: {error}"
-
-
 def tool_label(name: str, args: dict[str, Any]) -> str:
     if name == "shell":
         text = str(args.get("command", ""))
@@ -227,48 +226,90 @@ def tool_label(name: str, args: dict[str, Any]) -> str:
 TOOL_EMOJI = {"shell": "💻", "shell_status": "💻", "remember": "🧠", "recall": "🧠", "forget": "🧠"}
 
 
+def risk_asker(model: Any, settings: ModelSettings | None) -> Ask:
+    """One tool-less model call that rates a command. Errors are raised as they are, with no retry."""
+    agent = Agent(model, retries=0)
+
+    async def ask(prompt: str) -> str:
+        result = await agent.run(
+            prompt, instructions=RISK_INSTRUCTIONS, model_settings=settings,
+            usage_limits=UsageLimits(request_limit=1), timeout=30,
+        )
+        return result.output
+
+    return ask
+
+
+def frames_for(event: Any) -> list[str]:
+    """The reply events for one Pydantic AI stream event."""
+    if isinstance(event, PartStartEvent):
+        if isinstance(event.part, TextPart) and event.part.content:
+            return [sse("text", delta=event.part.content)]
+        if isinstance(event.part, ThinkingPart) and event.part.content:
+            return [sse("reasoning", delta=event.part.content)]
+    elif isinstance(event, PartDeltaEvent):
+        if isinstance(event.delta, TextPartDelta) and event.delta.content_delta:
+            return [sse("text", delta=event.delta.content_delta)]
+        if isinstance(event.delta, ThinkingPartDelta) and event.delta.content_delta:
+            return [sse("reasoning", delta=event.delta.content_delta)]
+    elif isinstance(event, FunctionToolCallEvent):
+        part = event.part
+        args = part.args_as_dict()
+        emoji = "🌐" if part.tool_name.startswith("browser_") else TOOL_EMOJI.get(part.tool_name, "🔧")
+        return [sse("tool.start", id=part.tool_call_id, tool=part.tool_name,
+                    emoji=emoji, label=tool_label(part.tool_name, args), args=args)]
+    elif isinstance(event, FunctionToolResultEvent):
+        part = event.part
+        output = part.model_response_str(wrap_if_error=False)
+        metadata = part.metadata if isinstance(part.metadata, dict) else {}
+        job_id = metadata.get("job_id")
+        ok = part.outcome == "success" and (
+            job_id is not None or part.tool_name != "shell" or output.endswith("[exit status 0]")
+        )
+        encoded = output.encode()
+        limit = 16 * 1024
+        return [sse("tool.end", id=event.tool_call_id, ok=ok,
+                    output=encoded[:limit].decode(errors="ignore"), truncated=len(encoded) > limit,
+                    **({"job_id": job_id} if job_id is not None else {}))]
+    return []
+
+
+GateFactory = Callable[[Emit], ShellGate | None]
+
+
 async def stream_reply(
     agent: Agent[Deps, str], memory: Memory, messages: Any, model_settings: ModelSettings | None = None,
+    make_gate: GateFactory | None = None,
 ) -> AsyncIterator[str]:
     system, history, prompt = parse_request(messages)
     instructions = (system + "\n\n" if system else "") + WORKSPACE_PROMPT.format(workspace=WORKSPACE, memory_index=memory.index())
+    # The run and the shell gate both write to one queue, because a tool waiting for the user's approval has to put its
+    # request on the stream while the run is still in progress.
+    queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+    async def emit(event: str, data: dict[str, Any]) -> None:
+        await queue.put(sse(event, **data))
+
+    async def run() -> None:
+        try:
+            async with agent.run_stream_events(
+                prompt, message_history=history, instructions=instructions,
+                deps=Deps(memory, model_settings, make_gate(emit) if make_gate else None),
+                model_settings=model_settings,
+                usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
+            ) as events:
+                async for event in events:
+                    for frame in frames_for(event):
+                        await queue.put(frame)
+        except Exception as error:  # noqa: BLE001
+            await queue.put(sse("error", message=explain(error)))
+        else:
+            await queue.put(sse("done"))
+        await queue.put(None)
+
+    task = asyncio.create_task(run())
     try:
-        async with agent.run_stream_events(
-            prompt, message_history=history, instructions=instructions, deps=Deps(memory, model_settings),
-            model_settings=model_settings,
-            usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
-        ) as events:
-            async for event in events:
-                if isinstance(event, PartStartEvent):
-                    if isinstance(event.part, TextPart) and event.part.content:
-                        yield sse("text", delta=event.part.content)
-                    elif isinstance(event.part, ThinkingPart) and event.part.content:
-                        yield sse("reasoning", delta=event.part.content)
-                elif isinstance(event, PartDeltaEvent):
-                    if isinstance(event.delta, TextPartDelta) and event.delta.content_delta:
-                        yield sse("text", delta=event.delta.content_delta)
-                    elif isinstance(event.delta, ThinkingPartDelta) and event.delta.content_delta:
-                        yield sse("reasoning", delta=event.delta.content_delta)
-                elif isinstance(event, FunctionToolCallEvent):
-                    part = event.part
-                    args = part.args_as_dict()
-                    emoji = "🌐" if part.tool_name.startswith("browser_") else TOOL_EMOJI.get(part.tool_name, "🔧")
-                    yield sse("tool.start", id=part.tool_call_id, tool=part.tool_name,
-                              emoji=emoji, label=tool_label(part.tool_name, args), args=args)
-                elif isinstance(event, FunctionToolResultEvent):
-                    part = event.part
-                    output = part.model_response_str(wrap_if_error=False)
-                    metadata = part.metadata if isinstance(part.metadata, dict) else {}
-                    job_id = metadata.get("job_id")
-                    ok = part.outcome == "success" and (
-                        job_id is not None or part.tool_name != "shell" or output.endswith("[exit status 0]")
-                    )
-                    encoded = output.encode()
-                    limit = 16 * 1024
-                    yield sse("tool.end", id=event.tool_call_id, ok=ok,
-                              output=encoded[:limit].decode(errors="ignore"), truncated=len(encoded) > limit,
-                              **({"job_id": job_id} if job_id is not None else {}))
-    except Exception as error:
-        yield sse("error", message=explain(error))
-        return
-    yield sse("done")
+        while (frame := await queue.get()) is not None:
+            yield frame
+    finally:
+        task.cancel()

@@ -105,7 +105,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P16 Safety policy and reviewer in the sidecar](#p16-safety-policy-and-reviewer-in-the-sidecar) · M
 - [ ] [P17 Approval cards that pause and resume a reply](#p17-approval-cards-that-pause-and-resume-a-reply) · L · after P2, P16
 - [ ] [P18 Auto and Turbo permissions per reply](#p18-auto-and-turbo-permissions-per-reply) · S · after P17
-- [ ] [P33 Shell command risk classifier](#p33-shell-command-risk-classifier) · M · after P16, P17
+- [x] [P33 Shell command risk classifier](#p33-shell-command-risk-classifier) · M · after P16, P17 (see its note: built with the approval plumbing it needs)
 
 **Compaction and pinning**
 
@@ -146,7 +146,7 @@ The owner has settled these. Don't reopen them in an item's PR.
 | Question | Decision | Affects |
 | --- | --- | --- |
 | Does the browser keep an offline copy of server chats? | No. Chats are served and streamed by the server. The browser may cache them only to make the page faster, and the page never depends on that cache (no offline mode). Drafts stay in the browser. | P11 |
-| Which shell commands need approval? | None while they run in the workspace container. The container is the boundary, so shell runs without approval. The reviewer and approvals apply to tools that act outside the container (MCP). A risk classifier for shell commands comes later (P33). | P16, P33 |
+| Which shell commands need approval? | None while they run in the workspace container. The container is the boundary, so shell runs without approval. The reviewer and approvals apply to tools that act outside the container (MCP). An optional risk classifier for shell commands (P33, done) can hold risky ones for approval. | P16, P33 |
 
 ### Open
 
@@ -535,6 +535,17 @@ It is optional and off by default: with it off, behaviour is exactly as P16 leav
 **Done when:** `workspace/tests/test_risk.py` covers rule hits, the model path with a mocked proxy, and the
 error-means-medium rule; with the classifier on and `ask_at` `high`, `rm -rf /` pauses on an approval card while `ls`
 and `pip install` run untouched; with it off, no classifier call is made and no shell command ever asks.
+
+**Built as (differs from the plan above):** P16 and P17 weren't done yet, so this item carries the approval plumbing it
+needs, for shell only: the sidecar's shell tool emits `approval` and waits on a future that `POST /approval` resolves
+(`workspace/sidecar/approvals.py`), the server forwards `POST /api/reply/approval`, and the page shows the card
+(`web/assets/js/approvals.js`). This is simpler than Pydantic AI's deferred tools: the run stays alive and the stream
+stays open while it waits, so nothing has to be stored or resumed. P17 should reuse it for MCP tools and add what is
+still missing there: approvals that survive the sidecar restarting (none do today), the History badge for chats opened
+on another device, and Continue on another device carrying the card. Settings are env vars (`SHELL_RISK`,
+`RISK_MODEL_NAME`) rather than the P16 policy file, which doesn't exist yet; fold them into it when P16 lands. A
+classifier failure holds the command for approval whatever `ask_at` is (stricter than "rate it medium"). Not done: the
+level in the tool pill (waits for P3) and Turbo (P18). See [tool-safety.md](tool-safety.md).
 
 ## Compaction and pinning
 

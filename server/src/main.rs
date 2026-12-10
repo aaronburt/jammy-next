@@ -133,7 +133,7 @@ fn rocket() -> _ {
         .mount("/api/complete", routes![workspace::complete])
         .mount("/api/shell-jobs", routes![workspace::read_shell_job, workspace::cancel_shell_job])
         .manage(replies::Replies::default())
-        .mount("/api/reply", routes![replies::start, replies::read, replies::stop])
+        .mount("/api/reply", routes![replies::start, replies::read, replies::stop, replies::approve])
         .mount("/api/outputs", routes![outputs::download])
         .mount("/api/uploads", routes![uploads::upload, uploads::remove])
         .manage(updater)
