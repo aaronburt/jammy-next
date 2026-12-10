@@ -205,16 +205,24 @@ Scheduled jobs use the same servers, but a call that would need approval is refu
 
 The workspace has four volumes. `workspace` (`/workspace`) is the agent's working folder. `home` (`/home/agent`)
 keeps tools installed with `npm -g` and similar. `memory` (`/memory`) holds the agent's notes.
-`files` (`/files`) is where it puts files for you to download. Packages installed with `apt` live in the
-container itself: they survive restarts and `docker compose up -d`, but not recreating the container, for example
-after pulling a new workspace image. Ask the agent to reinstall, or add them to `workspace/Dockerfile`.
+`files` (`/files`) is where it puts files for you to download.
+
+**Installed packages survive rebuilds.** `apt`, `apt-get`, `pip` and `pip3` in the workspace are small wrappers
+(`workspace/bin/jammy-packages`) that run the real command and, when it succeeds, note what was installed or removed
+in `/home/agent/.jammy/apt-packages.txt` and `pip-packages.txt` on the `home` volume. When the container starts, it
+reinstalls anything on those lists that is missing, so packages come back after pulling a new workspace image or
+`docker compose up -d --force-recreate workspace`. Nothing is installed when everything is already there, and with no
+lists start-up is unchanged. The lists are plain text: delete a line to stop reinstalling a package, for example
+`docker compose exec workspace nano /home/agent/.jammy/apt-packages.txt`. Only installs by name are recorded; local
+`.deb` and wheel files, `pip install -r`, `python -m pip` and `uv pip` are not. A package that can no longer be
+installed is reported in `docker compose logs workspace` on each start until its line is removed.
 
 The image comes with a general-purpose toolkit so the agent rarely has to install anything: git, curl, wget, jq,
 ripgrep, sqlite3, rsync, ssh, dig, ping, tree, htop, nano and vi, zip, 7z, ffmpeg, ImageMagick, pandoc, poppler,
 build tools, and Node 22 with npm. Python is a venv at `/opt/venv` (first on `PATH`) with pip, uv, requests,
 beautifulsoup4, lxml, pyyaml, pandas, numpy, matplotlib, openpyxl, pillow and pypdf. Add to the apt list in
-`workspace/Dockerfile` or to `workspace/tools-requirements.txt` to change the defaults. `pip install` inside the venv
-lasts until the container is recreated, like apt.
+`workspace/Dockerfile` or to `workspace/tools-requirements.txt` to change the defaults. `pip install` goes into that
+venv and is reinstalled on rebuild like apt.
 
 **Memory** is one markdown file per memory in `/memory`, plus an `index.md` listing them. The agent sees the index
 on every turn, saves facts with `remember`, opens one with `recall` and deletes with `forget`. The files are plain,

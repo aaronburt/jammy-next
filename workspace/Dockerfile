@@ -17,7 +17,7 @@ COPY --from=camofox-adapter /usr/local/lib/node_modules /usr/local/lib/node_modu
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 ENV NPM_CONFIG_PREFIX=/home/agent/.npm-global \
-    PATH=/opt/venv/bin:/home/agent/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/opt/jammy-workspace/bin:/opt/venv/bin:/home/agent/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN userdel -r ubuntu \
     && useradd -m -u 1000 -s /bin/bash agent \
     && echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent && chmod 0440 /etc/sudoers.d/agent \
@@ -29,6 +29,11 @@ RUN python3 -m venv /opt/venv \
 COPY requirements.txt /tmp/requirements.txt
 RUN python3 -m venv /opt/sidecar && /opt/sidecar/bin/pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
 COPY sidecar /opt/jammy-workspace/sidecar
+# apt/pip wrappers that remember installs (sidecar/packages.py). apt goes in /usr/local/sbin so sudo finds it too.
+COPY bin/jammy-packages /opt/jammy-workspace/bin/jammy-packages
+RUN cd /opt/jammy-workspace/bin && for tool in apt apt-get pip pip3; do ln -s jammy-packages "$tool"; done \
+    && ln -s /opt/jammy-workspace/bin/jammy-packages /usr/local/sbin/apt \
+    && ln -s /opt/jammy-workspace/bin/jammy-packages /usr/local/sbin/apt-get
 COPY entrypoint.sh /usr/local/bin/jammy-workspace
 USER agent
 WORKDIR /workspace
