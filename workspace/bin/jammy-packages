@@ -1,0 +1,15 @@
+#!/bin/sh
+# Installed as apt, apt-get, pip and pip3 ahead of the real ones on PATH. Runs the real command, then records what it
+# installed or removed in /home/agent/.jammy so the workspace reinstalls it when the container is recreated.
+tool=$(basename "$0")
+case "$tool" in
+    apt|apt-get) real="/usr/bin/$tool" ;;
+    pip|pip3) real="/opt/venv/bin/$tool" ;;
+    *) echo "jammy-packages: run this as apt, apt-get, pip or pip3" >&2; exit 127 ;;
+esac
+"$real" "$@"
+status=$?
+if [ "$status" -eq 0 ]; then
+    /usr/bin/python3 -I /opt/jammy-workspace/sidecar/packages.py record "$tool" "$@" || true
+fi
+exit "$status"
