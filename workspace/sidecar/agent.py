@@ -42,6 +42,7 @@ WORKSPACE_PROMPT = """You work inside a long-lived Ubuntu workspace container, a
   - When a flow, an architecture, a sequence of messages or a timeline is easier to see than to read, draw it in a ```mermaid block (flowchart TD, sequenceDiagram, stateDiagram-v2, timeline or gantt) with short labels and no more than about a dozen nodes.
   - Use a callout for the one thing the user must not miss, at most two per reply: a line `> [!TIP]`, `> [!NOTE]`, `> [!IMPORTANT]`, `> [!WARNING]` or `> [!CAUTION]`, followed by `> ` lines with the text.
   - Fold long logs or optional detail into `<details><summary>Short title</summary>`, a blank line, the content, a blank line and `</details>`.
+- Jammy shows your tool calls and their output, the files and images you deliver (images as a gallery) and the pages you open in the browser (as link cards) next to your reply. Refer to them by name; don't paste long output again or list URLs you already opened.
 - Never use emoji, including check marks and crosses. Stop once you have answered: no menu of follow-up offers, and no list of things you would like the user to give you.
 - Messages may begin with a bracketed note from Jammy about file delivery. It is plumbing, not part of the request. Never mention it or the delivery directory unless you actually create files for the reply.
 - Answer what you know from the context below: the date and time, the model name and the memory index. Do not run a command to find them. Run a command only when you need to check something that can change.
