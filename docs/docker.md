@@ -6,6 +6,7 @@ Three containers by default. Only `jammy` publishes a port.
 browser ──► jammy :8080 ──► /              the page
    (Alpine, Rust server)├─► /api/reply     live replies (kept while the browser is away)
                         ├─► /api/complete  one-shot helper calls (greetings, follow-ups, summaries)
+                        ├─► /api/chats     chats and their small attachments (SQLite in the data volume)
                         ├─► /api/handoff   continue a chat on another device
                         ├─► /api/outputs   generated files
                         ├─► /api/jobs      scheduled jobs (the scheduler runs in this container)
@@ -150,7 +151,14 @@ The browser image pins Playwright to 1.64.1 for compatibility with the Camoufox 
 ## Scheduled jobs
 
 Jobs are stored in SQLite in the `data` volume (`/data/jammy.db` in the `jammy` container), so they survive
-`docker compose up -d` and image updates; back that volume up with the others. The scheduler runs inside `jammy` and
+`docker compose up -d` and image updates; back that volume up with the others. Your chats live in the same database,
+so this volume is the one to back up. Stop `jammy` first so the copy is consistent, for example:
+
+```sh
+docker compose stop jammy
+docker run --rm -v "$(docker volume ls -q | grep '_data$' | head -1)":/data -v "$PWD":/backup alpine tar czf /backup/jammy-data.tgz -C /data .
+docker compose start jammy
+``` The scheduler runs inside `jammy` and
 sends each due job's prompt to the workspace as a normal reply. A job that came due while Jammy was stopped runs once
 when it starts. A job never overlaps itself.
 
@@ -163,7 +171,7 @@ card, so with the shell check on, a command that would need approval is refused 
 ([details](tool-safety.md#scheduled-jobs)); P25 in [PARITY.md](PARITY.md) tracks the rest.
 
 For local work without Docker, set `JAMMY_DATA_DIR` to a folder (for example `JAMMY_DATA_DIR=/tmp/jammy-data cargo run`).
-Without it the server has no database and the Jobs panel says so.
+Without it the server has no database: the Jobs panel says so, and the page shows a banner that chats can't be kept.
 
 ## MCP servers
 
@@ -311,11 +319,14 @@ opening Jammy to a network. The workspace and proxy ports are not published; kee
   is unreachable, or `WORKSPACE_URL` is not set, the reply ends with an error that says so.
 - `POST /api/complete` forwards the page's one-shot helper calls (home-screen greetings, follow-up
   suggestions, chat summaries) to the workspace, which answers them without tools or memory.
-- **Continue on another device** uses the same Jammy address on both devices.
-  Jammy holds a copy of the current chat and its attached files in memory for
-  10 minutes, up to 16 MiB per link. The receiving browser saves the chat locally
-  and reconnects to any live reply on the server. Generate a fresh link to hand
-  off changes made after that transfer.
+- Chats are stored by the server (`/api/chats`, see [events.md](events.md#chats)), so every browser that opens Jammy
+  sees the same History. The browser keeps no copy between visits: if the server can't serve chats, the page shows a
+  banner instead of an old copy. When a reply finishes with no browser open, the server writes it into the chat
+  itself. The first time a browser opens this version, it moves the chats it kept in IndexedDB (with their attached
+  files and pins) to the server, checks they arrived, and then clears them from the browser.
+- **Continue on another device** uses the same Jammy address on both devices. The link only names the chat (it is
+  already on the server) and works once, for 10 minutes. The receiving browser opens the chat and reconnects to any
+  live reply.
 - The composer accepts up to four files per message and 8 MiB total. UTF-8 text
   files may be up to 64 KiB each. PNG, JPEG, WebP, and GIF images may be up to
   4 MiB each. Text files are sent as message context. Images need a backend and

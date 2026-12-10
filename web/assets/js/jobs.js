@@ -5,6 +5,7 @@ import { normalizeOutputs } from "./outputs.js";
 import { renderAll } from "./render.js";
 import { closeNav } from "./settings.js";
 import { save, state } from "./state.js";
+import { pull } from "./sync.js";
 import { actionButton, textElement, workField } from "./tools.js";
 import { $, esc, isPhone, uid } from "./util.js";
 
@@ -39,6 +40,11 @@ function summary(job) {
 }
 
 async function openResult(job) {
+  if (job.chat_id) {
+    await pull();
+    if (state.convs.some((c) => c.id === job.chat_id)) { open(job.chat_id); return; }
+  }
+  // Runs from before chats were kept on the server have no chat: copy the result into a new one.
   const run = await api(`/${job.id}/runs/${job.last_run_id}`);
   const chat = newConv(), at = run.started * 1000;
   chat.title = job.name; chat.created = at; chat.updated = Date.now();
@@ -66,7 +72,7 @@ function jobRow(job, status, reload, edit) {
   buttons.className = "job-actions";
   const remove = actionButton("Delete", () => {
     if (remove.dataset.sure) { act("", () => send("/" + job.id, "DELETE")).click(); return; }
-    remove.dataset.sure = "1"; remove.textContent = "Delete job and results?";
+    remove.dataset.sure = "1"; remove.textContent = "Delete this job?";
     setTimeout(() => { delete remove.dataset.sure; remove.textContent = "Delete"; }, 4000);
   });
   buttons.append(
@@ -75,7 +81,7 @@ function jobRow(job, status, reload, edit) {
     actionButton("Edit", () => edit(job)),
     remove,
   );
-  if (job.last_run_id && !job.running) buttons.prepend(act("Open result", () => openResult(job)));
+  if (job.last_run_id && !job.running) buttons.prepend(act(job.chat_id ? "Open chat" : "Open result", () => openResult(job)));
   for (const b of buttons.children) b.setAttribute("aria-label", b.textContent + ": " + job.name);
   row.append(textElement("strong", job.name), details, state, buttons);
   return row;

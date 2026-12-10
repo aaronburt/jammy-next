@@ -16,7 +16,7 @@ export function renderChat() {
   const top = state.restoredTop ?? scroller.scrollTop;
   const focusedHit = document.activeElement?.classList.contains("search-hit");
   state.restoredTop = undefined;
-  $("chatTitle").textContent = c && (c.messages.length || rv) ? c.title : "New chat";
+  $("chatTitle").textContent = c?.messages.length ? c.title : "New chat";
   $("handoffBtn").hidden = !c?.messages.length;
   column.classList.toggle("is-empty", !c || !c.messages.length);
   if (!c || !c.messages.length) renderEmpty();

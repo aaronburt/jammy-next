@@ -5,13 +5,11 @@ import { run } from "./reply.js";
 import { column, scrollPositions, scroller, updateJump } from "./scroll.js";
 import { closeNav } from "./settings.js";
 import { active, activeReply, replies, save } from "./state.js";
-import { store } from "./storage.js";
 import { $, isPhone } from "./util.js";
 import { state } from "./state.js";
 
 export const historyPattern = (term) => term ? new RegExp(term.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"), "iu") : null;
-export const chatPins = new Map(store.get("chatPins", []));
-export const saveChatPins = () => store.set("chatPins", [...chatPins]);
+const SOURCES = { scheduled: "Scheduled", discord: "Discord" };
 export function histRows(pattern) {
   const rows = [];
   state.convs.forEach((c) => {
@@ -21,9 +19,9 @@ export function histRows(pattern) {
   return rows.sort((a, b) => b.at - a.at);
 }
 function toggleChatPin(row) {
-  if (chatPins.has(row.id)) chatPins.delete(row.id);
-  else chatPins.set(row.id, null);
-  saveChatPins(); renderHistory();
+  if (row.local.pinned) delete row.local.pinned;
+  else row.local.pinned = true;
+  save(); renderHistory();
   $("convs").querySelector(`.history-pin[data-chat="${CSS.escape(row.id)}"]`)?.focus({ preventScroll: true });
 }
 function replyActivity(c) {
@@ -49,13 +47,13 @@ function appendSearchMatches(nav, c, pattern) {
 export function renderHistory() {
   const nav = $("convs"); nav.innerHTML = "";
   const pattern = historyPattern(state.query.trim());
-  const rows = histRows(pattern).sort((a, b) => Number(chatPins.has(b.id)) - Number(chatPins.has(a.id)));
+  const rows = histRows(pattern).sort((a, b) => Number(!!b.local.pinned) - Number(!!a.local.pinned));
   $("histCount").textContent = rows.length ? rows.length + (rows.length > 1 ? " chats" : " chat") : "";
   if (!rows.length) nav.innerHTML = `<div class="eyebrow">${pattern ? "No matches" : "No chats yet"}</div>`;
   const day = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
   const today = day(Date.now()); let lastLabel = "";
   rows.forEach((r) => {
-    const pinned = chatPins.has(r.id);
+    const pinned = !!r.local.pinned;
     const d = r.at ? day(r.at) : 0; const label = pinned ? "Pinned" : d === today ? "Today" : d === today - 864e5 ? "Yesterday" : "Earlier";
     if (label !== lastLabel) { const l = document.createElement("div"); l.className = "eyebrow"; l.textContent = label; nav.appendChild(l); lastLabel = label; }
     const b = document.createElement("button"); b.type = "button"; b.className = "conv" + (r.id === state.activeId ? " active" : "");
@@ -68,6 +66,11 @@ export function renderHistory() {
       badge.className = activity === "Running" ? "activity" : "activity attention";
       badge.textContent = activity;
       b.querySelector(".conv-label").appendChild(badge);
+    }
+    if (SOURCES[r.local.source]) {
+      const source = document.createElement("span");
+      source.className = "source"; source.textContent = SOURCES[r.local.source];
+      b.querySelector(".conv-label").appendChild(source);
     }
     b.onclick = (e) => {
       if (e.target.closest(".del")) {

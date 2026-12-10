@@ -173,6 +173,31 @@ async fn a_run_collects_the_reply_and_sends_the_job_as_an_unattended_request() {
 }
 
 #[rocket::async_test]
+async fn each_run_is_added_to_the_jobs_chat_in_history() {
+    let (workspace, _) = mock(DONE, false).await;
+    let jobs = jobs_with(Some(workspace));
+    let job = jobs.create(&job_body()).unwrap();
+    let id = job.id.clone();
+    for _ in 0..2 {
+        jobs.start(jobs.get(&id).unwrap().unwrap()).unwrap();
+        finished(&jobs, &id).await;
+    }
+    let job = jobs.get(&id).unwrap().unwrap();
+    let chat_id = job.chat_id.clone().expect("the job has a chat");
+    let chat = chats::load(&jobs.store.conn(), &chat_id).unwrap().unwrap();
+    assert_eq!(chat["title"], "Backups");
+    assert_eq!(chat["source"], "scheduled");
+    assert_eq!(chat["unreadReply"], true);
+    let messages = chat["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 4, "one chat for the job, two messages per run");
+    assert_eq!(messages[2]["role"], "user");
+    assert_eq!(messages[2]["content"], "Check the backups.");
+    assert_eq!(messages[3]["content"], "Backups \n`💻 shell: ls /backups`\nare fine.");
+    let run_chat: String = jobs.store.conn().query_row("SELECT chat_id FROM runs WHERE id = ?1", [job.last_run_id.unwrap()], |r| r.get(0)).unwrap();
+    assert_eq!(run_chat, chat_id);
+}
+
+#[rocket::async_test]
 async fn a_provider_error_fails_the_run_and_keeps_what_came_before() {
     let (workspace, _) = mock(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n\

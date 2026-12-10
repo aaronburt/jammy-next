@@ -1,8 +1,8 @@
 import { stop } from "./composer.js";
 import { input } from "./dom.js";
-import { draft, drafts, loadDraft, saveDrafts, sweepUploads } from "./drafts.js";
+import { draft, drafts, loadDraft, saveDrafts } from "./drafts.js";
 import { abortFollow } from "./followups.js";
-import { chatPins, open, saveChatPins, selectChat } from "./history.js";
+import { open, selectChat } from "./history.js";
 import { renderAll } from "./render.js";
 import { scrollPositions } from "./scroll.js";
 import { active, replies, save } from "./state.js";
@@ -16,10 +16,8 @@ export function deleteConv(id) {
   state.convs = state.convs.filter((c) => c.id !== id);
   if (state.activeId === id) selectChat(null, true);
   scrollPositions.delete(id); drafts.delete(id); saveDrafts();
-  if (chatPins.delete(id)) saveChatPins();
   save(); renderAll();
   if (reply) stop(reply);
-  sweepUploads();
 }
 export const titleFrom = (s) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 42 ? t.slice(0, 40).trimEnd() + "…" : t || "New chat"; };
 export function branchChat(source, message) {

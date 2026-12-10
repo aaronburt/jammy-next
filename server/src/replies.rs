@@ -1,3 +1,5 @@
+use super::chats::{self, valid_id};
+use super::store::Store;
 use super::workspace::{is_keepalive, take_event_block, Workspace};
 use super::{valid_token, Config};
 use rocket::data::{Data, ToByteUnit};
@@ -11,7 +13,7 @@ use rocket::tokio::{
     time::{sleep, timeout},
 };
 use rocket::State;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -27,8 +29,25 @@ const MAX_REPLIES: usize = 32;
 const RETENTION: Duration = Duration::from_secs(30 * 60);
 const REPLY_TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
 
+/// How long a finished reply waits for the page to save it before the server writes it into the chat itself.
+const SAVE_GRACE: Duration = Duration::from_secs(15);
+
 #[derive(Clone, Default)]
-pub struct Replies(Arc<Mutex<HashMap<String, Arc<Reply>>>>);
+pub struct Replies {
+    entries: Arc<Mutex<HashMap<String, Arc<Reply>>>>,
+    store: Option<Arc<Store>>,
+    grace: Option<Duration>,
+}
+
+impl Replies {
+    pub fn new(store: Option<Arc<Store>>) -> Self {
+        Self { store, ..Self::default() }
+    }
+
+    fn grace(&self) -> Duration {
+        self.grace.unwrap_or(SAVE_GRACE)
+    }
+}
 
 #[derive(Default)]
 struct Log {
@@ -139,7 +158,7 @@ pub async fn start(
         return Err(Status::PayloadTooLarge);
     }
     let reply = {
-        let mut entries = replies.0.lock().unwrap();
+        let mut entries = replies.entries.lock().unwrap();
         if entries.contains_key(&id.0) {
             return Ok(Status::Accepted);
         }
@@ -155,6 +174,11 @@ pub async fn start(
     };
     let outputs = cfg.outputs.clone();
     let replies = replies.inner().clone();
+    let target = serde_json::from_slice::<Value>(&body).ok().and_then(|request| {
+        let chat = request["chat_id"].as_str().filter(|id| valid_id(id))?.to_owned();
+        let message = request["message_id"].as_str().filter(|id| valid_id(id))?.to_owned();
+        Some((chat, message))
+    });
     let workspace = workspace.inner().clone();
     tokio::spawn(async move {
         let started = Instant::now();
@@ -187,10 +211,24 @@ pub async fn start(
             log.frames.push(frame(terminal));
             log.finished = Some(Instant::now());
         });
+        let mut waited = Duration::ZERO;
+        if let (Some(store), Some((chat_id, message_id))) = (replies.store.clone(), target) {
+            waited = replies.grace();
+            sleep(waited).await;
+            let frames = reply.log.borrow().frames.clone();
+            let reply_id = id.0.clone();
+            let saved = tokio::task::spawn_blocking(move || {
+                chats::finish_reply(&mut store.conn(), &chat_id, &message_id, &reply_id, |started| build_reply(&frames, started))
+            })
+            .await;
+            if let Ok(Err(e)) = saved {
+                eprintln!("jammy: can't save a finished reply: {e}");
+            }
+        }
         let completed = Arc::downgrade(&reply);
         drop(reply);
-        sleep(RETENTION).await;
-        let mut entries = replies.0.lock().unwrap();
+        sleep(RETENTION.saturating_sub(waited)).await;
+        let mut entries = replies.entries.lock().unwrap();
         if entries
             .get(&id.0)
             .is_some_and(|entry| completed.as_ptr() == Arc::as_ptr(entry))
@@ -208,7 +246,7 @@ pub async fn approve(
     workspace: &State<Option<Arc<Workspace>>>,
     replies: &State<Replies>,
 ) -> Status {
-    let finished = match replies.0.lock().unwrap().get(&id.0) {
+    let finished = match replies.entries.lock().unwrap().get(&id.0) {
         Some(reply) => reply.log.borrow().finished.is_some(),
         None => return Status::NotFound,
     };
@@ -232,6 +270,173 @@ pub async fn approve(
     }
 }
 
+const STEP_MARK: &str = "\u{2063}";
+
+pub fn escape_html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn cut(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// Rebuild the assistant message the page would have saved from a reply's log, as `stream.js` (`replayReply`) and
+/// `reply.js` (`run`) do. `started` is the message's start time in milliseconds; times in the log are offsets from it.
+pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value>) {
+    #[derive(Default)]
+    struct Built {
+        content: String,
+        reasoning: String,
+        thinking: Option<(i64, i64)>,
+        timings: Vec<(i64, Option<i64>)>,
+        full: Map<String, Value>,
+        out: Map<String, Value>,
+        risk: Map<String, Value>,
+        index: HashMap<String, usize>,
+        early_risk: HashMap<String, Value>,
+        shell_jobs: Vec<Value>,
+    }
+    let close = |timings: &mut Vec<(i64, Option<i64>)>, at: i64| timings.iter_mut().filter(|t| t.1.is_none()).for_each(|t| t.1 = Some(at));
+    let mut b = Built::default();
+    let mut meta = Map::new();
+    let mut status = 0u64;
+    let mut payload = String::new();
+    let mut end = started;
+    let ok = |status: u64| (200..300).contains(&status);
+    for frame in frames {
+        let Some(event) = std::str::from_utf8(frame)
+            .ok()
+            .and_then(|f| f.strip_prefix("data: "))
+            .and_then(|f| serde_json::from_str::<Value>(f.trim_end()).ok())
+        else {
+            continue;
+        };
+        match event["type"].as_str().unwrap_or_default() {
+            "start" => {
+                status = event["status"].as_u64().unwrap_or(0);
+                if ok(status) {
+                    b = Built::default();
+                }
+            }
+            "data" => {
+                let now = started + event["ms"].as_i64().unwrap_or(0);
+                end = now;
+                let text = event["text"].as_str().unwrap_or_default();
+                if !ok(status) {
+                    payload.push_str(text);
+                    continue;
+                }
+                let mut lines = text.lines();
+                let name = lines.next().unwrap_or_default();
+                let data: Value = lines.next().and_then(|d| d.strip_prefix("data: ")).and_then(|d| serde_json::from_str(d).ok()).unwrap_or(Value::Null);
+                let text_of = |key: &str| data[key].as_str().unwrap_or_default().to_owned();
+                match name {
+                    "event: text" => {
+                        close(&mut b.timings, now);
+                        b.content.push_str(&text_of("delta"));
+                    }
+                    "event: reasoning" => {
+                        b.reasoning.push_str(&text_of("delta"));
+                        b.thinking = Some((b.thinking.map_or(now, |t| t.0), now));
+                    }
+                    "event: tool.start" => {
+                        let (id, tool, emoji, label) = (text_of("id"), text_of("tool"), text_of("emoji"), text_of("label"));
+                        let line = format!("{emoji} {tool}{}", if label.is_empty() { String::new() } else { format!(": {label}") });
+                        let k = b.timings.len();
+                        let details = json!({ "id": id, "tool": tool, "emoji": emoji, "label": label, "args": data["args"] });
+                        b.full.insert(k.to_string(), json!(serde_json::to_string_pretty(&details).unwrap_or_default()));
+                        if let Some(risk) = b.early_risk.remove(&id) {
+                            b.risk.insert(k.to_string(), risk);
+                        }
+                        b.index.insert(id, k);
+                        let step = line.split_whitespace().collect::<Vec<_>>().join(" ");
+                        b.reasoning = format!("{}\n{STEP_MARK}{step}\n\n", b.reasoning.trim_end());
+                        close(&mut b.timings, now);
+                        b.timings.push((now, None));
+                        b.content.push_str(&format!("\n`{line}`\n"));
+                    }
+                    "event: risk" => {
+                        let level = text_of("level");
+                        if !["low", "medium", "high"].contains(&level.as_str()) {
+                            continue;
+                        }
+                        let source = text_of("source");
+                        let source = if ["rules", "model", "error"].contains(&source.as_str()) { source } else { "model".into() };
+                        let risk = json!({ "level": level, "reason": cut(&text_of("reason"), 300), "source": source, "ask": data["ask"] == true });
+                        match b.index.get(&text_of("id")) {
+                            Some(k) => {
+                                b.risk.insert(k.to_string(), risk);
+                            }
+                            None => {
+                                b.early_risk.insert(text_of("id"), risk);
+                            }
+                        }
+                    }
+                    "event: tool.end" => {
+                        if let Some(k) = b.index.get(&text_of("id")) {
+                            let result = json!({ "ok": data["ok"] != false, "text": text_of("output"), "cut": data["truncated"] == true });
+                            b.out.insert(k.to_string(), result);
+                        }
+                        if let Some(job) = data["job_id"].as_str().filter(|id| valid_token(id)) {
+                            b.shell_jobs.push(json!(job));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            kind => {
+                let ms = event["ms"].as_i64().unwrap_or(end - started);
+                end = started + ms;
+                if kind == "stopped" {
+                    meta.insert("stopped".into(), json!(true));
+                } else if status != 0 && !ok(status) {
+                    let error = format!("<b>The backend returned {status}.</b> {}", escape_html(&cut(&payload, 400)));
+                    meta.insert("error".into(), json!(error));
+                } else if kind == "error" {
+                    let error = if event["code"] == "no_backend" {
+                        "<b>No backend is configured.</b> Set <code>WORKSPACE_URL</code> and <code>WORKSPACE_TOKEN</code> in <code>.env</code> and restart Jammy.".to_owned()
+                    } else {
+                        format!("<b>Something went wrong.</b> {}", escape_html(event["message"].as_str().unwrap_or_default()))
+                    };
+                    meta.insert("error".into(), json!(error));
+                } else if event["outputs"].is_object() {
+                    meta.insert("outputs".into(), event["outputs"].clone());
+                }
+                break;
+            }
+        }
+    }
+    close(&mut b.timings, end);
+    meta.insert("ms".into(), json!(end - started));
+    meta.insert("tt".into(), json!(b.timings.iter().map(|(s, e)| json!({ "s": s, "e": e })).collect::<Vec<_>>()));
+    if !b.reasoning.is_empty() {
+        meta.insert("reasoning".into(), json!(b.reasoning));
+    }
+    if let Some((s, e)) = b.thinking {
+        meta.insert("tk".into(), json!({ "s": s, "e": e }));
+    }
+    for (key, map) in [("full", b.full), ("out", b.out), ("risk", b.risk)] {
+        if !map.is_empty() {
+            meta.insert(key.into(), Value::Object(map));
+        }
+    }
+    if !b.shell_jobs.is_empty() {
+        meta.insert("shellJobs".into(), json!(b.shell_jobs));
+    }
+    (b.content, meta)
+}
+
 #[derive(Responder)]
 #[response(content_type = "text/event-stream")]
 pub struct Replay<T>(T, Header<'static>, Header<'static>);
@@ -243,7 +448,7 @@ pub fn read(
     replies: &State<Replies>,
 ) -> Result<Replay<ByteStream![Bytes]>, Status> {
     let mut log = replies
-        .0
+        .entries
         .lock()
         .unwrap()
         .get(&id.0)
@@ -282,7 +487,7 @@ pub fn read(
 
 #[delete("/")]
 pub fn stop(id: ReplyId, replies: &State<Replies>) -> Status {
-    let entries = replies.0.lock().unwrap();
+    let entries = replies.entries.lock().unwrap();
     let Some(reply) = entries.get(&id.0) else {
         return Status::NotFound;
     };
@@ -527,6 +732,80 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn a_reply_that_nobody_saved_is_written_into_its_chat_by_the_server() {
+        timeout(Duration::from_secs(5), async {
+            let (workspace, _) = mock_workspace(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n\
+                 event: reasoning\ndata: {\"delta\":\"Look first.\"}\n\n\
+                 event: risk\ndata: {\"id\":\"call_1\",\"level\":\"low\",\"reason\":\"read only\",\"source\":\"rules\"}\n\n\
+                 event: tool.start\ndata: {\"id\":\"call_1\",\"tool\":\"shell\",\"emoji\":\"💻\",\"label\":\"ls\",\"args\":{\"command\":\"ls\"}}\n\n\
+                 event: tool.end\ndata: {\"id\":\"call_1\",\"ok\":true,\"output\":\"hello.txt\",\"truncated\":false}\n\n\
+                 event: text\ndata: {\"delta\":\"One file.\"}\n\nevent: done\ndata: {}\n\n",
+            )
+            .await;
+            let store = Arc::new(Store::memory());
+            let waiting = json!({ "id": "c1", "title": "Files", "messages": [
+                { "id": "m1", "role": "user", "content": "What's here?", "t": 1000 },
+                { "id": "m2", "role": "assistant", "content": "", "t": 1000, "reply": ID, "tt": [] }
+            ]});
+            chats::put(&mut store.conn(), "c1", &waiting, None).unwrap();
+            let replies = Replies { store: Some(store.clone()), grace: Some(Duration::from_millis(50)), ..Replies::default() };
+            let client = Client::tracked(
+                rocket::build()
+                    .manage(Config { page: "".into(), outputs: None, uploads: None })
+                    .manage(Some(workspace))
+                    .manage(replies)
+                    .mount("/api/reply", routes![start, read, stop, approve]),
+            )
+            .await
+            .unwrap();
+            let body = r#"{"chat_id":"c1","message_id":"m2","messages":[{"role":"user","content":"What's here?"}]}"#;
+            client.post("/api/reply").header(id()).body(body).dispatch().await;
+            client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            let message = loop {
+                sleep(Duration::from_millis(20)).await;
+                let chat = chats::load(&store.conn(), "c1").unwrap().unwrap();
+                if chat["messages"][1].get("reply").is_none() {
+                    break chat["messages"][1].clone();
+                }
+            };
+            assert_eq!(message["content"], "\n`💻 shell: ls`\nOne file.");
+            assert!(message["reasoning"].as_str().unwrap().starts_with("Look first.\n\u{2063}💻 shell: ls"));
+            assert_eq!(message["out"]["0"]["text"], "hello.txt");
+            assert_eq!(message["risk"]["0"]["level"], "low");
+            assert!(message["full"]["0"].as_str().unwrap().contains("\"command\": \"ls\""));
+            assert_eq!(message["tt"].as_array().unwrap().len(), 1);
+            assert!(message.get("error").is_none());
+        })
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn a_failed_reply_is_rebuilt_with_an_escaped_error() {
+        let frames = [
+            frame(json!({ "type": "start", "status": 200, "sse": true })),
+            frame(json!({ "type": "data", "text": "event: text\ndata: {\"delta\":\"Partial\"}\n\n", "ms": 5 })),
+            frame(json!({ "type": "error", "code": "workspace", "message": "429 <slow down>", "ms": 9 })),
+        ];
+        let (content, meta) = build_reply(&frames, 100);
+        assert_eq!(content, "Partial");
+        assert_eq!(meta["error"], "<b>Something went wrong.</b> 429 &lt;slow down&gt;");
+        assert_eq!(meta["ms"], 9);
+        let frames = [
+            frame(json!({ "type": "start", "status": 401, "sse": false })),
+            frame(json!({ "type": "data", "text": "<unauthorised>", "ms": 5 })),
+            frame(json!({ "type": "done", "ms": 6 })),
+        ];
+        assert_eq!(build_reply(&frames, 0).1["error"], "<b>The backend returned 401.</b> &lt;unauthorised&gt;");
+        let outputs = json!({ "id": "0123456789abcdef0123456789abcdef", "files": [{ "name": "chart.png", "size": 10 }] });
+        let done = [frame(json!({ "type": "start", "status": 200, "sse": true })), frame(json!({ "type": "done", "ms": 4, "outputs": outputs }))];
+        assert_eq!(build_reply(&done, 0).1["outputs"], outputs, "generated files are kept with the message");
+        let stopped = [frame(json!({ "type": "stopped", "ms": 3 }))];
+        assert_eq!(build_reply(&stopped, 0).1["stopped"], true);
     }
 
     #[rocket::async_test]

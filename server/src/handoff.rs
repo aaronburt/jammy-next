@@ -1,3 +1,4 @@
+//! One-time links that open a chat on another device. Chats live on the server, so the link only carries the chat id.
 use super::valid_token;
 use rocket::data::{Data, ToByteUnit};
 use rocket::http::{Header, Status};
@@ -53,7 +54,7 @@ pub async fn create(
     handoffs: &State<Handoffs>,
 ) -> Result<Status, Status> {
     let body = data
-        .open(16.mebibytes())
+        .open(4.kibibytes())
         .into_bytes()
         .await
         .map_err(|_| Status::BadRequest)?;

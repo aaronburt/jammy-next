@@ -1,10 +1,8 @@
 import { autosize, updateSend } from "./composer.js";
 import { uploadLimit } from "./config.js";
 import { composer, input } from "./dom.js";
-import { handoffDialog } from "./handoff.js";
 import { mentionClose, renderRefs } from "./mentions.js";
-import { replies } from "./state.js";
-import { idb, store } from "./storage.js";
+import { store } from "./storage.js";
 import { $, privateKey } from "./util.js";
 import { state } from "./state.js";
 
@@ -47,33 +45,32 @@ export const isAttachment = (r) => isUpload(r) || isWorkspaceFile(r);
 export const workspacePath = /^\/[^\n\r]*\/[0-9a-f]{32}\/[^/\n\r]{1,255}$/;
 export const messageText = () => input.value.trim() || (draft().refs.some(isAttachment) ? "Review the attached files." : "");
 const imageType = /^image\/(?:png|jpeg|webp|gif)$/;
-export const imageUrl = /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+={0,2}$/i;
 export const textLimit = 64 * 1024, imageLimit = 4 * 1024 * 1024, composerFileLimit = 8 * 1024 * 1024;
 export const chatFiles = (messages) => [...new Map(messages.flatMap((m) => (m.refs || []).filter(isUpload)).map((r) => [r.key, r])).values()];
-export async function accessUploads(mode, useStore) {
-  try { return await idb("files", mode, useStore); }
-  catch { throw new Error("Jammy couldn't save or read the attached files."); }
+// Small attachments (images and text sent inline to the model) are kept by the server under their key. They never
+// change, so the page keeps the ones it has read for as long as it is open. The server deletes the ones no message
+// refers to after a week.
+const attachmentCache = new Map();
+async function saveAttachment(key, data) {
+  let res;
+  try { res = await fetch("/api/attachments/" + key, { method: "PUT", body: data }); }
+  catch { throw new Error("I can't reach the Jammy server."); }
+  if (!res.ok) throw new Error(res.status === 413 ? "The file is larger than this server accepts." : "The server couldn't save the file (HTTP " + res.status + ").");
+  attachmentCache.set(key, data);
 }
-function referencedUploads() {
-  const keep = new Set();
-  const add = (refs) => (refs || []).forEach((r) => { if (isUpload(r) && r.key) keep.add(r.key); });
-  state.convs.forEach((c) => c.messages.forEach((m) => add(m.refs)));
-  drafts.forEach((d) => add(d.refs));
-  replies.forEach((info) => info.pending.forEach((p) => add(p.refs)));
-  return keep;
+async function readAttachment(key) {
+  if (attachmentCache.has(key)) return attachmentCache.get(key);
+  let res;
+  try { res = await fetch("/api/attachments/" + key); }
+  catch { throw new Error("I can't reach the Jammy server to read the attached files."); }
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error("The server couldn't read an attached file (HTTP " + res.status + ").");
+  const data = await res.text();
+  attachmentCache.set(key, data);
+  return data;
 }
-export function sweepUploads() {
-  if (handoffDialog.open) return;
-  accessUploads("readwrite", (files) => {
-    const keys = files.getAllKeys();
-    keys.onsuccess = () => { const keep = referencedUploads(); for (const key of keys.result) if (!keep.has(key)) files.delete(key); };
-    return [keys];
-  }).catch(() => {});
-}
-
 export async function loadUploads(refs) {
-  if (!refs.length) return new Map();
-  const values = await accessUploads("readonly", (storage) => refs.map((r) => storage.get(r.key)));
+  const values = await Promise.all(refs.map((r) => readAttachment(r.key)));
   return new Map(refs.map((r, i) => [r.key, values[i]]));
 }
 export async function restoreDraftRefs(d) {
@@ -156,7 +153,7 @@ async function saveUpload(file, type, ref, d) {
           await sendToWorkspace(file, ref);
         }
       }
-      if (data !== null && d.refs.includes(ref)) await accessUploads("readwrite", (storage) => [storage.put(data, ref.key)]);
+      if (data !== null && d.refs.includes(ref)) await saveAttachment(ref.key, data);
     }
     if (ref.kind === "upload" && !d.refs.includes(ref)) removeWorkspaceFile(ref);
   } catch (err) {
