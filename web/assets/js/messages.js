@@ -103,6 +103,38 @@ function toolCard(it, full, out, dur, running) {
   return el;
 }
 
+// Pages the browser tools opened, as cards with the page title and site.
+const PAGE_TOOLS = new Set(["browser_open", "browser_navigate"]);
+function pageTitle(text) {
+  try { const value = JSON.parse(text); const title = value?.title ?? value?.tab?.title; return typeof title === "string" ? title : ""; } catch {}
+  return /^title:\s*(.+)$/im.exec(text || "")?.[1] || "";
+}
+function pagesVisited(m, parts) {
+  const pages = new Map();
+  parts.filter((p) => p.type === "tools").flatMap((p) => p.items).forEach((it) => {
+    if (!PAGE_TOOLS.has(it.name) || m.out?.[it.i]?.ok === false) return;
+    let url;
+    try { url = new URL(JSON.parse(m.full?.[it.i] || "{}").args?.url); } catch { return; }
+    if (!/^https?:$/.test(url.protocol)) return;
+    pages.set(url.href, { url, title: pageTitle(m.out?.[it.i]?.text).trim().slice(0, 140) });
+  });
+  if (!pages.size) return null;
+  const box = document.createElement("div"); box.className = "pages";
+  box.innerHTML = `<div class="pages-label">Pages visited</div><div class="pages-row"></div>`;
+  [...pages.values()].slice(0, 8).forEach(({ url, title }) => {
+    const host = url.hostname.replace(/^www\./, "");
+    const a = document.createElement("a"); a.className = "page-card"; a.href = url.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.innerHTML = `<span class="mono" aria-hidden="true"></span><span class="txt"><b></b><small></small></span>`;
+    a.querySelector(".mono").textContent = host[0]?.toUpperCase() || "?";
+    a.querySelector(".mono").dataset.hue = String([...host].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 6, 0));
+    a.querySelector("b").textContent = title || decodeURIComponent(url.pathname.replace(/\/$/, "")) || host;
+    a.querySelector("small").textContent = host;
+    a.title = url.href;
+    box.querySelector(".pages-row").appendChild(a);
+  });
+  return box;
+}
+
 export function fillBot(d, m, isLast) {
   renderShellJobs(d.querySelector(".shell-jobs"), m);
   const reply = activeReply();
@@ -171,8 +203,10 @@ export function fillBot(d, m, isLast) {
 
   renderApprovals(d.querySelector(".approvals"), m, approvals || new Map());
   const foot = d.querySelector(".foot"); foot.innerHTML = "";
-  d.querySelectorAll(".mbody > .outputs").forEach((el) => el.remove());
+  d.querySelectorAll(".mbody > .pages, .mbody > .outputs").forEach((el) => el.remove());
   if (live) return;
+  const pages = pagesVisited(m, parts);
+  if (pages) foot.before(pages);
   const files = serveOutputs(m.outputs);
   if (files) foot.before(files);
   if (m.ms) { const s = document.createElement("span"); s.className = "stats"; s.textContent = secs(m.ms) + (parts.toolCount ? ` · ${parts.toolCount} tool${parts.toolCount > 1 ? "s" : ""}` : ""); foot.appendChild(s); }
