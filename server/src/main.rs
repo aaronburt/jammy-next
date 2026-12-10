@@ -1,16 +1,3 @@
-//! Jammy server: serves the Jammy page and its assets, keeps live replies, and hands chats between devices.
-//!
-//! Replies are answered by the workspace container's agent sidecar (see workspace.rs and ../workspace); without it they
-//! end with a "no backend configured" error.
-//!
-//! Config comes from the environment (.env via docker compose), never the page:
-//!      WORKSPACE_URL and WORKSPACE_TOKEN (the agent sidecar in the workspace container, see workspace.rs),
-//!      JAMMY_WEB (the web folder with index.html and assets/, default /app/web),
-//!      JAMMY_FILES_DIR and JAMMY_WORKSPACE_FILES_DIR (generated files, see outputs.rs),
-//!      JAMMY_UPLOADS_DIR, JAMMY_WORKSPACE_UPLOADS_DIR and JAMMY_UPLOAD_LIMIT_MIB (attached files the workspace opens, see uploads.rs),
-//!      JAMMY_DATA_DIR and JAMMY_TIMEZONE (the SQLite database and the zone for scheduled jobs, see store.rs and jobs.rs),
-//!      JAMMY_UPDATER_URL and JAMMY_UPDATER_TOKEN (Settings -> App updates, see updates.rs).
-
 #[macro_use]
 extern crate rocket;
 
@@ -37,15 +24,22 @@ struct Config {
     uploads: Option<Arc<uploads::Uploads>>,
 }
 
-/// Reply, handoff and file ids are 32 hex characters.
+fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.trim().is_empty())
+}
+
+fn random_id() -> String {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).expect("the system can provide random bytes");
+    random.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn valid_token(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// The page carries an empty config block that the server fills in when it starts.
 const CONFIG_SLOT: &str = r#"<script id="jammy-config" type="application/json">{}</script>"#;
 
-/// Fill in the page's config block. Fails at startup if the page has no config block.
 fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64) -> Result<String, String> {
     if html.matches(CONFIG_SLOT).count() != 1 {
         return Err(format!("the page must contain {CONFIG_SLOT} exactly once"));
@@ -57,7 +51,6 @@ fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64) 
     Ok(html.replace(CONFIG_SLOT, &block))
 }
 
-/// The page loads only its own scripts, styles and fonts, and talks only to this server.
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; \
     font-src 'self'; connect-src 'self'; frame-src blob:; object-src 'none'; base-uri 'none'; \
     form-action 'none'; frame-ancestors 'none'";
@@ -91,47 +84,29 @@ fn healthz() -> &'static str {
     "ok\n"
 }
 
-/// The jobs API. The page uses it at /api/jobs, and the agent's job tools at /internal/jobs, where it needs the token.
 fn job_routes() -> Vec<rocket::Route> {
     routes![jobs::list, jobs::create, jobs::update, jobs::remove, jobs::run_now, jobs::stop, jobs::runs, jobs::run_detail]
+}
+
+fn or_exit<T, E: std::fmt::Display>(result: Result<T, E>) -> T {
+    result.unwrap_or_else(|e| {
+        eprintln!("jammy: {e}");
+        std::process::exit(1);
+    })
 }
 
 #[launch]
 fn rocket() -> _ {
     let web = std::path::PathBuf::from(std::env::var("JAMMY_WEB").unwrap_or_else(|_| "/app/web".into()));
     let page_path = web.join("index.html");
-    let raw = std::fs::read_to_string(&page_path).unwrap_or_else(|e| {
-        eprintln!("jammy: can't read {}: {e}", page_path.display());
-        std::process::exit(1);
-    });
-    let updater = updates::Updater::from_env().unwrap_or_else(|e| {
-        eprintln!("jammy: {e}");
-        std::process::exit(1);
-    });
-    let workspace = workspace::Workspace::from_env().unwrap_or_else(|e| {
-        eprintln!("jammy: {e}");
-        std::process::exit(1);
-    }).map(Arc::new);
-    let uploads = uploads::Uploads::from_env().unwrap_or_else(|e| {
-        eprintln!("jammy: {e}");
-        std::process::exit(1);
-    }).map(Arc::new);
-    let page = render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit)).unwrap_or_else(|e| {
-        eprintln!("jammy: {e}");
-        std::process::exit(1);
-    });
-    let outputs = outputs::Outputs::from_env().unwrap_or_else(|e| {
-        eprintln!("jammy: can't open JAMMY_FILES_DIR: {e}");
-        std::process::exit(1);
-    }).map(Arc::new);
-    let store = store::Store::from_env().unwrap_or_else(|e| {
-        eprintln!("jammy: {e}");
-        std::process::exit(1);
-    });
-    let zone = jobs::Jobs::zone_from_env().unwrap_or_else(|e| {
-        eprintln!("jammy: {e}");
-        std::process::exit(1);
-    });
+    let raw = or_exit(std::fs::read_to_string(&page_path).map_err(|e| format!("can't read {}: {e}", page_path.display())));
+    let updater = or_exit(updates::Updater::from_env());
+    let workspace = or_exit(workspace::Workspace::from_env()).map(Arc::new);
+    let uploads = or_exit(uploads::Uploads::from_env()).map(Arc::new);
+    let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit)));
+    let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
+    let store = or_exit(store::Store::from_env());
+    let zone = or_exit(jobs::Jobs::zone_from_env());
     let jobs = store.map(|store| jobs::Jobs::new(store, workspace.clone(), outputs.clone(), zone));
     if jobs.is_none() {
         println!("jammy: JAMMY_DATA_DIR is not set, so scheduled jobs are off");

@@ -1,4 +1,3 @@
-// Small helpers shared by every module.
 export const $ = (id) => document.getElementById(id);
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

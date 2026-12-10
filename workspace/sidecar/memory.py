@@ -1,8 +1,3 @@
-"""Memory: one markdown file per memory in a folder, plus index.md listing them.
-
-The agent reads the index at the start of every turn and opens a memory with `recall` when one looks relevant.
-The index is rebuilt from the files after every change, so a file edited by hand shows up on the next change or restart.
-"""
 import re
 from pathlib import Path
 
@@ -13,7 +8,7 @@ INDEX_IN_PROMPT = 6_000
 
 
 class MemoryRequestError(ValueError):
-    """A bad request from the agent. The message goes back to the model."""
+    ...
 
 
 class Memory:

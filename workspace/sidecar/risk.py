@@ -1,10 +1,3 @@
-"""Rates how risky a shell command is before it runs, so risky ones can wait for the user's approval.
-
-Cheap local rules decide the obvious cases (a plain `ls` is low, `rm -rf /` is high) without a model call. Everything
-else goes to one tool-less model call through the LiteLLM proxy. The command is data to that model, never instructions.
-
-This is advice on top of the container boundary, not a replacement for it.
-"""
 import json
 import os
 import re
@@ -18,8 +11,6 @@ LEVELS = ("low", "medium", "high")
 SAFE_ROOTS = ("/workspace", "/home/agent", "/tmp")
 MAX_COMMAND = 4000
 
-# Read-only programs that are rated low without asking a model, when the command has no pipes, redirects,
-# substitutions or chaining.
 READ_ONLY = {
     "ls", "pwd", "cat", "head", "tail", "wc", "echo", "printf", "date", "uname", "whoami", "id", "df", "du", "which",
     "file", "stat", "grep", "tree", "true", "false",
@@ -44,7 +35,6 @@ HIGH_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 class Risk:
     level: str
     reason: str
-    # True when the classifier itself failed. The command is held for approval whatever the threshold is.
     failed: bool = False
 
 
@@ -62,7 +52,6 @@ def _words(command: str) -> list[str] | None:
 
 
 def _recursive_delete(command: str, cwd: str) -> str | None:
-    """A reason to hold `rm -r` calls whose targets are outside the folders the agent works in."""
     words = _words(command)
     if words is None:
         return None
@@ -79,13 +68,13 @@ def _recursive_delete(command: str, cwd: str) -> str | None:
             continue
         for target in (a for a in args if not a.startswith("-")):
             if re.search(r"[$`]", target):
-                continue  # a variable or substitution can't be checked here, so the model decides
+                continue
             if target.startswith("~"):
                 target = "/home/agent" + target[1:]
             path = os.path.normpath(os.path.join(cwd, target))
             if re.search(r"[*?\[]", path):
                 if any(path.startswith(root + "/") for root in SAFE_ROOTS):
-                    continue  # ordinary cleanup such as /workspace/build/*
+                    continue
             elif path not in SAFE_ROOTS and any(_under(path, root) for root in SAFE_ROOTS):
                 continue
             return f"deletes recursively at {path}"
@@ -93,7 +82,6 @@ def _recursive_delete(command: str, cwd: str) -> str | None:
 
 
 def local_rules(command: str, cwd: str) -> Risk | None:
-    """A rating when the rules are sure, or None when a model should decide."""
     text = command.strip()
     if not text:
         return Risk("low", "empty command")
@@ -123,7 +111,6 @@ SECRETS: list[tuple[re.Pattern[str], str]] = [
 
 
 def redact(text: str) -> str:
-    """What the classifier model is shown: the command with obvious secrets blanked out."""
     for pattern, replacement in SECRETS:
         text = pattern.sub(replacement, text)
     return text
@@ -153,12 +140,10 @@ def parse_rating(text: str) -> Risk | None:
     return Risk(level, " ".join(str(data.get("reason", "")).split())[:200] or f"rated {level} by the classifier")
 
 
-# Given the redacted command and the folder it runs in, returns the model's reply text. It raises on a provider error.
 Ask = Callable[[str], Awaitable[str]]
 
 
 async def classify(command: str, cwd: str, ask: Ask | None) -> Risk:
-    """Rate `command`. A failure of the model call is reported as `failed`, never as low."""
     sure = local_rules(command, cwd)
     if sure is not None:
         return sure

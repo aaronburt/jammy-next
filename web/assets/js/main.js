@@ -1,4 +1,3 @@
-// Entry point. Imports every module, then loads chats and starts the app.
 import "./util.js";
 import "./dom.js";
 import "./config.js";

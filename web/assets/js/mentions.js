@@ -1,4 +1,3 @@
-// The @ picker. Typing @ attaches an earlier chat to the message: it goes in front of the message as a transcript.
 import { autosize, updateSend } from "./composer.js";
 import { input } from "./dom.js";
 import { draft, draftRefsChanged, isAttachment, refEmoji, removeWorkspaceFile, saveDrafts } from "./drafts.js";
@@ -31,7 +30,7 @@ function renderMention() {
     const b = document.createElement("button"); b.type = "button"; b.className = "opt"; b.setAttribute("role", "option"); b.setAttribute("aria-selected", String(i === state.mention.sel));
     b.innerHTML = `<span class="ico"></span><span class="tx"><span class="t"></span><span class="d"></span></span>`;
     b.querySelector(".ico").textContent = refEmoji(it); b.querySelector(".t").textContent = it.title; b.querySelector(".d").textContent = it.sub || "";
-    b.onmousedown = (e) => e.preventDefault(); // keep focus in the box
+    b.onmousedown = (e) => e.preventDefault();
     b.onclick = () => mentionPick(it); b.onmousemove = () => { if (state.mention.sel !== i) { state.mention.sel = i; renderMention(); } };
     el.appendChild(b);
     if (i === state.mention.sel) setTimeout(() => b.scrollIntoView({ block: "nearest" }), 0);
@@ -85,9 +84,9 @@ export function takeRefs() {
   return out;
 }
 const sizeText = (bytes) => bytes >= 1024 * 1024 ? (bytes / (1024 * 1024)).toFixed(1) + " MiB" : Math.max(1, Math.ceil(bytes / 1024)) + " KiB";
-// What the model reads in front of the message
+const PROMPT_REF_KINDS = ["chat", "image", "file", "upload", "quote"];
 export function refPrefix(m, uploads) {
-  const refs = (m.refs || []).filter((r) => ["chat", "image", "file", "upload", "quote"].includes(r.kind)); // skill and goal attachments from earlier versions are dropped
+  const refs = (m.refs || []).filter((r) => PROMPT_REF_KINDS.includes(r.kind));
   if (!refs.length) return "";
   return refs.map((r) => {
     if (r.kind === "image") return "[Image attachment: " + JSON.stringify(r.title) + "]";

@@ -1,4 +1,3 @@
-// Follow-up suggestions and question cards under the latest reply.
 import { send } from "./composer.js";
 import { backend } from "./config.js";
 import { input } from "./dom.js";
@@ -10,7 +9,6 @@ import { active, activeReply, replies, save, settings } from "./state.js";
 import { actionButton, setDraft, textElement } from "./tools.js";
 import { state } from "./state.js";
 
-// The model writes them from the last question and answer when a backend is connected; a local set is used otherwise.
 const followups = new Map();
 const cleanQ = (s) => String(s).replace(/^[\s\-\d.)*•"'`]+|["'`]+\s*$/g, "").replace(/\s+/g, " ").trim();
 const hashStr = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };

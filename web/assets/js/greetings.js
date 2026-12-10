@@ -1,4 +1,3 @@
-// The new-chat screen: greetings and starter prompts.
 import { send } from "./composer.js";
 import { complete } from "./backend.js";
 import { POOLS, STARTERS, backend, jam } from "./config.js";
@@ -17,7 +16,6 @@ const greetKey = () => settings.aiGreet && backend
   : null;
 let greet = store.get("greet", null), gi = -1, greeting = false, greetFailed = "";
 
-// Starter prompts from recent chats and the time of day, used when the model hasn't written any
 function localStarters() {
   const out = recentChats().slice(0, 2).map((c) => {
     const t = c.title.replace(/\*/g, "").slice(0, 28).trim();

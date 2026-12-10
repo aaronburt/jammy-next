@@ -57,7 +57,6 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls[3].args, ("camofox_click", {"tabId": "tab-1", "ref": "e2", "expected_role": "button"}))
             result = [data for event, data in out if event == "tool.end"]
             self.assertEqual(json.loads(result[1]["output"])["snapshot"], "- link [ref=e1]")
-            # Only the call with deliver=true lands in the generated-file folder that Jammy attaches to the reply.
             self.assertEqual([f.read_bytes() for f in browser.output_dir.glob("screenshot-*.png")], [screenshot])
             self.assertEqual([f.read_bytes() for f in browser.scratch_dir.glob("screenshot-*.png")], [screenshot])
             self.assertEqual(out[-1], ("done", {}))

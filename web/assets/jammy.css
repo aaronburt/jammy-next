@@ -1,4 +1,3 @@
-/* Fonts are bundled so the page needs no third-party requests. */
 @font-face { font-family: 'Unbounded'; font-style: normal; font-display: swap; font-weight: 500 800; src: url(fonts/unbounded-latin-ext-wght-normal.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
 @font-face { font-family: 'Unbounded'; font-style: normal; font-display: swap; font-weight: 500 800; src: url(fonts/unbounded-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
 @font-face { font-family: 'Onest'; font-style: normal; font-display: swap; font-weight: 400 600; src: url(fonts/onest-latin-ext-wght-normal.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
@@ -6,7 +5,6 @@
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-display: swap; font-weight: 400 500; src: url(fonts/jetbrains-mono-latin-ext-wght-normal.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-display: swap; font-weight: 400 500; src: url(fonts/jetbrains-mono-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
 
-/* Layout: slim dock | chat stage with floating composer | chat history panel. The flavour hue tints the whole room. */
 :root {
   --h: 5; --h2: 45;
   --bg: oklch(0.968 0.014 var(--h));
@@ -20,7 +18,7 @@
   --accent-2: oklch(0.63 0.2 var(--h2));
   --accent-soft: oklch(0.53 0.21 var(--h) / .1);
   --on-accent: #fff;
-  --jar: oklch(0.72 0.18 var(--h)); --jar-lid: oklch(0.88 0.02 var(--h)); --jar-ink: oklch(0.17 0.04 var(--h)); --jar-gloss: oklch(0.205 0.03 var(--h)); /* the jar looks the same in light and dark */
+  --jar: oklch(0.72 0.18 var(--h)); --jar-lid: oklch(0.88 0.02 var(--h)); --jar-ink: oklch(0.17 0.04 var(--h)); --jar-gloss: oklch(0.205 0.03 var(--h));
   --dock: oklch(0.22 0.04 var(--h));
   --dock-fg: oklch(0.93 0.02 var(--h));
   --code-bg: oklch(0.2 0.03 var(--h));
@@ -82,7 +80,6 @@ button { cursor: pointer; }
 .app > .history { grid-column: 2; grid-row: 1; }
 .app > .stage { grid-column: 3; grid-row: 1; }
 
-/* ---------- Jammy (the original jar, now with moods) ---------- */
 .jam { display: block; overflow: visible; shape-rendering: geometricPrecision; }
 .jam .lid1 { fill: var(--jar-lid); opacity: .9; } .jam .lid2 { fill: var(--jar-lid); opacity: .65; }
 .jam .body { fill: var(--jar); }
@@ -109,7 +106,6 @@ button { cursor: pointer; }
 @keyframes lidpop { 0%,100% { transform: rotate(0); } 50% { transform: rotate(-10deg) translateY(-1.5px); } }
 @keyframes dart { 0% { transform: translate(-1.4px,0); } 33% { transform: translate(1.4px,.5px); } 66% { transform: translate(0,1.2px); } }
 
-/* ---------- Dock ---------- */
 .dock { background: var(--dock); color: var(--dock-fg); display: flex; flex-direction: column; align-items: center; gap: 6px; padding-block: 14px; padding-left: env(safe-area-inset-left, 0px); z-index: 3; }
 .dock .home { width: 46px; height: 46px; border-radius: 15px; border: 0; background: oklch(1 0 0 / .06); display: grid; place-items: center; margin-bottom: 8px; padding: 0; }
 .dock .home .jam { width: 34px; height: 34px; }
@@ -130,7 +126,6 @@ button { cursor: pointer; }
 .flav[data-f="apricot"]   { background: linear-gradient(135deg, oklch(0.72 0.17 48), oklch(0.65 0.2 18)); }
 .flav[data-f="kiwi"]      { background: linear-gradient(135deg, oklch(0.62 0.17 148), oklch(0.78 0.17 105)); }
 
-/* ---------- History (slides out of the dock) ---------- */
 .history { width: 0; overflow: hidden; background: var(--panel); border-right: 1px solid transparent; transition: width .22s ease; z-index: 2; }
 .app.hist-open .history { width: 272px; border-right-color: var(--line); }
 .history .in { width: 272px; height: 100%; display: flex; flex-direction: column; gap: 10px; padding: 18px 14px 12px; }
@@ -161,7 +156,6 @@ button { cursor: pointer; }
 .conv:hover .del, .conv.active .del { opacity: 1; }
 .conv .del:hover { color: var(--err); }
 
-/* ---------- Stage ---------- */
 .stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; position: relative; }
 .topbar { display: flex; align-items: center; gap: 12px; padding-block: 14px 8px; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
 .topbar .title { flex: 1; min-width: 0; font: 700 15px var(--f-display); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -192,7 +186,6 @@ button { cursor: pointer; }
 .banner b { color: var(--warn); } .banner code { font: 12.5px var(--f-mono); }
 .banner button { margin-left: auto; border: 0; background: none; color: var(--muted); padding: 0 4px; }
 
-/* Hello: an asymmetric composition, not a centred stack */
 .hello { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px 36px; align-items: end; padding-top: 4vh; }
 .hello .intro { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .hello h2 { font: 800 clamp(30px, 5vw, 54px)/1.02 var(--f-display); margin: 0; letter-spacing: -.045em; text-wrap: balance; }
@@ -218,7 +211,6 @@ button { cursor: pointer; }
 .resume button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 14px; font-size: 13px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .resume button:hover { border-color: var(--accent); color: var(--accent); }
 
-/* Messages */
 .msg { display: flex; gap: 14px; min-width: 0; animation: rise .28s ease-out both; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .msg.user { flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -267,7 +259,6 @@ button { cursor: pointer; }
 .caret::after { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(var(--accent), var(--accent-2)); margin-left: 5px; animation: caret .9s ease-in-out infinite; }
 @keyframes caret { 50% { transform: scale(.55); opacity: .5; } }
 
-/* Inline tool chip (details live in the workbench) */
 .tools { align-self: flex-start; max-width: 100%; min-width: 0; border: 1px solid var(--line); background: var(--glass); border-radius: 999px; padding: 4px 14px 4px 5px; display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; }
 .tools.running { border-color: color-mix(in oklab, var(--accent) 50%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .tools:hover { border-color: var(--accent); }
@@ -286,7 +277,6 @@ button { cursor: pointer; }
 .err-card b { color: var(--err); } .err-card code { font: 12.5px var(--f-mono); }
 .stopped { font: 400 12px var(--f-mono); color: var(--muted); }
 
-/* Floating composer */
 .composer-wrap { --composer-gap: 40px; position: absolute; left: 0; right: 0; bottom: 0; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); padding-block: var(--composer-gap) max(16px, env(safe-area-inset-bottom, 0px)); background: linear-gradient(to bottom, transparent, var(--bg) 45%); pointer-events: none; }
 .jump-latest { position: absolute; inset-block-end: calc(100% - var(--composer-gap) + 6px); inset-inline: 0; margin-inline: auto; width: max-content; min-height: 40px; padding-inline: 14px; display: flex; align-items: center; gap: 6px; pointer-events: auto; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); color: var(--fg); font-size: 13px; font-weight: 600; }
 .jump-latest[hidden] { display: none; }
@@ -315,7 +305,6 @@ button { cursor: pointer; }
 .composer .stop-reply[hidden] { display: none; }
 .send:disabled { opacity: .3; cursor: default; box-shadow: none; }
 .send:not(:disabled):hover { transform: scale(1.07); }
-
 
 .scrim { position: fixed; inset: 0; background: oklch(0.15 0.03 var(--h) / .45); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); z-index: 20; }
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(430px, 100%); background: var(--surface); border-left: 1px solid var(--line); z-index: 21; display: flex; flex-direction: column; box-shadow: var(--shadow); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); padding-right: env(safe-area-inset-right, 0px); animation: slide .22s ease-out; }
@@ -412,7 +401,6 @@ button { cursor: pointer; }
 .note code { font: 12px var(--f-mono); color: var(--fg); }
 .msg.bot > .jam { border-radius: 10px; }
 
-/* Suggested follow-up questions, under the latest reply */
 .follow { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-top: 4px; animation: rise .3s ease-out both; }
 .fcard { text-align: left; border: 1px solid var(--line); background: var(--glass); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-radius: 16px; padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.4; min-width: 0; transition: transform .18s, border-color .18s, box-shadow .18s; }
 .fcard:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: var(--shadow); }
@@ -429,7 +417,6 @@ button { cursor: pointer; }
 .question-options .write-reply { background: transparent; border-color: transparent; color: var(--muted); }
 @keyframes shimmer { to { background-position: -200% 0; } }
 
-/* Messages sent while Jammy is still replying wait here */
 .queue { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; animation: rise .25s ease-out both; }
 .qmsg { max-width: min(85%, 600px); display: flex; align-items: flex-start; gap: 8px; border: 1.5px dashed var(--accent); background: var(--accent-soft); border-radius: 22px 22px 6px 22px; padding: 8px 8px 8px 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .qmsg > span { min-width: 0; padding-top: 2px; }
@@ -439,8 +426,6 @@ button { cursor: pointer; }
 .qnote button { border: 1px solid var(--line); background: var(--glass); border-radius: 999px; padding: 3px 12px; font: 500 12px var(--f-body); color: var(--fg); }
 .qnote button:hover { border-color: var(--accent); color: var(--accent); }
 
-
-/* @ picker: chips on the composer and on sent messages, and the menu */
 .refs { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
 .refs[hidden], .mention[hidden] { display: none; }
 .ref { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; border: 1px solid color-mix(in oklab, var(--accent) 35%, transparent); background: var(--accent-soft); border-radius: 999px; padding: 3px 5px 3px 10px; font-size: 12.5px; line-height: 1.5; }
@@ -462,7 +447,6 @@ button { cursor: pointer; }
 .mention .opt .d { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention .note { padding: 8px 10px; font-size: 13px; color: var(--muted); }
 
-/* ---------- Thinking and tool calls, inside the reply ---------- */
 .thought { align-self: flex-start; max-width: 100%; min-width: 0; }
 .thought.open { align-self: stretch; }
 .thought > button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 2px 4px 2px 0; color: var(--muted); font: 500 13px var(--f-body); border-radius: 8px; }
@@ -483,13 +467,12 @@ button { cursor: pointer; }
 .calls .call header .t { margin-left: auto; font: 400 11.5px var(--f-mono); color: var(--muted); }
 .calls .call pre { margin: 0; padding: 9px 12px; border-top: 1px solid var(--line); font: 12px/1.55 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
 
-/* ---------- Narrower screens ---------- */
 @media (max-width: 1180px) {
   .hello { grid-template-columns: 1fr; } .hello .pedestal { display: none; }
   .starters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  /* The dock becomes a header bar: logo and chat title on the left, History and Settings on the right */
+
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .app > .history, .app > .stage { grid-column: auto; grid-row: auto; }
   .dock { position: relative; width: auto; height: calc(54px + env(safe-area-inset-top, 0px)); flex-direction: row; justify-content: flex-end; align-items: center; gap: 2px; padding: env(safe-area-inset-top, 0px) max(10px, env(safe-area-inset-right, 0px)) 0 max(10px, env(safe-area-inset-left, 0px)); z-index: 22; border-bottom: 1px solid oklch(1 0 0 / .08); }

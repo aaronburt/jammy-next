@@ -9,8 +9,6 @@ const DONE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnec
     event: tool.end\ndata: {\"id\":\"c1\",\"ok\":true,\"output\":\"a\",\"truncated\":false}\n\n\
     event: text\ndata: {\"delta\":\"are fine.\"}\n\nevent: done\ndata: {}\n\n";
 
-/// A stand-in for the sidecar that answers every request with `response`, or, with `hold`, never answers. It records
-/// each request it was sent.
 async fn mock(response: &'static str, hold: bool) -> (Arc<Workspace>, Arc<Mutex<Vec<String>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -42,7 +40,6 @@ async fn mock(response: &'static str, hold: bool) -> (Arc<Workspace>, Arc<Mutex<
                 }
                 log.lock().unwrap().push(String::from_utf8_lossy(&request).into_owned());
                 if hold {
-                    // Resolves only when jammy hangs up.
                     while socket.read(&mut buf).await.unwrap_or(0) > 0 {}
                     return;
                 }
@@ -86,7 +83,6 @@ fn local(zone: &str, y: i32, mo: u32, d: u32, h: u32, mi: u32) -> i64 {
 #[test]
 fn a_daily_job_keeps_its_local_time_across_daylight_saving() {
     let zone = "America/New_York";
-    // Clocks go forward on 8 March 2026 and back on 1 November 2026.
     let mut at = local(zone, 2026, 3, 6, 12, 0);
     for day in [7, 8, 9] {
         at = next_after("0 9 * * *", zone, at).unwrap();
@@ -106,11 +102,9 @@ fn a_daily_job_keeps_its_local_time_across_daylight_saving() {
 #[test]
 fn a_time_skipped_by_the_clocks_runs_when_they_move_and_a_repeated_time_runs_once() {
     let zone = "America/New_York";
-    // 2:30 doesn't exist on 8 March: the job runs at 3:00, then returns to 2:30.
     let first = next_after("30 2 * * *", zone, local(zone, 2026, 3, 7, 12, 0)).unwrap();
     assert_eq!(first, local(zone, 2026, 3, 8, 3, 0));
     assert_eq!(next_after("30 2 * * *", zone, first).unwrap(), local(zone, 2026, 3, 9, 2, 30));
-    // 1:30 happens twice on 1 November: only the first counts.
     let first = next_after("30 1 * * *", zone, local(zone, 2026, 10, 31, 12, 0)).unwrap();
     assert_eq!(next_after("30 1 * * *", zone, first).unwrap(), local(zone, 2026, 11, 2, 1, 30));
 }
@@ -217,7 +211,6 @@ async fn two_runs_of_one_job_never_overlap_and_stopping_ends_the_run() {
     finished(&jobs, &id).await;
     assert_eq!(runs_of(&jobs, &id)[0].0, "stopped");
     assert_eq!(jobs.get(&id).unwrap().unwrap().last_status.as_deref(), Some("stopped"));
-    // The job can run again afterwards.
     assert!(jobs.start(jobs.get(&id).unwrap().unwrap()).is_ok());
     jobs.stop(&id);
 }
@@ -226,10 +219,9 @@ async fn two_runs_of_one_job_never_overlap_and_stopping_ends_the_run() {
 async fn a_job_that_came_due_while_the_server_was_down_runs_once_on_start() {
     let (workspace, seen) = mock(DONE, false).await;
     let jobs = jobs_with(Some(workspace));
-    // An every-minute job that has been due for three days.
     let job = jobs.create(&json!({ "name": "Often", "schedule": "* * * * *", "prompt": "p" })).unwrap();
     let id = job.id.clone();
-    let at = now() / 60 * 60 + 5; // just past a minute boundary, so the next slot is 55 seconds away
+    let at = now() / 60 * 60 + 5;
     jobs.store.conn().execute("UPDATE jobs SET next_run = ?2 WHERE id = ?1", params![id, at - 3 * 86400]).unwrap();
 
     jobs.tick(at);
@@ -311,12 +303,10 @@ async fn the_page_and_the_agent_use_the_same_api_but_the_agent_needs_the_token()
     .unwrap();
     let token = Header::new("Authorization", "Bearer s3cret");
 
-    // The agent's route refuses callers without the token, the page's does not.
     assert_eq!(client.get("/internal/jobs").dispatch().await.status(), Status::Unauthorized);
     assert_eq!(client.get("/internal/jobs").header(Header::new("Authorization", "Bearer nope")).dispatch().await.status(), Status::Unauthorized);
     assert_eq!(client.get("/api/jobs").dispatch().await.status(), Status::Ok);
 
-    // Create through the agent's route, see it from the page's.
     let created = client.post("/internal/jobs").header(token.clone()).header(ContentType::JSON).body(job_body().to_string()).dispatch().await;
     assert_eq!(created.status(), Status::Created);
     let created: Value = serde_json::from_str(&created.into_string().await.unwrap()).unwrap();
@@ -335,7 +325,6 @@ async fn the_page_and_the_agent_use_the_same_api_but_the_agent_needs_the_token()
     assert_eq!(patched.status(), Status::Ok);
     assert_eq!(client.post(format!("/api/jobs/{id}/stop")).dispatch().await.status(), Status::Conflict);
 
-    // Run now, then read the run back with its content.
     assert_eq!(client.post(format!("/api/jobs/{id}/run")).dispatch().await.status(), Status::Accepted);
     finished(&jobs, &id).await;
     let list: Value = serde_json::from_str(&client.get(format!("/api/jobs/{id}/runs")).dispatch().await.into_string().await.unwrap()).unwrap();

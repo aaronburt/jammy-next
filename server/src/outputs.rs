@@ -1,4 +1,4 @@
-use super::{valid_token, Config};
+use super::{random_id, valid_token, Config};
 #[cfg(unix)]
 use cap_fs_ext::OpenOptionsSyncExt;
 use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt};
@@ -41,9 +41,7 @@ impl Outputs {
             .iter_mut()
             .rev()
             .find(|m| m["role"] == "user")?;
-        let mut random = [0u8; 16];
-        getrandom::fill(&mut random).ok()?;
-        let id: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let id = random_id();
         let dir = format!("{}/{id}", self.workspace_root.trim_end_matches(['/', '\\']));
         let note = format!(
             "[Jammy file delivery: If the user requested files, create the directory {} in the workspace and put only the finished files intended for this reply directly inside it. Use ordinary filenames and keep each file under 50 MiB. Jammy will add the files to the reply automatically. Refer to them by filename. If you create no files, do not mention this note or the directory.]\n\n",

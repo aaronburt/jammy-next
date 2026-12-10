@@ -1,4 +1,3 @@
-// Rendering a single message, its thinking and tools, and its reply actions.
 import { branchChat, editFrom } from "./chats.js";
 import { regenerate } from "./composer.js";
 import { STEP_MARK, jam } from "./config.js";
@@ -34,13 +33,10 @@ export function msgEl(m, idx, conv) {
   return d;
 }
 
-// Open/closed state of the thinking and tool-call disclosures. Kept for the session so a re-render while a reply streams
-// never snaps them shut; until you touch one, thinking is open while Jammy is still only thinking and closed after.
 const openState = new Map();
 const isOpen = (key, dflt) => (openState.has(key) ? openState.get(key) : dflt);
 function toggleOpen(key, el, btn) { const now = !el.classList.contains("open"); openState.set(key, now); el.classList.toggle("open", now); btn.setAttribute("aria-expanded", String(now)); }
 const CHEV = '<svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-// Reasoning as steps: paragraphs of thought, with each tool call that ended a step shown on its own line.
 function thoughtSteps(reasoning) {
   const blocks = [];
   for (const line of String(reasoning || "").split("\n")) {

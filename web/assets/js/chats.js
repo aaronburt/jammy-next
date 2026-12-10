@@ -1,4 +1,3 @@
-// Creating, deleting, branching and editing chats.
 import { stop } from "./composer.js";
 import { input } from "./dom.js";
 import { draft, drafts, loadDraft, saveDrafts, sweepUploads } from "./drafts.js";

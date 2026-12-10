@@ -1,6 +1,3 @@
-//! Files the user attaches that are too large or not text (a .jar, a PDF, a zip, a long log). The page does not put
-//! these in the prompt: it sends them here, the server saves them in a volume the workspace can read, and the message
-//! tells the agent the path. The agent opens them with its shell like any other file.
 use rocket::data::{Data, ToByteUnit};
 use rocket::http::Status;
 use rocket::response::content::RawJson;
@@ -10,27 +7,23 @@ use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::{valid_token, Config};
+use super::{env_var, valid_token, Config};
 
 const DEFAULT_LIMIT_MIB: u64 = 512;
 
 pub struct Uploads {
     dir: PathBuf,
-    /// Where the same folder is mounted in the workspace container.
     workspace_dir: String,
     pub limit: u64,
 }
 
 impl Uploads {
-    /// `JAMMY_UPLOADS_DIR` turns uploads on. `JAMMY_WORKSPACE_UPLOADS_DIR` is the folder's path inside the workspace
-    /// (default: the same path), and `JAMMY_UPLOAD_LIMIT_MIB` caps one file (default 512).
     pub fn from_env() -> Result<Option<Self>, String> {
-        let var = |name| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-        let Some(dir) = var("JAMMY_UPLOADS_DIR") else { return Ok(None) };
+        let Some(dir) = env_var("JAMMY_UPLOADS_DIR") else { return Ok(None) };
         if !std::path::Path::new(&dir).is_dir() {
             return Err(format!("JAMMY_UPLOADS_DIR {dir} is not a folder"));
         }
-        let limit = match var("JAMMY_UPLOAD_LIMIT_MIB") {
+        let limit = match env_var("JAMMY_UPLOAD_LIMIT_MIB") {
             None => DEFAULT_LIMIT_MIB,
             Some(v) => v
                 .trim()
@@ -39,7 +32,7 @@ impl Uploads {
                 .filter(|n| (1..=1024 * 1024).contains(n))
                 .ok_or_else(|| format!("JAMMY_UPLOAD_LIMIT_MIB must be a whole number of MiB, not {v:?}"))?,
         };
-        let workspace_dir = var("JAMMY_WORKSPACE_UPLOADS_DIR").unwrap_or_else(|| dir.clone());
+        let workspace_dir = env_var("JAMMY_WORKSPACE_UPLOADS_DIR").unwrap_or_else(|| dir.clone());
         Ok(Some(Self {
             dir: dir.into(),
             workspace_dir: workspace_dir.trim_end_matches('/').to_owned(),
@@ -48,7 +41,6 @@ impl Uploads {
     }
 }
 
-/// A name the shell can use without quoting surprises: no path separators, control characters or leading dot.
 fn safe_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -73,7 +65,6 @@ pub async fn upload(
         return Err(Status::NotFound);
     }
     let folder = uploads.dir.join(key);
-    // One folder per attachment. A key that exists already is never overwritten.
     match fs::create_dir(&folder).await {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(Status::Conflict),
@@ -107,7 +98,6 @@ pub async fn upload(
     }
 }
 
-/// Removes an attachment the user took off a message before sending it.
 #[delete("/<key>")]
 pub async fn remove(key: &str, cfg: &State<Config>) -> Result<Status, Status> {
     let uploads = cfg.uploads.clone().ok_or(Status::NotFound)?;
@@ -157,7 +147,6 @@ mod tests {
         assert_eq!(json["size"], 256);
         assert_eq!(std::fs::read(temp.path().join(key).join("a b.jar")).unwrap(), body);
         assert!(!temp.path().join(key).join(".partial").exists());
-        // The same key can't be written twice.
         assert_eq!(client.post(format!("/api/uploads/{key}?name=x")).body("x").dispatch().status(), Status::Conflict);
         assert_eq!(client.delete(format!("/api/uploads/{key}")).dispatch().status(), Status::NoContent);
         assert!(!temp.path().join(key).exists());

@@ -1,10 +1,4 @@
-//! Live replies. The browser starts a reply with `POST /api/reply` and reads it back as an event
-//! stream from `GET /api/reply?offset=N`. The server keeps the event log, so a browser that
-//! disconnects (or reloads) catches up from where it stopped instead of restarting the reply.
-//!
-//! The model backend is the workspace sidecar (see workspace.rs): `run_backend` streams its server-sent events into the
-//! reply's log unchanged, and the page parses them. Without `WORKSPACE_URL` every reply ends with a "no backend" error.
-use super::workspace::Workspace;
+use super::workspace::{is_keepalive, take_event_block, Workspace};
 use super::{valid_token, Config};
 use rocket::data::{Data, ToByteUnit};
 use rocket::http::hyper::body::Bytes;
@@ -24,7 +18,6 @@ use std::time::{Duration, Instant};
 
 const NO_BACKEND: &str = "No backend is configured, so Jammy has nothing to answer with. Set WORKSPACE_URL and WORKSPACE_TOKEN (see docs/docker.md).";
 
-/// Why a reply failed. `code` lets the page tell the failures it has a message of its own for.
 struct Failure {
     code: &'static str,
     message: String,
@@ -32,6 +25,7 @@ struct Failure {
 
 const MAX_REPLIES: usize = 32;
 const RETENTION: Duration = Duration::from_secs(30 * 60);
+const REPLY_TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone, Default)]
 pub struct Replies(Arc<Mutex<HashMap<String, Arc<Reply>>>>);
@@ -69,8 +63,6 @@ fn emit(reply: &Reply, event: Value) {
     reply.log.send_modify(|log| log.frames.push(frame(event)));
 }
 
-/// Runs one reply against the workspace sidecar, appending its events to the reply's log. The sidecar's stream is the
-/// page's format already, so it is relayed whole event by event; only keepalive comments are dropped.
 async fn run_backend(
     workspace: Option<&Workspace>,
     reply: &Reply,
@@ -96,10 +88,8 @@ async fn run_backend(
     let mut buffer: Vec<u8> = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
         buffer.extend_from_slice(&chunk);
-        while let Some(end) = buffer.windows(2).position(|w| w == b"\n\n") {
-            let block = String::from_utf8_lossy(&buffer[..end]).into_owned();
-            buffer.drain(..end + 2);
-            if block.lines().all(|line| line.starts_with(':')) {
+        while let Some(block) = take_event_block(&mut buffer) {
+            if is_keepalive(&block) {
                 continue;
             }
             let (event, payload) = block.split_once('\n').unwrap_or((&block, ""));
@@ -119,6 +109,17 @@ async fn run_backend(
         }
     }
     Err(Failure { code: "workspace", message: "The workspace ended the reply before it finished.".into() })
+}
+
+fn evict_oldest_finished(entries: &mut HashMap<String, Arc<Reply>>) -> Result<(), Status> {
+    let oldest = entries
+        .iter()
+        .filter_map(|(key, reply)| reply.log.borrow().finished.map(|at| (at, key)))
+        .min()
+        .map(|(_, key)| key.clone())
+        .ok_or(Status::TooManyRequests)?;
+    entries.remove(&oldest);
+    Ok(())
 }
 
 #[post("/", data = "<data>")]
@@ -143,13 +144,7 @@ pub async fn start(
             return Ok(Status::Accepted);
         }
         if entries.len() == MAX_REPLIES {
-            let oldest = entries
-                .iter()
-                .filter_map(|(key, reply)| reply.log.borrow().finished.map(|at| (at, key)))
-                .min()
-                .map(|(_, key)| key.clone())
-                .ok_or(Status::TooManyRequests)?;
-            entries.remove(&oldest);
+            evict_oldest_finished(&mut entries)?;
         }
         let reply = Arc::new(Reply {
             log: watch::Sender::new(Log::default()),
@@ -172,7 +167,7 @@ pub async fn start(
         let mut terminal = tokio::select! {
             biased;
             _ = reply.stop.notified() => json!({ "type": "stopped" }),
-            result = timeout(Duration::from_secs(3600), run_backend(workspace.as_deref(), &reply, body, started)) => {
+            result = timeout(REPLY_TIME_LIMIT, run_backend(workspace.as_deref(), &reply, body, started)) => {
                 match result {
                     Ok(Ok(())) => json!({ "type": "done" }),
                     Ok(Err(failure)) => json!({ "type": "error", "code": failure.code, "message": failure.message }),
@@ -206,8 +201,6 @@ pub async fn start(
     Ok(Status::Accepted)
 }
 
-/// The user's answer to an approval card in a live reply: `{"id": ..., "choice": "once" | "deny"}`. The sidecar is
-/// waiting inside the reply's run, so its answer resumes that run. 410 means the request was already answered or expired.
 #[post("/approval", data = "<data>")]
 pub async fn approve(
     id: ReplyId,
@@ -367,7 +360,6 @@ mod tests {
         assert_eq!(client.get("/api/reply?offset=0").header(bad).dispatch().await.status(), Status::BadRequest);
     }
 
-    /// A stand-in for the sidecar: answers one request with `response` and reports what it was sent.
     async fn mock_workspace(response: &'static str) -> (Arc<Workspace>, tokio::task::JoinHandle<String>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -484,7 +476,6 @@ mod tests {
         .unwrap();
 
         timeout(Duration::from_secs(5), async {
-            // A sidecar that keeps the reply open, first accepting an answer and then reporting it already answered.
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let workspace = Arc::new(Workspace::new(&format!("http://{}", listener.local_addr().unwrap()), "s3cret"));
@@ -497,7 +488,7 @@ mod tests {
                     let n = socket.read(&mut buf).await.unwrap();
                     let request = String::from_utf8_lossy(&buf[..n]).into_owned();
                     if request.starts_with("POST /reply") {
-                        held.push(socket); // never answered: the reply stays open
+                        held.push(socket);
                         continue;
                     }
                     let status = if seen.is_empty() { "204 No Content" } else { "404 Not Found" };
@@ -531,7 +522,6 @@ mod tests {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 let mut buf = [0u8; 4096];
                 let _ = socket.read(&mut buf).await.unwrap();
-                // Never answers; resolves when jammy hangs up.
                 while socket.read(&mut buf).await.unwrap_or(0) > 0 {}
             });
             let client = client_with(Some(workspace)).await;

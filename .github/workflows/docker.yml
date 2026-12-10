@@ -7,9 +7,6 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Every build is pushed to ghcr.io so it can be pulled instead of built: `latest` and a tag per commit from main, `pr-<n>`
-# from pull requests, a version tag from releases. Pull requests from forks and from Dependabot only build, since they get
-# no write token.
 env:
   IMAGE: ghcr.io/${{ github.repository }}
   PUBLISH: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
@@ -39,7 +36,6 @@ jobs:
             file: workspace/Dockerfile
             target: ""
             suffix: "-workspace"
-          # The optional browser tools (docker-compose.camofox.yml)
           - name: workspace-camofox
             context: workspace
             file: workspace/Dockerfile
@@ -83,8 +79,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # metadata-action asks the GitHub API for the repository and sometimes gets a transient error, so try once more
-      # after a short wait before failing the build.
       - id: meta
         uses: docker/metadata-action@v6
         continue-on-error: true

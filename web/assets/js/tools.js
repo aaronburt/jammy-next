@@ -1,4 +1,3 @@
-// Chat tools: saved tasks, the context preview and fresh-chat summaries.
 import { newConv } from "./chats.js";
 import { complete } from "./backend.js";
 import { LEVEL_LABELS } from "./config.js";

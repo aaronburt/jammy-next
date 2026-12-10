@@ -1,6 +1,3 @@
-# The LLM proxy's routes. The workspace sends every request here (an OpenAI-style call naming a model), and the proxy
-# forwards it to the provider.
-#
 # This starting point sends any model name to ONE OpenAI-compatible endpoint, set in .env (LLM_API_BASE, LLM_API_KEY).
 # To use another provider, or several at once, add entries to model_list. See https://docs.litellm.ai/docs/providers
 # for each provider's model prefix and key, e.g.
@@ -25,6 +22,5 @@ model_list:
       api_base: os.environ/LLM_API_BASE
       api_key: os.environ/LLM_API_KEY
 
-# Provider errors such as rate limits are shown in Jammy as they come, so the proxy does not retry.
 router_settings:
   num_retries: 0

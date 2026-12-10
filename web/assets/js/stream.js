@@ -1,4 +1,3 @@
-// Reading a live reply from the Jammy server and turning its events into text, thinking and tools.
 import { EFFORT } from "./config.js";
 import { normalizeOutputs } from "./outputs.js";
 import { settings } from "./state.js";

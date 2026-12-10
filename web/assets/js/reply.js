@@ -1,4 +1,3 @@
-// Running a reply: queued and steering messages, building the request, and the reply's lifecycle.
 import { autosize, interrupt, updateSend } from "./composer.js";
 import { PROFILES, QUESTION_PROMPT, STEP_MARK } from "./config.js";
 import { input } from "./dom.js";
@@ -16,8 +15,6 @@ import { explainError, replayReply } from "./stream.js";
 import { privateKey, uid } from "./util.js";
 import { state } from "./state.js";
 
-// A reply takes one request per turn, so new messages wait in a tray and go out as ONE turn when the reply finishes, or
-// "Steer now" stops the reply, keeps what it had said and sends them straight away.
 const STEER_NOTE = "[I sent this while you were still working, so I interrupted you. Take it into account and carry on with the task.]\n\n";
 export function enqueue(text, refs) {
   const reply = activeReply();
@@ -49,7 +46,6 @@ export function renderQueue() {
   n.lastChild.title = "Stop the reply here and send these now (Ctrl+Enter)"; n.lastChild.onclick = steerNow;
   q.appendChild(n); column.appendChild(q);
 }
-// When a reply ends: send what's waiting (as one turn), or hand it back to the composer if the reply was stopped or failed
 function takeQueue(c, m, info) {
   const items = info.pending;
   if (!items.length) return false;
@@ -96,7 +92,6 @@ async function buildMessages(c, mood) {
   if (PROFILES[mood]) sys = (sys ? sys + "\n" : "") + PROFILES[mood];
   sys = (sys ? sys + "\n\n" : "") + QUESTION_PROMPT;
   if (sys) msgs.push({ role: "system", content: sys });
-  // Messages sent in a row (queued or steered) go out as one user turn
   let inUser = false, noted = false;
   c.messages.forEach((m) => {
     if (m.role === "user") {
@@ -133,9 +128,6 @@ export async function run(c, previous) {
   save(); renderHistory();
   if (state.activeId === c.id) { renderChat(); updateSend(); }
 
-  // Rendering a long reply re-renders all of its Markdown, so paint at most once a frame, and back off further when a
-  // paint is slow. Tool timings only change when a line ends or text follows a running tool, so the reply is
-  // re-parsed only then rather than on every token.
   let frame = 0, lastPaint = 0, paintCost = 0;
   const paint = () => {
     if (frame) return;
