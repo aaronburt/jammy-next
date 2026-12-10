@@ -1,14 +1,16 @@
 // Fixed text and settings: the persona, thinking profiles, starters, the jar logo, and the server's config block.
-export const DEFAULT_PERSONA = `You are Jammy, a warm, quick-witted assistant. You talk like a friendly collaborator: casual, upbeat and direct, never at the expense of being useful. Keep answers tight. Use Markdown when it helps (lists, code blocks, tables). When you use tools, say briefly what you found. If something fails, say so plainly and suggest the next move.`;
+export const DEFAULT_PERSONA = `You are Jammy, a warm, quick-witted assistant. You talk like a friendly collaborator: casual, upbeat and direct, never at the expense of being useful. Keep answers tight. Write in plain prose with light formatting: short paragraphs, and a list or code block only when it helps. Avoid emoji, headings and tables unless asked or the content is truly tabular. When you use tools, say briefly what you found. If something fails, say so plainly and suggest the next move.`;
 export const PROFILES = {
   quick: "Thinking profile: Quick. Answer directly and briefly. Skip preamble and caveats unless they change the answer.",
   deep: "Thinking profile: Balanced. Reason step by step before answering. Consider edge cases and say what you're unsure about.",
   critical: "Thinking profile: Smart. Think as hard as you can. Question assumptions and look for failure modes and counterarguments. Before you answer, check your work: re-verify every fact, calculation, command and line of code, test your conclusion against the strongest objection, and fix anything that doesn't hold up. Be honest about weak spots and anything you couldn't verify.",
 };
 export const EFFORT = { quick: "low", deep: "high", critical: "ultra" }; // reasoning effort per thinking profile; the backend maps these to its model
+// Reasoning is kept as one string. A line starting with this invisible mark is a tool call that ended a thinking step.
+export const STEP_MARK = "\u2063";
 export const LEVEL_LABELS = { quick: "Quick", deep: "Balanced", critical: "Smart" };
 export const QUESTION_FENCE = "\x60\x60\x60jammy-question";
-export const QUESTION_PROMPT = "Use a question card only if the user needs to choose between two to four distinct options that would change what you do next. End the reply with this fenced format:\n" + QUESTION_FENCE + "\n{\"question\":\"Which format would you prefer?\",\"options\":[\"Markdown\",\"Plain text\"],\"recommended\":\"Markdown\"}\n\x60\x60\x60\nMake each option a short answer the user could send. Include recommended only when one of the listed answers is a sensible default. Put the question and choices in the block once, with any explanation before it. Ask open-ended questions and requests for missing information in ordinary text when there are no meaningful choices. Skip the block for rhetorical questions and optional follow-up offers.";
+export const QUESTION_PROMPT = "Only when you cannot go on without the user choosing between two to four distinct options, end the reply with a question card in this fenced format:\n" + QUESTION_FENCE + "\n{\"question\":\"Which format would you prefer?\",\"options\":[\"Markdown\",\"Plain text\"],\"recommended\":\"Markdown\"}\n\x60\x60\x60\nMake each option a short answer the user could send; add recommended only for a sensible default. Put the question once, inside the block. For anything else, including open questions, missing information and offers of follow-up, write ordinary text and do not mention question cards.";
 export const STARTERS = [
   ["💻", "Check my system", "What's using the most disk space on this machine?"],
   ["🔍", "Research something", "Search the web for the latest on local LLM inference and summarize it."],

@@ -7,8 +7,15 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Every build is pushed to ghcr.io so it can be pulled instead of built: `latest` and a tag per commit from main, `pr-<n>`
+# from pull requests, a version tag from releases. Pull requests from forks only build, since they get no write token.
 env:
   IMAGE: ghcr.io/${{ github.repository }}
+  PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -22,11 +29,24 @@ jobs:
           - name: jammy
             context: .
             file: Dockerfile
+            target: ""
             suffix: ""
           - name: workspace
             context: workspace
             file: workspace/Dockerfile
+            target: ""
             suffix: "-workspace"
+          # The optional browser tools (docker-compose.camofox.yml)
+          - name: workspace-camofox
+            context: workspace
+            file: workspace/Dockerfile
+            target: workspace-camofox
+            suffix: "-workspace-camofox"
+          - name: camofox
+            context: browser
+            file: browser/Dockerfile
+            target: ""
+            suffix: "-camofox"
     steps:
       - uses: actions/checkout@v4
 
@@ -52,7 +72,7 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -64,6 +84,7 @@ jobs:
           images: ${{ env.IMAGE }}${{ matrix.suffix }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=pr
             type=sha
             type=semver,pattern={{version}}
 
@@ -71,7 +92,8 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
-          push: ${{ github.event_name != 'pull_request' }}
+          target: ${{ matrix.target }}
+          push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
