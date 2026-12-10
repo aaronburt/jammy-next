@@ -10,7 +10,7 @@ import { serveOutputs } from "./outputs.js";
 import { setJam, setPresence } from "./presence.js";
 import { renderApprovals } from "./approvals.js";
 import { renderShellJobs } from "./shell-jobs.js";
-import { active, activeReply, replies, settings } from "./state.js";
+import { active, activeReply, replies, settings, state } from "./state.js";
 import { esc, secs, uid } from "./util.js";
 
 export function msgEl(m, idx, conv) {
@@ -48,10 +48,35 @@ function thoughtSteps(reasoning) {
   return blocks.filter(Boolean);
 }
 
+// Long, sectioned answers fold down to their opening summary. A reply that streamed in this tab stays open.
+const streamed = new Set();
+function foldLong(md, m) {
+  const blocks = [...md.children];
+  const first = blocks.findIndex((b) => /^H[1-3]$/.test(b.tagName));
+  if (first < 1 || first > 2 || blocks.slice(0, first).some((b) => !/^(P|BLOCKQUOTE)$/.test(b.tagName))) return;
+  const total = md.textContent.length, lead = blocks.slice(0, first).reduce((n, b) => n + b.textContent.length, 0);
+  if (total < 1400 || blocks.length - first < 3 || lead > total * 0.4) return;
+  const key = "more:" + m.id;
+  const rest = document.createElement("div"); rest.className = "more";
+  rest.append(...blocks.slice(first));
+  const titles = [...rest.querySelectorAll(":scope > h1, :scope > h2, :scope > h3")].map((h) => h.textContent.trim()).slice(0, 4);
+  const button = document.createElement("button"); button.type = "button"; button.className = "more-toggle";
+  const set = (open) => {
+    md.classList.toggle("folded", !open); button.setAttribute("aria-expanded", String(open));
+    button.innerHTML = `${CHEV}<b></b><span></span>`;
+    button.querySelector("b").textContent = open ? "Show less" : "Show the full answer";
+    button.querySelector("span").textContent = open ? "" : titles.join(" · ");
+  };
+  button.onclick = () => { const open = md.classList.contains("folded"); openState.set(key, open); set(open); if (!open) md.scrollIntoView({ block: "nearest" }); };
+  md.append(rest, button);
+  set(isOpen(key, streamed.has(m.id) || state.searchHit === m.id));
+}
+
 export function fillBot(d, m, isLast) {
   renderShellJobs(d.querySelector(".shell-jobs"), m);
   const reply = activeReply();
   const live = reply?.msgId === m.id;
+  if (live) streamed.add(m.id);
   const partsEl = d.querySelector(".parts");
   const raw = m.content || "";
   const pendingReply = live || !!m.reply;
@@ -106,6 +131,10 @@ export function fillBot(d, m, isLast) {
     });
     partsEl.appendChild(list);
   });
+  if (!live) {
+    const kids = [...partsEl.children], answer = kids.filter((k) => k.classList.contains("md")).pop();
+    if (answer && !kids.slice(kids.indexOf(answer) + 1).some((k) => k.classList.contains("tools"))) foldLong(answer, m);
+  }
   if (thoughtBody && live && thoughtBody.clientHeight) thoughtBody.scrollTop = !kept || kept.end ? thoughtBody.scrollHeight : kept.top;
   const approvals = live ? reply.approvals : null;
   if (live && !approvals.size && (parts.length ? parts[parts.length - 1].type === "tools" : !thoughtBody)) { const t = document.createElement("div"); t.className = "typing"; t.setAttribute("aria-label", "Jammy is working"); t.innerHTML = "<i></i><i></i><i></i>"; partsEl.appendChild(t); }

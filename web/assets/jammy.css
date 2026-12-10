@@ -298,6 +298,15 @@ button { cursor: pointer; }
 .md .chip { --c: var(--muted); display: inline-flex; align-items: center; gap: .4em; padding: 1px 9px 1px 7px; border-radius: 99px; font: 500 12.5px/1.6 var(--f-body); white-space: nowrap; color: var(--c); background: color-mix(in oklch, var(--c) 13%, transparent); }
 .md .chip::before { content: ""; width: .5em; height: .5em; border-radius: 50%; background: currentColor; }
 .md .chip-ok { --c: var(--ok); } .md .chip-warn { --c: var(--warn); } .md .chip-err { --c: var(--err); }
+.md.folded > .more { display: none; }
+.md > .more > :last-child { margin-bottom: 0; }
+.more-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: .9em; padding: 9px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); color: var(--fg); font: 500 13.5px var(--f-body); text-align: left; cursor: pointer; }
+.more-toggle:hover { border-color: var(--accent); }
+.more-toggle .chev { color: var(--accent); flex: none; transition: transform .15s; }
+.more-toggle[aria-expanded="false"] .chev { transform: rotate(90deg); }
+.more-toggle[aria-expanded="true"] .chev { transform: rotate(-90deg); }
+.more-toggle b { font-weight: 600; flex: none; }
+.more-toggle span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .caret::after { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(var(--accent), var(--accent-2)); margin-left: 5px; animation: caret .9s ease-in-out infinite; }
 @keyframes caret { 50% { transform: scale(.55); opacity: .5; } }
