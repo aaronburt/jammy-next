@@ -93,12 +93,12 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 **Server-side chats and history**
 
-- [ ] [P10 Chats stored by the server (SQLite)](#p10-chats-stored-by-the-server-sqlite) · L
-- [ ] [P11 The page reads and writes server chats](#p11-the-page-reads-and-writes-server-chats) · M · after P10
+- [x] [P10 Chats stored by the server (SQLite)](#p10-chats-stored-by-the-server-sqlite) · L
+- [x] [P11 The page reads and writes server chats](#p11-the-page-reads-and-writes-server-chats) · M · after P10
 - [ ] [P12 The server builds each model request](#p12-the-server-builds-each-model-request) · M · after P10
 - [ ] [P13 Tool calls stay in context across turns](#p13-tool-calls-stay-in-context-across-turns) · M · after P10
 - [ ] [P14 History panel from the server](#p14-history-panel-from-the-server) · S · after P11
-- [ ] [P15 Generated files are saved with the message](#p15-generated-files-are-saved-with-the-message) · S · after P10
+- [x] [P15 Generated files are saved with the message](#p15-generated-files-are-saved-with-the-message) · S · after P10
 
 **Approvals and safety**
 
@@ -385,6 +385,15 @@ must own them. Old Jammy relied on Hermes's session store for this.
 **Done when:** Rust tests cover create, list, append, edit, delete and the finished-reply write; a reply started, then
 left with the browser closed, is in the database when it ends; the database survives `docker compose up -d`.
 
+**Built** (with P11 and P15): `server/src/chats.rs` and a migration in `store.rs`. The API is simpler than sketched
+above: the page writes a whole chat with `PUT /api/chats/<id>` and the revision it last read, the server refuses a
+stale write with the stored copy (409), and `GET /api/chats?since=<rev>` returns what changed; see
+[events.md](events.md#chats). Unknown chat and message fields go in a `meta` JSON column instead of fixed
+`settings_json`/`objective_json` columns. Attachments are keyed by the page's ref key with no `chat_id`; one no message
+refers to is swept after a week. A finished reply is written by the server only if the page hasn't saved it 15 seconds
+after it ends (`replies.rs` rebuilds the message from the replay log the way the page does). The `data` volume already
+existed for jobs; surviving `docker compose up -d` was not tried in Docker here.
+
 ### P11 The page reads and writes server chats
 
 **What:** Switch the page from IndexedDB to the P10 API, and move existing chats across once.
@@ -402,6 +411,13 @@ removed in a later release.
 **Done when:** a chat started on one device appears in History on another without a handoff link; existing chats
 appear after the first load with their attachments; deleting a chat deletes it on the server; if the server's store is
 unavailable the page shows a clear banner instead of serving chats from a local copy.
+
+**Built:** `web/assets/js/sync.js` loads chats, writes changed ones, and asks for changes every 20 seconds while the
+page is visible. The owner asked for the IndexedDB copy to be cleared after the move, so it is, but only once every
+chat is confirmed on the server; a failed move keeps it and tries again next load. Pins moved from `localStorage` to
+the chat (`pinned`). Small attachments go to `/api/attachments` instead of IndexedDB. The handoff link now carries only
+the chat id. Two devices writing one chat at once: a running reply keeps its copy, otherwise the server's copy wins
+and the page says so.
 
 ### P12 The server builds each model request
 
@@ -447,6 +463,10 @@ approval badges).
 **Done when:** a chat created by a job or Discord shows its source label; a reply finishing while the tab is hidden
 shows "new"; search finds text in messages that aren't loaded in the page.
 
+**Partly built** with P10: History shows the **Scheduled** and **Discord** source labels, and a reply finished while
+the tab was hidden (or by a job) shows "New reply" on every device. Left: search on the server (the page still searches
+the chats it has loaded, which today is all of them).
+
 ### P15 Generated files are saved with the message
 
 **What:** The list of files a reply produced arrives in the reply's terminal event and is stored only in the browser.
@@ -457,6 +477,9 @@ Store it with the message on the server so the files show in every browser and i
 
 **Done when:** a reply's files show after reload, on another device, and for replies that finished with no browser
 open; downloads keep the existing size and type limits in `server/src/outputs.rs`.
+
+**Built** with P10: the page saves `outputs` with the message as before, which now lands on the server, and the
+server's own finished-reply write takes the manifest from the reply's last event.
 
 ## Approvals and safety
 
@@ -627,9 +650,10 @@ API: `GET/POST /api/jobs`, `PATCH/DELETE /api/jobs/<id>`, `POST /api/jobs/<id>/r
 and `/runs/<run>`; see [events.md](events.md#scheduled-jobs). Because chats are still in the browser (P10), a run is
 **not** yet a chat on the server: the Jobs panel's **Open result** copies it into the browser as a chat.
 
-**Follow-up when P10 and P12 land:** a run should append the prompt and the reply to a server chat with source
-"Scheduled" (a nullable `chat_id` on `runs`, and the job's optional `target` chat), build its request in
-`request.rs`, and the panel's **Open result** becomes "Open chat". Then P14 shows the source label in History.
+**Follow-up done with P10:** each job has a chat (`jobs.chat_id`, and `runs.chat_id`) with source `scheduled`; a run
+appends its prompt and reply to it and marks it unread, the panel's button is **Open chat**, and History shows a
+**Scheduled** label. Still open with P12: building a run's request in `request.rs` (a run still sends only its prompt,
+not the chat so far).
 
 **Done when:** tests cover next-run calculation across DST, a missed run while the server was down runs once on
 start (not once per missed slot), and two runs of the same job never overlap; a job's result is a normal chat in

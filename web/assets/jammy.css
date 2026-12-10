@@ -144,8 +144,9 @@ button { cursor: pointer; }
 .conv { display: flex; align-items: center; gap: 8px; border-radius: 11px; padding: 8px 10px; border: 0; background: none; text-align: left; width: 100%; color: var(--fg); }
 .conv-label { flex: 1; min-width: 0; }
 .conv .t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-.conv .activity { display: inline-block; margin-block-start: 3px; padding: 2px 6px; border-radius: 8px; background: var(--accent-soft); color: var(--fg); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.conv .activity { display: inline-block; margin-block-start: 3px; margin-inline-end: 4px; padding: 2px 6px; border-radius: 8px; background: var(--accent-soft); color: var(--fg); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .conv .activity.attention { border: 1px solid var(--accent); }
+.conv .source { display: inline-block; margin-block-start: 3px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .conv-match { margin-inline-start: 10px; padding: 6px 9px; text-align: start; border: 0; border-inline-start: 2px solid var(--line); background: none; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .conv-match:hover { background: var(--accent-soft); color: var(--fg); }
 .conv-match mark { background: var(--accent-soft); color: var(--fg); font-weight: 650; }

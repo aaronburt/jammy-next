@@ -26,6 +26,12 @@ The last replay record has type `done`, `error`, or `stopped` and includes the e
 available, a successful `done` record includes the file manifest in `outputs`. An `error` record includes
 `code` and `message`.
 
+The page starts a reply with `POST /api/reply` (header `X-Jammy-Reply`, a fresh 32-hex id), sending the request with
+`chat_id` and `message_id` naming the stored chat and the assistant message that waits for the reply (the message
+carries the same id in `reply`). When the reply ends, the server waits 15 seconds for the page to save the finished
+message; if the stored message still carries the reply's id after that, the server rebuilds the message from the replay
+log, the way the page would, and writes it into the chat itself. So a reply finished with no browser open is saved.
+
 The page answers an `approval` with `POST /api/reply/approval` (header `X-Jammy-Reply`, body `{"id", "choice"}` where
 `choice` is `once` or `deny`). It returns 204 when the answer reached the run, 410 when the request was already answered
 or expired (or the reply has ended) and 404 for an unknown reply. The server passes it to the workspace's
@@ -81,3 +87,35 @@ The page uses `/api/jobs`; the agent's tools use the same routes at `/internal/j
 | `GET /jobs/<id>/runs/<run>` | One run with its `content`, `error` and `outputs`. |
 
 The workspace tools are `schedule_job`, `list_jobs` and `cancel_job` (see `workspace/sidecar/jobs.py`).
+
+Each job has a chat (`chat_id` on the job and on each run) with source `scheduled`. When a run ends, the server adds
+the prompt and what came back (the answer, the error or the stop, and the generated files) to the end of that chat and
+marks it unread, so runs show in History with a **Scheduled** label. The chat is made on the first run, and again if it
+was deleted. Runs from before chats were stored on the server have no chat; the Jobs tab copies one into a new chat.
+
+## Chats
+
+Chats are stored by the `jammy` server in the same SQLite database (`JAMMY_DATA_DIR/jammy.db`, tables `chats`,
+`messages` and `attachments`). The page sends and receives a chat in its own shape: `{id, title, created, updated,
+source, pinned, messages: [{id, role, content, t, refs?, ...}]}`, times in milliseconds. Fields the server doesn't use
+(reasoning, tool timings and details, outputs, follow-ups, `unreadReply`…) are kept as they are.
+
+Every write gives the chat a new revision (`rev`), counted across all chats.
+
+| Route | Meaning |
+| --- | --- |
+| `GET /api/chats?since=<rev>` | `{rev, ids, chats}`: the newest revision, every chat id, and the full chats written after `since` (all of them for `since=0`). A chat missing from `ids` was deleted. |
+| `GET /api/chats/<id>` | One chat with its `rev`. |
+| `PUT /api/chats/<id>` | `{"base": <rev or null>, "chat": {...}}` stores the whole chat. `base` is the revision the writer last read, or `null` to create it. 200 `{rev}`; 409 `{error, chat}` if it changed since `base` (the stored copy is returned); 410 if it was deleted; 400 `{error}` for a bad chat. |
+| `DELETE /api/chats/<id>` | Delete the chat and its messages. |
+| `PUT /api/attachments/<key>` | Save a small attachment (an image as a `data:` URL, or UTF-8 text; up to 6 MiB) under a 32-hex key. 201, 204 if it is already saved, 409 if the key holds something else. |
+| `GET /api/attachments/<key>` | The attachment as text. |
+
+Attachments are kept while a message refers to them (`refs[].key`); one nothing refers to is deleted a week after it
+was saved, so a draft keeps its files. Large and binary files go to `/api/uploads` as before.
+
+Without `JAMMY_DATA_DIR` these routes answer 503 with an `error` that says so, and the page shows it in a banner.
+
+The page loads every chat when it opens, then asks for the chats changed since its last look every 20 seconds while it
+is visible and when it becomes visible again. It writes each chat it changed. When two devices change the same chat at
+once, the one with a reply running keeps its copy; otherwise the page takes the server's copy and says so.

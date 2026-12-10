@@ -3,12 +3,12 @@ import { normalizeOutputs } from "./outputs.js";
 import { settings } from "./state.js";
 import { esc, isPrivateKey } from "./util.js";
 
-function chatRequest(messages, signal, mood, chatId) {
+function chatRequest(messages, signal, mood, chatId, messageId) {
   const effort = EFFORT[mood] || "low";
   return {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), chat_id: chatId, messages, stream: true, reasoning_effort: effort }),
+    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), chat_id: chatId, message_id: messageId, messages, stream: true, reasoning_effort: effort }),
   };
 }
 
@@ -31,7 +31,7 @@ export async function replayReply(m, messages, info, push, sink) {
     if (messages) {
       const start = new AbortController();
       const timer = setTimeout(() => start.abort(), 30000);
-      const init = chatRequest(messages, start.signal, info.mood, info.convId);
+      const init = chatRequest(messages, start.signal, info.mood, info.convId, info.msgId);
       Object.assign(init.headers, headers);
       let response;
       try { response = await fetch(path, init).catch(() => null); }

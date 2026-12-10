@@ -1,5 +1,6 @@
 import { DEFAULT_PERSONA, PREVIOUS_PERSONAS } from "./config.js";
-import { storageFailed, store, writeChats } from "./storage.js";
+import { store } from "./storage.js";
+import { saveChats } from "./sync.js";
 
 export let settings = Object.assign({
   model: "",
@@ -26,5 +27,5 @@ export const state = {
 };
 export const replies = new Map();
 export const activeReply = () => replies.get(state.activeId);
-export const save = () => { writeChats(state.convs).catch(() => storageFailed("Jammy couldn't save your chats in this browser. Recent changes will be lost if you reload.")); };
+export const save = () => saveChats();
 export const active = () => state.convs.find((c) => c.id === state.activeId) || null;

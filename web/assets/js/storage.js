@@ -1,19 +1,25 @@
 import { $ } from "./util.js";
 
-let storageWarning = "";
-export function storageFailed(message) {
-  if (storageWarning) return;
-  storageWarning = message;
-  renderStorageWarning();
+// One banner at a time; a newer problem replaces an older one, and each problem clears only its own banner.
+let banner = null;
+export function showBanner(key, title, message) {
+  banner = { key, title, message };
+  renderBanner();
 }
-function renderStorageWarning() {
+export function clearBanner(key) {
+  if (banner?.key !== key) return;
+  banner = null;
+  renderBanner();
+}
+export const storageFailed = (message) => showBanner("browser", "Not saved. ", message);
+function renderBanner() {
   const slot = $("bannerSlot"); slot.replaceChildren();
-  if (!storageWarning) return;
+  if (!banner) return;
   const box = document.createElement("div"); box.className = "banner"; box.setAttribute("role", "alert");
-  const text = document.createElement("span"); const title = document.createElement("b"); title.textContent = "Not saved. ";
-  text.append(title, storageWarning);
+  const text = document.createElement("span"); const title = document.createElement("b"); title.textContent = banner.title;
+  text.append(title, banner.message);
   const close = document.createElement("button"); close.type = "button"; close.textContent = "✕"; close.setAttribute("aria-label", "Dismiss");
-  close.onclick = () => { storageWarning = ""; renderStorageWarning(); };
+  close.onclick = () => { banner = null; renderBanner(); };
   box.append(text, close); slot.append(box);
 }
 export const store = {
@@ -23,6 +29,8 @@ export const store = {
     catch { storageFailed("This browser's storage is full or turned off, so some changes weren't saved."); }
   },
 };
+
+// Chats used to live in this IndexedDB database. It is only read now, once, to move them to the server (sync.js).
 let jammyDb;
 function openDb() {
   return jammyDb ||= new Promise((resolve, reject) => {
@@ -45,26 +53,4 @@ export async function idb(storeName, mode, useStore) {
     const requests = [].concat(useStore(tx.objectStore(storeName)));
     tx.oncomplete = () => resolve(requests.map((request) => request.result));
   });
-}
-export let chatStorage = "idb";
-export async function loadChats() {
-  try {
-    const [saved] = await idb("state", "readonly", (s) => s.get("convs"));
-    if (typeof saved === "string") return JSON.parse(saved);
-    const legacy = localStorage.getItem("jammy:convs");
-    if (legacy) await idb("state", "readwrite", (s) => s.put(legacy, "convs"));
-    localStorage.removeItem("jammy:convs");
-    return legacy ? JSON.parse(legacy) : [];
-  } catch {
-    chatStorage = "local";
-    return store.get("convs", []);
-  }
-}
-export function writeChats(list) {
-  const json = JSON.stringify(list);
-  if (chatStorage === "local") {
-    try { localStorage.setItem("jammy:convs", json); return Promise.resolve(); }
-    catch (err) { return Promise.reject(err); }
-  }
-  return idb("state", "readwrite", (s) => s.put(json, "convs"));
 }

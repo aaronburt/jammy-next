@@ -48,6 +48,32 @@ const MIGRATIONS: &[&str] = &[
         error TEXT,
         created INTEGER NOT NULL
     );",
+    "CREATE TABLE chats (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        created INTEGER NOT NULL,
+        updated INTEGER NOT NULL,
+        source TEXT NOT NULL DEFAULT 'jammy',
+        pinned INTEGER NOT NULL DEFAULT 0,
+        rev INTEGER NOT NULL,
+        meta TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX chats_by_rev ON chats (rev);
+    CREATE TABLE messages (
+        chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        refs TEXT,
+        meta TEXT NOT NULL DEFAULT '{}',
+        created INTEGER NOT NULL,
+        PRIMARY KEY (chat_id, seq)
+    );
+    CREATE INDEX messages_by_id ON messages (chat_id, id);
+    CREATE TABLE attachments (id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL);
+    ALTER TABLE jobs ADD COLUMN chat_id TEXT;
+    ALTER TABLE runs ADD COLUMN chat_id TEXT;",
 ];
 
 pub struct Store(Mutex<Connection>);

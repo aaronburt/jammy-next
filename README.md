@@ -20,7 +20,7 @@ Jammy is a chat window with a jam-jar personality. Behind it, a Pydantic AI agen
 
 It runs as three small containers, talks to any OpenAI-compatible endpoint (or Anthropic, Gemini, a local model and so on, through [LiteLLM](https://docs.litellm.ai/)), and needs no build step: pull the images, fill in `.env`, start it.
 
-> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals, MCP servers and optional browser tools. Not built yet: server-side chats (history lives in your browser for now), Discord and compaction. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals, MCP servers and optional browser tools. Not built yet: Discord and compaction. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
 ## Contents
 
@@ -69,12 +69,12 @@ Optional, off until you turn it on. Press the shield in the composer (or use Set
 <td colspan="2" valign="top">
 
 **Scheduled jobs**<br>
-Run a prompt on a cron schedule with nobody watching. Add, edit, pause, run and stop jobs from the **Scheduled jobs** tab in the sidebar (the clock), use **Schedule…** on a saved task, or just ask: *"every weekday at 9, check the backups"*. The server keeps each job's last 20 runs, and **Open result** turns one into a chat. [Details](docs/events.md#scheduled-jobs).
+Run a prompt on a cron schedule with nobody watching. Add, edit, pause, run and stop jobs from the **Scheduled jobs** tab in the sidebar (the clock), use **Schedule…** on a saved task, or just ask: *"every weekday at 9, check the backups"*. Each run is added to the job's own chat, which shows in History with a **Scheduled** label (**Open chat** goes straight to it). [Details](docs/events.md#scheduled-jobs).
 
 </td>
 </tr>
 <tr>
-<td colspan="2" align="center"><img src="docs/images/jobs.png" alt="The Scheduled jobs tab: three jobs with next and last run times and Open result, Run now, Pause, Edit and Delete buttons, and a form for a new job" width="720"></td>
+<td colspan="2" align="center"><img src="docs/images/jobs.png" alt="The Scheduled jobs tab: three jobs with next and last run times and Open chat, Run now, Pause, Edit and Delete buttons, a form for a new job, and History showing the jobs' chats with a Scheduled label" width="720"></td>
 </tr>
 <tr>
 <td colspan="2" valign="top">
@@ -92,9 +92,9 @@ Give Jammy more tools from any MCP server: your smart home, calendar, code host 
 And the rest:
 
 - **Memory.** The agent saves facts with `remember`, looks them up with `recall` and drops them with `forget`. They're plain markdown files in a volume, so you can read or edit them, and the agent sees an index of them on every turn.
-- **Live replies that survive a closed tab.** Replies run on the server and catch up when the browser comes back. Several chats can have replies running at once.
-- **Continue on another device.** A link in the chat header hands the chat, its attachments and any live reply to another browser (valid for 10 minutes, one claim each).
-- **Chats in your browser.** History with pinning and message search, drafts, **Branch here**, `@` to attach an earlier chat, saved tasks and **Start fresh with a summary**.
+- **Live replies that survive a closed tab.** Replies run on the server and catch up when the browser comes back. A reply that finishes with every tab closed is saved by the server. Several chats can have replies running at once.
+- **Chats on the server.** Every browser sees the same History, with pinning and message search, plus **Branch here**, `@` to attach an earlier chat, saved tasks and **Start fresh with a summary**. Drafts stay in the browser you typed them in. Chats saved in a browser by an older version move to the server the first time it opens. [Details](docs/events.md#chats).
+- **Continue on another device.** Chats are already everywhere; a link in the chat header opens this one, and any live reply, on another device (valid for 10 minutes, one claim each).
 - **Files in and out.** Attach text, images or anything else up to 512 MiB (the agent finds it under `/uploads`), and download or preview what it makes: PDFs, images and text.
 - **Question cards, follow-ups and reply actions.** Tap an option when Jammy offers choices, pick a suggested follow-up, or download, quote and save code from a reply.
 - **Optional browser tools.** Add the Camofox container and Jammy can read public pages, follow links and attach screenshots.

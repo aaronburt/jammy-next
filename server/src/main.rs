@@ -1,6 +1,7 @@
 #[macro_use]
 extern crate rocket;
 
+mod chats;
 mod handoff;
 mod jobs;
 mod mcp;
@@ -139,7 +140,10 @@ fn rocket() -> _ {
         .manage(mcp)
         .mount("/api/mcp", routes![mcp::list, mcp::create, mcp::update, mcp::remove, mcp::test])
         .mount("/api/shell-jobs", routes![workspace::read_shell_job, workspace::cancel_shell_job])
-        .manage(replies::Replies::default())
+        .manage(chats::Chats::new(store.clone()))
+        .mount("/api/chats", routes![chats::index, chats::read, chats::write, chats::remove])
+        .mount("/api/attachments", routes![chats::attachment, chats::save_attachment])
+        .manage(replies::Replies::new(store.clone()))
         .mount("/api/reply", routes![replies::start, replies::read, replies::stop, replies::approve])
         .mount("/api/outputs", routes![outputs::download])
         .mount("/api/uploads", routes![uploads::upload, uploads::remove])
