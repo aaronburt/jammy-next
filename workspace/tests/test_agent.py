@@ -1,10 +1,12 @@
 import json
+import os
 import shlex
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from pydantic_ai import ModelHTTPError
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolReturnPart
@@ -12,7 +14,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, DeltaToolC
 from starlette.testclient import TestClient
 
 from sidecar import agent as agent_module
-from sidecar.agent import BadRequest, build_agent, parse_request, stream_reply
+from sidecar.agent import BadRequest, build_agent, parse_request, run_context, stream_reply
 from sidecar.memory import Memory
 from sidecar.server import create_app
 
@@ -130,6 +132,21 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Be Jammy.", instructions)
         self.assertIn("- user-name: The user's name", instructions)
         self.assertIn("passwordless sudo", instructions)
+
+    async def test_the_date_and_model_are_in_the_instructions_so_the_agent_need_not_look_them_up(self):
+        model, seen = scripted("ok")
+        await collect(build_agent(model), self.memory, [{"role": "user", "content": "hi"}])
+        instructions = seen[0][1].instructions
+        self.assertRegex(instructions, r"Right now it is \w+ \d{1,2} \w+ \d{4}, \d\d:\d\d \(")
+        self.assertIn("You run on the model `function:", instructions)
+
+    def test_run_context_formats_the_time_and_zone(self):
+        from datetime import datetime, timezone
+        with mock.patch.dict(os.environ, {"TZ": "Europe/London"}):
+            text = run_context("opencode-go/glm", datetime(2026, 12, 10, 11, 31, tzinfo=timezone.utc))
+        self.assertIn("Right now it is Thursday 10 December 2026, 11:31 (Europe/London, UTC+00:00).", text)
+        self.assertIn("`opencode-go/glm`", text)
+        self.assertNotIn("`", run_context(None))
 
     async def test_remember_and_recall_use_the_memory_folder(self):
         model, _ = scripted(

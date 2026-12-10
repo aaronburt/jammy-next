@@ -96,9 +96,12 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
         model, seen = scripted("Hi")
         await stream_reply_all(build_agent(model, scheduler=self.scheduler), self.memory, scheduling=True)
         self.assertIn("schedule_job", seen[0][1].instructions)
+        self.assertIn("Saved tasks", seen[0][1].instructions)
+        self.assertIn("Right now it is", seen[0][1].instructions)
         model, seen = scripted("Hi")
         await stream_reply_all(build_agent(model), self.memory)
         self.assertNotIn("schedule_job", seen[0][1].instructions)
+        self.assertNotIn("Saved tasks", seen[0][1].instructions)
         self.assertNotIn("schedule_job", {tool.name for tool in seen[0][1].function_tools})
 
     async def test_a_refused_job_comes_back_to_the_model_with_the_reason_and_a_dead_server_fails_the_tool(self):

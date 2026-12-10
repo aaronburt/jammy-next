@@ -31,10 +31,12 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             {"ok": True},
             {"ok": True},
             BinaryContent(data=screenshot, media_type="image/png"),
+            BinaryContent(data=screenshot, media_type="image/png"),
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             browser.output_dir = path / "output"
+            browser.scratch_dir = path / "scratch"
             memory = Memory(path / "memory")
             model, seen = scripted(
                 ("browser_open", {"url": "https://example.org"}),
@@ -42,6 +44,7 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
                 ("browser_click", {"tab_id": "tab-1", "ref": "e1"}),
                 ("browser_click", {"tab_id": "tab-1", "ref": "e2", "role": "button"}),
                 ("browser_screenshot", {"tab_id": "tab-1"}),
+                ("browser_screenshot", {"tab_id": "tab-1", "deliver": True}),
                 "Screenshot saved.",
             )
             agent = build_agent(model, browser=browser)
@@ -54,7 +57,9 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls[3].args, ("camofox_click", {"tabId": "tab-1", "ref": "e2", "expected_role": "button"}))
             result = [data for event, data in out if event == "tool.end"]
             self.assertEqual(json.loads(result[1]["output"])["snapshot"], "- link [ref=e1]")
-            self.assertEqual(next(browser.output_dir.glob("screenshot-*.png")).read_bytes(), screenshot)
+            # Only the call with deliver=true lands in the generated-file folder that Jammy attaches to the reply.
+            self.assertEqual([f.read_bytes() for f in browser.output_dir.glob("screenshot-*.png")], [screenshot])
+            self.assertEqual([f.read_bytes() for f in browser.scratch_dir.glob("screenshot-*.png")], [screenshot])
             self.assertEqual(out[-1], ("done", {}))
 
     async def test_a_missing_browser_is_reported_without_exposing_the_backend_error(self):

@@ -5,7 +5,7 @@
 # Each service lists the variables it needs, so a secret reaches only the container that uses it.
 services:
   jammy:
-    image: ghcr.io/aaronburt/jammy-next:latest
+    image: ghcr.io/aaronburt/jammy-next:${JAMMY_TAG:-latest}
     pull_policy: always
     container_name: jammy
     restart: unless-stopped
@@ -32,7 +32,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   workspace:
-    image: ghcr.io/aaronburt/jammy-next-workspace:latest
+    image: ghcr.io/aaronburt/jammy-next-workspace:${JAMMY_TAG:-latest}
     pull_policy: always
     container_name: jammy-workspace
     restart: unless-stopped
