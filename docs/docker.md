@@ -63,18 +63,18 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 To update the published images: `docker compose pull && docker compose up -d`.
 
-Open http://localhost:8080.
+Open http://localhost:8080. It asks for a password: set `JAMMY_PASSWORD` in `.env` first (see [Sign-in](#sign-in)).
 
 Settings come from `.env`, never the page. After editing `.env`, run
 `docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` (starts with `sk-`),
-`LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`. Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
+`LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`, plus one way to [sign in](#sign-in) (`JAMMY_PASSWORD` for most). Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
 UTC), the zone the agent reports for the current time and scheduled jobs use; `SHELL_RISK` and `RISK_MODEL_NAME`
-([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` (see [Attached files](#attached-files)); and
+([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` and `JAMMY_UPLOAD_KEEP_DAYS` (see [Attached files](#attached-files)); and
 `CAMOFOX_ACCESS_KEY` for the [browser tools](#browser-tools). See `.env.example`.
 
 After changing anything in `web/`, rebuild with the two-file command above. To
 work on the page without rebuilding, run the server from `server/` with
-`JAMMY_WEB=../web cargo run` and reload the browser after each change. Without
+`JAMMY_WEB=../web JAMMY_AUTH=off cargo run` and reload the browser after each change. Without
 `WORKSPACE_URL` that server has no backend, so replies end with an error saying so.
 
 ### Update from Settings
@@ -262,16 +262,24 @@ Scheduled jobs use the same servers, but a call that would need approval is refu
 
 The workspace has four volumes. `workspace` (`/workspace`) is the agent's working folder. `home` (`/home/agent`)
 keeps tools installed with `npm -g` and similar. `memory` (`/memory`) holds the agent's notes.
-`files` (`/files`) is where it puts files for you to download. Packages installed with `apt` live in the
-container itself: they survive restarts and `docker compose up -d`, but not recreating the container, for example
-after pulling a new workspace image. Ask the agent to reinstall, or add them to `workspace/Dockerfile`.
+`files` (`/files`) is where it puts files for you to download.
+
+**Installed packages survive rebuilds.** `apt`, `apt-get`, `pip` and `pip3` in the workspace are small wrappers
+(`workspace/bin/jammy-packages`) that run the real command and, when it succeeds, note what was installed or removed
+in `/home/agent/.jammy/apt-packages.txt` and `pip-packages.txt` on the `home` volume. When the container starts, it
+reinstalls anything on those lists that is missing, so packages come back after pulling a new workspace image or
+`docker compose up -d --force-recreate workspace`. Nothing is installed when everything is already there, and with no
+lists start-up is unchanged. The lists are plain text: delete a line to stop reinstalling a package, for example
+`docker compose exec workspace nano /home/agent/.jammy/apt-packages.txt`. Only installs by name are recorded; local
+`.deb` and wheel files, `pip install -r`, `python -m pip` and `uv pip` are not. A package that can no longer be
+installed is reported in `docker compose logs workspace` on each start until its line is removed.
 
 The image comes with a general-purpose toolkit so the agent rarely has to install anything: git, curl, wget, jq,
 ripgrep, sqlite3, rsync, ssh, dig, ping, tree, htop, nano and vi, zip, 7z, ffmpeg, ImageMagick, pandoc, poppler,
 build tools, and Node 22 with npm. Python is a venv at `/opt/venv` (first on `PATH`) with pip, uv, requests,
 beautifulsoup4, lxml, pyyaml, pandas, numpy, matplotlib, openpyxl, pillow and pypdf. Add to the apt list in
-`workspace/Dockerfile` or to `workspace/tools-requirements.txt` to change the defaults. `pip install` inside the venv
-lasts until the container is recreated, like apt.
+`workspace/Dockerfile` or to `workspace/tools-requirements.txt` to change the defaults. `pip install` goes into that
+venv and is reinstalled on rebuild like apt.
 
 **Memory** is one markdown file per memory in `/memory`, plus an `index.md` listing them. The agent sees the index
 on every turn, saves facts with `remember`, opens one with `recall` and deletes with `forget`. The files are plain,
@@ -307,17 +315,54 @@ else, such as a `.jar`, a PDF, a zip or a long log, is sent to Jammy, saved in t
 your message by its path, for example `/uploads/<id>/berkbrain-0.4.0.jar`. The agent opens it with its shell. The
 workspace mounts the volume read-only, so the agent copies a file before changing it. One file can be up to 512 MiB;
 change that with `JAMMY_UPLOAD_LIMIT_MIB` in `.env`. Without `JAMMY_UPLOADS_DIR` the old 64 KiB and 4 MiB limits
-apply. Files stay until you delete them: `docker compose exec workspace ls /uploads`, and the files of one
-attachment are in one folder, which you can remove from the Jammy container with
-`docker compose exec jammy rm -r /uploads/<id>`.
+apply.
+
+The **Uploaded files** tab (the folder in the side bar) lists what is in the volume, how much room it takes and which
+chats mention each file, and deletes files. Jammy also deletes a file no saved chat mentions once it is older than
+`JAMMY_UPLOAD_KEEP_DAYS` (default 7; `0` turns this off), checking every hour. A file a chat still mentions is never
+deleted on its own, so the agent can open it when you come back to that chat; after you delete a chat, its files go at
+the next check once they are that old. Files in a draft you haven't sent are kept while you open Jammy now and then.
+The first check after updating to this version waits one keep period, so browsers have time to move their older chats
+to the server first. Unfinished uploads are deleted after a day. Without `JAMMY_DATA_DIR` Jammy can't tell which chats
+mention a file, so it deletes them only when you do. Each attachment is one folder, so
+`docker compose exec jammy rm -r /uploads/<id>` works too.
+
+## Sign-in
+
+The agent runs commands with `sudo` in the workspace, so anyone who can open the page can drive that container and
+spend your model quota. Jammy therefore stays locked until you choose how to sign in, in `.env`:
+
+| Setting | What it does |
+| --- | --- |
+| `JAMMY_PASSWORD=…` | A sign-in page asks for this password (12 characters or more). Most people want this. |
+| `JAMMY_AUTH_PROXY_HEADER=Remote-User` | Trust a reverse proxy that signs people in: any request carrying this header, with any value, is let in. |
+| `JAMMY_AUTH=off` | No sign-in, for a Jammy only you can reach (the default `127.0.0.1` binding, or Tailscale). |
+
+With none set, every page shows how to set a password. Run `docker compose up -d` after changing them.
+
+**Password.** Signing in sets an `HttpOnly`, `SameSite=Lax` cookie that lasts 30 days. It is `Secure` when your proxy
+sends `X-Forwarded-Proto: https` (Caddy, Traefik and most nginx setups do); force it either way with
+`JAMMY_COOKIE_SECURE=true` or `false`. The server keeps only a hash of each session, in its SQLite database, so a
+restart or an app update doesn't sign you out. **Sign out** in Settings ends this browser's session; changing
+`JAMMY_PASSWORD` ends every session. After 5 wrong passwords from one address in 15 minutes, or 30 from anywhere, the
+sign-in page refuses tries until the window passes. Browsers that are already signed in keep working meanwhile.
+
+**Reverse-proxy sign-in.** If you already put Jammy behind Authelia, Authentik, oauth2-proxy or Cloudflare Access, set
+`JAMMY_AUTH_PROXY_HEADER` to the header it adds for the signed-in user (`Remote-User`, `X-Forwarded-User`,
+`Cf-Access-Authenticated-User-Email`, …). Jammy doesn't check the value, so this is only safe when Jammy's port can't
+be reached except through that proxy: keep the `127.0.0.1` port binding with the proxy on the same host, and make the
+proxy overwrite the header rather than pass on one the browser sent. You can set a password as well; either then
+lets you in.
+
+What sign-in covers: the page and every `/api` route. Not covered: `/healthz` for the health check, `/assets/*` (the
+page's own scripts and styles, which hold nothing private), and `/internal/*`, which only the workspace calls, with
+`WORKSPACE_TOKEN`. Requests that change something from another site are refused whatever the sign-in
+(`Sec-Fetch-Site`).
 
 ## Security
 
-Jammy has no login of its own. The compose file binds to `127.0.0.1` only. If you
-open it to your network or put it behind a domain, add a login in front (your reverse
-proxy's auth, Cloudflare Access, Tailscale, etc.). The agent runs commands with `sudo`
-in the workspace, so anyone who can open the page can drive that container and spend your model quota.
-The workspace and proxy ports are not published; keep it that way.
+See [Sign-in](#sign-in) first. The compose file binds to `127.0.0.1` only; put a reverse proxy with TLS in front before
+opening Jammy to a network. The workspace and proxy ports are not published; keep it that way.
 
 ## What the server does
 
@@ -325,6 +370,9 @@ The workspace and proxy ports are not published; keep it that way.
   server starts (whether a backend is configured and whether app updates are
   enabled). It refuses to start if the page has no config block. `/assets/*`
   serves the page's scripts, styles and fonts.
+- `GET /login` serves the sign-in page; `POST /api/login` and `POST /api/logout` sign in and out. Everything else
+  except `/healthz`, `/assets/*` and `/internal/*` needs a session (see [Sign-in](#sign-in)): the page is sent to
+  `/login`, and API calls get a 401 with `X-Jammy-Login: required`, which sends an open page back to sign in.
 - Every response carries a Content Security Policy that only allows the
   page's own scripts, styles and fonts, and connections back to this server.
 - The Jammy page starts live replies through `/api/reply`. The server keeps each
