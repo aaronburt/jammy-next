@@ -49,9 +49,15 @@ The first time, GitHub keeps a new package private: on github.com open your prof
 
 ## Prebuilt image
 
-Every push to `main` builds both images in GitHub Actions and publishes them to
-`ghcr.io/aaronburt/jammy-next` and `ghcr.io/aaronburt/jammy-next-workspace` (`latest`, plus a tag per commit
-and per `v*` release). `docker-compose.yml` uses them.
+GitHub Actions builds and publishes the images to `ghcr.io/aaronburt/jammy-next` and
+`ghcr.io/aaronburt/jammy-next-workspace`, plus `-workspace-camofox` and `-camofox` for the optional
+[browser tools](docs/docker.md#browser-tools). Every push to `main` publishes `latest` and a tag per commit, a `v*`
+release publishes its version, and a pull request from this repository publishes `pr-<number>`. `docker-compose.yml`
+uses them. To try a pull request without building anything:
+
+```sh
+JAMMY_TAG=pr-10 docker compose pull && JAMMY_TAG=pr-10 docker compose up -d
+```
 
 Never commit `.env`.
 

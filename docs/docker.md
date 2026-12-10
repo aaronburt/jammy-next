@@ -126,7 +126,13 @@ and HTTPS pages, read their accessibility snapshots, click links and buttons, an
 Generate a random `CAMOFOX_ACCESS_KEY` in `.env` and then start the browser-enabled configuration:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.camofox.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
+```
+
+This pulls the published `jammy-next-workspace-camofox` and `jammy-next-camofox` images. To build them from source:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.camofox.yml -f docker-compose.camofox.build.yml up -d --build
 ```
 
 The Camofox API is reachable by the workspace on the Docker network. Cookies and tabs are temporary. Restarting
