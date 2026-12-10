@@ -37,9 +37,6 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=20s CMD curl -fsS http://
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/jammy-workspace"]
 
 FROM workspace-base AS workspace-camofox
-USER root
 COPY --from=camofox-adapter /opt/camofox /opt/camofox
-RUN /opt/sidecar/bin/pip install --no-cache-dir 'pydantic-ai-slim[openai,mcp]>=2,<3'
-USER agent
 
 FROM workspace-base AS workspace

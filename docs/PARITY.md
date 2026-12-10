@@ -87,7 +87,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 - [ ] [P7 Keep apt-installed packages when the workspace is recreated](#p7-keep-apt-installed-packages-when-the-workspace-is-recreated) · S
 - [ ] [P8 App updates update every container](#p8-app-updates-update-every-container) · M · after P7
-- [ ] [P9 MCP tools](#p9-mcp-tools) · M
+- [x] [P9 MCP tools](#p9-mcp-tools) · M
 - [x] [P31 Background shell commands](#p31-background-shell-commands) · S
 - [x] [P32 Optional browser tools](#p32-optional-browser-tools) · S
 
@@ -325,6 +325,18 @@ volume, never `.env` of the jammy container).
 that fails to start produces one clear tool error and doesn't break replies; tool names are prefixed by server so two
 servers can't collide. Once P16 lands, MCP tools go through the safety policy.
 
+**Built as (differs from the plan above):** the owner asked for an MCP tab in the page rather than a config file. The
+`jammy` server keeps the list in its SQLite database (`server/src/mcp.rs`, `/api/mcp`), with header and environment
+values stored there and never sent back to the page, and adds the enabled servers to every reply and job run as
+`mcp_servers` (the page can't add its own). The sidecar (`workspace/sidecar/mcp.py`) connects each one as a Pydantic AI
+`MCPToolset` for that reply (streamable HTTP, SSE, or a stdio command run in the workspace without its secrets),
+filtered by the per-tool switches and prefixed `mcp_<server>_`; a server that fails to connect is one failed 🔌 card.
+`POST /api/mcp/<id>/test` lists a server's tools. Approvals don't wait for P16: each server has a policy (`risky`
+follows the P33 risk check with an MCP-specific classifier prompt and a read-only rule, `always` asks every call,
+`never` trusts it), using the P33 approval plumbing (`ToolGate` in `approvals.py`). Scheduled jobs refuse calls that
+would need approval. See [docker.md](docker.md#mcp-servers) and [tool-safety.md](tool-safety.md#mcp-tools). When P16
+lands, fold the per-server policy into its policy file or keep it as the page's view of it.
+
 ### P31 Background shell commands
 
 **What:** Let long shell commands run as jobs while the current chat continues. Short commands return their results
@@ -493,6 +505,10 @@ old Jammy did. The decision resumes the same run.
 
 **Reference:** old Jammy `server/src/replies.rs` (`decide`, approval frames), `web/assets/js/approvals.js`,
 `docs/tool-safety.md` (behaviour), and Pydantic AI's deferred tools docs.
+
+**Note:** P9 already pauses MCP calls on the P33 card (per-server `always`, or `risky` with the risk check on), so
+what is left here is the P16 policy file, approvals that survive a sidecar restart, the History badge from the server
+and Continue on another device carrying the card.
 
 **Done when:** with an MCP tool in `review_actions`, the reply pauses on a card; Approve runs the call and the reply
 continues; Deny makes the agent carry on without it; the card survives reload and Continue on another device; a second

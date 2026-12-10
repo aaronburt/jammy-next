@@ -111,8 +111,11 @@ function toolCard(it, full, out, dur, running, risk) {
     note.textContent = `Rated ${risk.level} by ${RISK_BY[risk.source] || "Jammy"}: ${risk.reason}${risk.ask ? " It waited for your approval." : ""}`;
     el.appendChild(note);
   }
-  else if (args && Object.keys(args).length) section("Input", JSON.stringify(args, null, 2), "args");
-  else if (!call && full) section("Input", full, "args");
+  // A rated shell call already shows its command; any other call (an MCP tool) still shows what it was sent.
+  if (!risk || typeof args?.command !== "string") {
+    if (args && Object.keys(args).length) section("Input", JSON.stringify(args, null, 2), "args");
+    else if (!call && full) section("Input", full, "args");
+  }
   if (out) {
     const box = section(failed ? "Error" : "Output", out.text || "(no output)", "out");
     if (out.cut) { const note = document.createElement("small"); note.textContent = "Cut to the first 16 KB."; box.querySelector(".io-head span").after(note); }

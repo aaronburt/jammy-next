@@ -165,6 +165,42 @@ card, so with the shell check on, a command that would need approval is refused 
 For local work without Docker, set `JAMMY_DATA_DIR` to a folder (for example `JAMMY_DATA_DIR=/tmp/jammy-data cargo run`).
 Without it the server has no database and the Jobs panel says so.
 
+## MCP servers
+
+Add MCP servers in the page's **MCP servers** tab (the plug in the sidebar). The list is stored in the same SQLite
+database as jobs (the `data` volume), so it applies on every device and to scheduled jobs, and it needs
+`JAMMY_DATA_DIR` like jobs do. Nothing goes in `.env`.
+
+- **URL** servers (streamable HTTP, or SSE for older servers) are reached from the `workspace` container, so the URL
+  must work from there: a LAN name or IP, a public URL, or `http://host.docker.internal:<port>` for something on the
+  Docker host (add `extra_hosts: ["host.docker.internal:host-gateway"]` to `workspace` on Linux). Put tokens in
+  **Headers**, such as `Authorization: Bearer …`.
+- **Command** servers (stdio) run inside the workspace as the `agent` user in `/workspace`, for example
+  `npx -y @modelcontextprotocol/server-filesystem /workspace` or `uvx mcp-server-fetch`. Install anything else they
+  need there first. Pass keys as **Environment variables**. They get the same environment as the shell, without
+  the workspace's own secrets (`WORKSPACE_TOKEN`, `MODEL_API_KEY`).
+
+Header and variable values are stored in the database and sent only to the workspace. The page sees their names, never
+their values; leave a value blank when editing to keep it. **Test connection** connects from the workspace and lists the
+server's tools; a new or changed server is tested when you save it. Every tool has a switch, and a server can be
+switched off without deleting it.
+
+Each reply connects to the enabled servers for that reply only. A server that can't be reached shows as one failed
+`🔌 mcp_<server>` card and the reply carries on without it. Tool names are `mcp_<server>_<tool>`, where `<server>` comes
+from the server's name (`Home Assistant` gives `mcp_home_assistant_`), so two servers can't collide; tools whose full
+name would be over 64 characters are left out, since model providers refuse them.
+
+MCP tools act outside the workspace, so each server has an **Ask before a tool call** setting:
+
+| Setting | What happens |
+| --- | --- |
+| When the risk check flags the call (default) | While the risk check (the shield in the composer) is **Auto**, each call is rated like a shell command: a tool its server marks read-only is low without a model call, anything else is rated by `RISK_MODEL_NAME`, and calls at or above the threshold wait on an approval card. With the check **Off**, calls run without asking. |
+| Before every call | Every call waits for **Approve once** or **Deny**, whatever the risk check says. |
+| Never | Calls run without asking. Only for servers you fully trust. |
+
+Scheduled jobs use the same servers, but a call that would need approval is refused at once, as for shell commands
+([details](tool-safety.md#mcp-tools)).
+
 ## The workspace and memory
 
 The workspace has four volumes. `workspace` (`/workspace`) is the agent's working folder. `home` (`/home/agent`)

@@ -88,7 +88,7 @@ export function renderHistory() {
   });
 }
 export function selectChat(id, replace = false) {
-  const keepDraft = state.view === "jobs" && state.activeId === id;
+  const keepDraft = state.view !== "chat" && state.activeId === id;
   state.view = "chat";
   const pending = id === null && !keepDraft && drafts.get(null);
   if (pending && (pending.text || pending.refs.length)) {

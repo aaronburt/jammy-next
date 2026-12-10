@@ -48,9 +48,12 @@ export function renderChrome() {
   app.classList.toggle("hist-open", ui.hist);
   $("histBtn").setAttribute("aria-pressed", String(ui.hist));
   $("backendNotice").hidden = backend;
-  const wasJobs = app.classList.contains("view-jobs");
+  const wasPanel = app.classList.contains("view-panel");
+  app.classList.toggle("view-panel", state.view !== "chat");
   app.classList.toggle("view-jobs", state.view === "jobs");
-  if (wasJobs && state.view !== "jobs") autosize();
+  app.classList.toggle("view-mcp", state.view === "mcp");
+  if (wasPanel && state.view === "chat") autosize();
   $("jobsTab").setAttribute("aria-pressed", String(state.view === "jobs"));
+  $("mcpTab").setAttribute("aria-pressed", String(state.view === "mcp"));
 }
 export function renderAll() { renderChrome(); renderHistory(); renderChat(); updateSend(); if (!activeReply()) setPresence(""); }

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-from .risk import LEVELS, Ask, Risk, classify
+from .risk import LEVELS, Ask, Risk, classify, classify_tool
 
 APPROVAL_SECONDS = 600
 CHOICES = {"once": "approved", "deny": "denied"}
@@ -92,3 +92,48 @@ class ShellGate:
         if choice == "expired":
             return risk, f"Not run. Nobody answered the approval request in time. {why}"
         return risk, f"Not run. The user denied this command. {why} Don't retry it. Carry on without it or ask what they want instead."
+
+
+APPROVAL_POLICIES = ("risky", "always", "never")
+
+
+@dataclass
+class ToolGate:
+    """Checks MCP tool calls. These act outside the workspace (real devices, accounts and services), so each server has
+    its own policy: `risky` follows the risk check (rated like shell commands while it is on, unchecked while it is off),
+    `always` asks before every call whatever the check says, and `never` trusts the server."""
+
+    approvals: Approvals
+    ask_at: str | None
+    ask_model: Ask | None
+    emit: Emit
+    unattended: bool = False
+
+    async def check(
+        self, call_id: str, policy: str, server: str, tool: str, name: str, description: str, args: dict[str, Any],
+        read_only: bool,
+    ) -> str | None:
+        """None when the call may run, otherwise the reason it didn't, for the model. `tool` is the server's own name for
+        the tool and `name` the one the agent sees."""
+        if policy == "never" or (policy != "always" and self.ask_at is None):
+            return None
+        if policy == "always":
+            level, why = None, f"{server} is set to ask before every call."
+        else:
+            risk = await classify_tool(server, tool, description, args, read_only, self.ask_model)
+            asking = risk.failed or LEVELS.index(risk.level) >= LEVELS.index(self.ask_at or "high")
+            await self.emit("risk", {"id": call_id, "level": risk.level, "reason": risk.reason, "source": risk.source, "ask": asking})
+            if not asking:
+                return None
+            level, why = risk.level, f"Jammy rated it {risk.level} risk: {risk.reason}"
+        if self.unattended:
+            return f"Not called. This is an unattended scheduled job, so nobody can approve it. {why} Leave it out and say so in your report."
+        choice = await self.approvals.ask(
+            self.emit, call=call_id, tool=name, server=server, label=tool, args=args, level=level,
+            reason=why if level is None else why.partition(": ")[2],
+        )
+        if choice == "approved":
+            return None
+        if choice == "expired":
+            return f"Not called. Nobody answered the approval request in time. {why}"
+        return f"Not called. The user denied this call. {why} Don't retry it. Carry on without it or ask what they want instead."

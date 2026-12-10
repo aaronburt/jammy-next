@@ -57,6 +57,24 @@ The card is part of the live reply, so it stays when you reload the page. Nothin
 runs until you answer. An unanswered card is denied after 10 minutes and the agent carries on. Stop ends the reply and
 drops the card. A second click, or a card that has expired, gets a "no longer open" message instead of running anything.
 
+## MCP tools
+
+Tools from [MCP servers](docker.md#mcp-servers) act outside the workspace container (a smart home, a mailbox, a code
+host), so the container boundary doesn't cover them. Each server has its own setting in the MCP servers tab:
+
+- **When the risk check flags the call** (the default) follows the shield. With **Auto**, each call is rated before it
+  runs: a tool its server marks read-only (`readOnlyHint`) is `low` by rule, and any other call goes to the classifier
+  model with the server, the tool, its description and the arguments (values of keys such as `token` or `password`
+  blanked). The model is told that MCP tools reach real devices, accounts and services: reading is low, easy-to-undo
+  changes are medium, and deleting, sending, paying or unlocking is high. Calls at or above the threshold wait on a
+  card naming the server and the tool and showing the arguments. A classifier failure holds the call, as for shell.
+  With **Off**, calls run without a check.
+- **Before every call** always shows the card, even with the check Off.
+- **Never** runs every call without asking.
+
+Each rated call shows its rating on its tool card, like shell calls. A denied or expired call is reported to the agent as
+not called, so it carries on without it.
+
 ## Scheduled jobs
 
 A scheduled job runs with no page open, so there is nowhere to show a card. It uses the same gate (the workspace
