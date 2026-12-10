@@ -9,6 +9,7 @@ import { copyText, decorate, downloadText, parseContent, questionBody, renderMd,
 import { refChip } from "./mentions.js";
 import { serveOutputs } from "./outputs.js";
 import { setJam, setPresence } from "./presence.js";
+import { renderApprovals } from "./approvals.js";
 import { renderShellJobs } from "./shell-jobs.js";
 import { active, activeReply, replies, settings } from "./state.js";
 import { esc, secs, uid } from "./util.js";
@@ -28,7 +29,7 @@ export function msgEl(m, idx, conv) {
     return d;
   }
   d.className = "msg bot" + (isLast ? " last" : "");
-  d.innerHTML = `${jam()}<div class="mbody"><div class="parts"></div><div class="shell-jobs" hidden></div><div class="foot"></div><div class="follow" hidden></div></div>`;
+  d.innerHTML = `${jam()}<div class="mbody"><div class="parts"></div><div class="shell-jobs" hidden></div><div class="approvals" aria-live="polite" hidden></div><div class="foot"></div><div class="follow" hidden></div></div>`;
   fillBot(d, m, isLast); fillFollow(d, m, conv);
   return d;
 }
@@ -110,12 +111,14 @@ export function fillBot(d, m, isLast) {
     partsEl.appendChild(list);
   });
   if (thoughtBody && live && thoughtBody.clientHeight) thoughtBody.scrollTop = !kept || kept.end ? thoughtBody.scrollHeight : kept.top;
-  if (live && (parts.length ? parts[parts.length - 1].type === "tools" : !thoughtBody)) { const t = document.createElement("div"); t.className = "typing"; t.setAttribute("aria-label", "Jammy is working"); t.innerHTML = "<i></i><i></i><i></i>"; partsEl.appendChild(t); }
+  const approvals = live ? reply.approvals : null;
+  if (live && !approvals.size && (parts.length ? parts[parts.length - 1].type === "tools" : !thoughtBody)) { const t = document.createElement("div"); t.className = "typing"; t.setAttribute("aria-label", "Jammy is working"); t.innerHTML = "<i></i><i></i><i></i>"; partsEl.appendChild(t); }
   if (m.stopped) { const s = document.createElement("div"); s.className = "stopped"; s.textContent = m.steered ? "↪ interrupted to take your new messages" : "■ stopped"; partsEl.appendChild(s); }
   if (m.error) { const e = document.createElement("div"); e.className = "err-card"; e.innerHTML = m.error; partsEl.appendChild(e); }
   setJam(d.querySelector(":scope > .jam"), mood);
   if (live) setPresence(mood);
 
+  renderApprovals(d.querySelector(".approvals"), m, approvals || new Map());
   const foot = d.querySelector(".foot"); foot.innerHTML = "";
   if (live) return;
   const files = serveOutputs(m.outputs);

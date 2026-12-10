@@ -180,8 +180,9 @@ model call to write an update in that card. This works with the browser closed. 
 to skip the update, or ask Jammy for its status at any time. The workspace supports up to eight active jobs and
 keeps the latest 64 jobs in memory. Restarting the workspace ends its jobs and clears their logs.
 
-The shell's environment has none of the sidecar's secrets. Nothing asks for approval: the container is the
-boundary. It can use the internet and reach the other containers on the Compose network, but not the host. Anything
+The shell's environment has none of the sidecar's secrets. By default nothing asks for approval: the container is the
+boundary. Set `SHELL_RISK` in `.env` to have a second model rate each command and hold risky ones for your approval
+([shell risk classifier](tool-safety.md)). It can use the internet and reach the other containers on the Compose network, but not the host. Anything
 it does inside the container is allowed, including with `sudo`.
 
 ## Generated files

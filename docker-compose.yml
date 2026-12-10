@@ -41,6 +41,8 @@ services:
       MODEL_BASE_URL: http://llm:4000/v1
       MODEL_API_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
       MODEL_NAME: ${MODEL_NAME:?set MODEL_NAME in .env}
+      SHELL_RISK: ${SHELL_RISK:-off}
+      RISK_MODEL_NAME: ${RISK_MODEL_NAME:-}
       JAMMY_URL: http://jammy:8080
       TZ: ${JAMMY_TIMEZONE:-UTC}
     volumes:

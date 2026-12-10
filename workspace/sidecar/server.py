@@ -1,6 +1,7 @@
 """The workspace sidecar's HTTP side. Only the jammy container talks to it, with a shared bearer token.
 
   POST /reply     Jammy's chat request -> server-sent events (the agent's reply, tool lines included)
+  POST /approval  the user's answer to an approval card (see approvals.py)
   POST /complete  one-shot completion without tools, for greetings, follow-ups and summaries
   GET  /healthz
 """
@@ -22,8 +23,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.routing import Route
 
-from .agent import BadRequest, Deps, build_agent, explain, parse_request, stream_reply
+from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, stream_reply
+from .approvals import Approvals, ShellGate, risk_level
 from .browser import Camofox
+from .errors import explain
 from .jobs import Scheduler
 from .memory import Memory
 from .shell import ShellJobs
@@ -58,6 +61,11 @@ class Backend:
         self.provider = OpenAIProvider(openai_client=client)
         self.memory = Memory(Path(os.environ.get("MEMORY_DIR", "/memory")))
 
+    @property
+    def risk_model_name(self) -> str:
+        """The model that rates shell commands (RISK_MODEL_NAME), the chat model's name when not set."""
+        return os.environ.get("RISK_MODEL_NAME", "").strip() or self.model_name
+
     def model(self, name: str | None) -> OpenAIChatModel:
         return OpenAIChatModel(name or self.model_name, provider=self.provider)
 
@@ -65,6 +73,8 @@ class Backend:
 def create_app(backend: Any = None) -> Starlette:
     backend = backend or Backend()
     jobs = ShellJobs()
+    approvals = Approvals()
+    risk_level()  # refuse to start on a bad SHELL_RISK
 
     @asynccontextmanager
     async def lifespan(app):
@@ -97,6 +107,13 @@ def create_app(backend: Any = None) -> Starlette:
         scheduler = None if body.get("job") is True else Scheduler.from_env()
         agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler)
 
+        def make_gate(emit):
+            level = risk_level()
+            if level is None:
+                return None
+            return ShellGate(approvals, level, risk_asker(backend.model(backend.risk_model_name), settings), emit,
+                             unattended=body.get("job") is True)
+
         async def events():
             # A producer task feeds a queue so keepalives can go out while a long command runs. When the browser's
             # reply is stopped, jammy closes this connection, this generator is cancelled, and so is the run.
@@ -104,7 +121,7 @@ def create_app(backend: Any = None) -> Starlette:
 
             async def produce() -> None:
                 try:
-                    async for frame in stream_reply(agent, backend.memory, body["messages"], settings, scheduler is not None):
+                    async for frame in stream_reply(agent, backend.memory, body["messages"], settings, scheduler is not None, make_gate):
                         await queue.put(frame)
                 finally:
                     await queue.put(None)
@@ -124,6 +141,17 @@ def create_app(backend: Any = None) -> Starlette:
                 task.cancel()
 
         return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    async def approval(request: Request):
+        if not authorised(request):
+            return PlainTextResponse("unauthorised", status_code=401)
+        try:
+            body = await read(request)
+        except (BadRequest, ValueError) as e:
+            return PlainTextResponse(str(e), status_code=400)
+        if not approvals.decide(str(body.get("id", "")), str(body.get("choice", ""))):
+            return PlainTextResponse("There is no open approval request with that ID. It may have been answered or expired.", status_code=404)
+        return PlainTextResponse("", status_code=204)
 
     async def complete(request: Request):
         if not authorised(request):
@@ -158,6 +186,7 @@ def create_app(backend: Any = None) -> Starlette:
 
     return Starlette(routes=[
         Route("/reply", reply, methods=["POST"]),
+        Route("/approval", approval, methods=["POST"]),
         Route("/complete", complete, methods=["POST"]),
         Route("/shell-jobs/{job_id}", shell_job, methods=["GET", "DELETE"]),
         Route("/healthz", healthz),

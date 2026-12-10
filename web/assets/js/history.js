@@ -29,6 +29,7 @@ function toggleChatPin(row) {
 }
 function replyActivity(c) {
   const reply = replies.get(c.id);
+  if (reply?.approvals.size) return "Needs approval";
   if (reply) return "Running";
   if (c.unreadReply) return c.messages.at(-1)?.error ? "Reply failed" : "New reply";
   return "";

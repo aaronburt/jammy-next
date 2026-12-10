@@ -128,7 +128,7 @@ export async function run(c, previous) {
     c.messages.push(m); c.updated = Date.now();
   }
   const controller = new AbortController();
-  const info = { convId: c.id, msgId: m.id, controller, mood, steer: false, userStop: false, pending: [] };
+  const info = { convId: c.id, msgId: m.id, controller, mood, steer: false, userStop: false, pending: [], approvals: new Map() };
   replies.set(c.id, info);
   save(); renderHistory();
   if (state.activeId === c.id) { renderChat(); updateSend(); }
@@ -161,6 +161,8 @@ export async function run(c, previous) {
     think: (s) => { const now = sink.now ?? Date.now(); m.reasoning = (m.reasoning || "") + s; m.tk = m.tk ? { s: m.tk.s, e: now } : { s: now, e: now }; paint(); },
     step: (s) => { m.reasoning = (m.reasoning || "").replace(/\s+$/, "") + "\n" + STEP_MARK + s.replace(/\s+/g, " ") + "\n\n"; paint(); },
     full: (s) => { const k = parseContent(m.content, false).toolCount; (m.full || (m.full = {}))[k] = s; },
+    ask: (request) => { info.approvals.set(request.id, request); renderHistory(); paint(); },
+    answered: (id) => { info.approvals.delete(id); renderHistory(); paint(); },
     job: (id) => { (m.shellJobs ||= []).push(id); save(); paint(); },
   };
   try {

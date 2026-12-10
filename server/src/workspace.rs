@@ -50,6 +50,11 @@ impl Workspace {
         self.post("/reply", body).send().await
     }
 
+    /// Passes the user's answer to an approval card on to the sidecar.
+    pub async fn approval(&self, body: Vec<u8>) -> reqwest::Result<Response> {
+        self.post("/approval", body).timeout(Duration::from_secs(10)).send().await
+    }
+
     fn post(&self, path: &str, body: Vec<u8>) -> reqwest::RequestBuilder {
         self.client
             .post(format!("{}{path}", self.url))
