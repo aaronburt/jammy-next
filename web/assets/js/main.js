@@ -4,6 +4,7 @@ import "./config.js";
 import "./auth.js";
 import "./backend.js";
 import "./storage.js";
+import "./sync.js";
 import "./state.js";
 import "./markdown.js";
 import "./presence.js";
@@ -27,21 +28,13 @@ import "./jobs.js";
 import "./mcp.js";
 import "./updates.js";
 import "./safety.js";
-import { drafts, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts, sweepUploads } from "./drafts.js";
+import { drafts, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts } from "./drafts.js";
 import { handoffToken, openFromLocation } from "./handoff.js";
 import { renderAll } from "./render.js";
-import { run } from "./reply.js";
-import { chatStorage, loadChats, storageFailed } from "./storage.js";
-import { state } from "./state.js";
+import { loadChats } from "./sync.js";
 
-state.convs = await loadChats();
-if (chatStorage === "local") storageFailed("This browser blocked IndexedDB, so chats are kept in the smaller localStorage instead.");
+await loadChats();
 if (!savedDrafts) saveDrafts();
 drafts.forEach(restoreDraftRefs);
 if (handoffToken()) { loadDraft(); renderAll(); }
 openFromLocation();
-for (const c of state.convs) {
-  const last = c.messages.at(-1);
-  if (last?.reply) run(c, last);
-}
-setTimeout(sweepUploads, 10000);

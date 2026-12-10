@@ -1,3 +1,5 @@
+use super::chats;
+use super::replies::escape_html;
 use super::store::Store;
 use super::workspace::{is_keepalive, take_event_block, Workspace};
 use super::{env_var, outputs::Outputs, random_id, valid_token};
@@ -49,9 +51,10 @@ pub struct Job {
     last_run: Option<i64>,
     last_status: Option<String>,
     last_run_id: Option<String>,
+    chat_id: Option<String>,
 }
 
-const COLUMNS: &str = "id, name, schedule, timezone, prompt, level, once, enabled, next_run, created, last_run, last_status, last_run_id";
+const COLUMNS: &str = "id, name, schedule, timezone, prompt, level, once, enabled, next_run, created, last_run, last_status, last_run_id, chat_id";
 
 fn job_from(row: &Row) -> rusqlite::Result<Job> {
     Ok(Job {
@@ -68,6 +71,7 @@ fn job_from(row: &Row) -> rusqlite::Result<Job> {
         last_run: row.get(10)?,
         last_status: row.get(11)?,
         last_run_id: row.get(12)?,
+        chat_id: row.get(13)?,
     })
 }
 
@@ -293,7 +297,7 @@ impl Jobs {
         json!({
             "id": job.id, "name": job.name, "schedule": job.schedule, "timezone": job.timezone, "prompt": job.prompt,
             "level": job.level, "once": job.once, "enabled": job.enabled, "next_run": job.next_run, "created": job.created,
-            "last_run": job.last_run, "last_status": job.last_status, "last_run_id": job.last_run_id,
+            "last_run": job.last_run, "last_status": job.last_status, "last_run_id": job.last_run_id, "chat_id": job.chat_id,
             "running": self.is_running(&job.id),
         })
     }
@@ -349,11 +353,11 @@ impl Jobs {
                 params![job.id, started, run_id],
             );
         }
-        tokio::spawn(self.clone().execute(job, run_id.clone(), stop));
+        tokio::spawn(self.clone().execute(job, run_id.clone(), started, stop));
         Ok(run_id)
     }
 
-    async fn execute(self: Arc<Self>, job: Job, run_id: String, stop: Arc<Notify>) {
+    async fn execute(self: Arc<Self>, job: Job, run_id: String, started: i64, stop: Arc<Notify>) {
         enum Ended {
             Stopped,
             Finished,
@@ -388,11 +392,15 @@ impl Jobs {
             }
         }
         let content = cut_to_limit(got.content);
+        let finished = now();
+        if let Err(e) = self.write_chat(&job, &run_id, started, finished, status, &content, got.error.as_deref(), outputs.as_deref()) {
+            eprintln!("jammy: can't add the run of job {} to its chat: {e}", job.name);
+        }
         {
             let conn = self.store.conn();
             let _ = conn.execute(
                 "UPDATE runs SET finished = ?2, status = ?3, content = ?4, error = ?5, outputs = ?6 WHERE id = ?1",
-                params![run_id, now(), status, content, got.error, outputs],
+                params![run_id, finished, status, content, got.error, outputs],
             );
             let _ = conn.execute("UPDATE jobs SET last_status = ?3 WHERE id = ?1 AND last_run_id = ?2", params![job.id, run_id, status]);
             let _ = conn.execute(
@@ -401,6 +409,43 @@ impl Jobs {
             );
         }
         self.running.lock().unwrap().remove(&job.id);
+    }
+
+    /// Add the run (its prompt and what came back) to the end of the job's chat, so it shows in History. The chat is
+    /// made on the first run, and again if someone deleted it.
+    #[allow(clippy::too_many_arguments)]
+    fn write_chat(
+        &self,
+        job: &Job,
+        run_id: &str,
+        started: i64,
+        finished: i64,
+        status: &str,
+        content: &str,
+        error: Option<&str>,
+        outputs: Option<&str>,
+    ) -> Result<String, String> {
+        let at = started * 1000;
+        let mut answer = json!({ "id": random_id(), "role": "assistant", "content": content, "t": at, "tt": [], "ms": (finished - started) * 1000 });
+        match status {
+            "stopped" => answer["stopped"] = json!(true),
+            "error" => answer["error"] = json!(format!("<b>The scheduled run failed.</b> {}", escape_html(error.unwrap_or_default()))),
+            _ => {}
+        }
+        if let Some(outputs) = outputs.and_then(|o| serde_json::from_str::<Value>(o).ok()) {
+            answer["outputs"] = outputs;
+        }
+        let question = json!({ "id": random_id(), "role": "user", "content": job.prompt, "t": at });
+        let mut conn = self.store.conn();
+        let current: Option<String> = conn
+            .query_row("SELECT chat_id FROM jobs WHERE id = ?1", [&job.id], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?
+            .flatten();
+        let chat_id = chats::append(&mut conn, current.as_deref(), &job.name, "scheduled", &[question, answer]).map_err(|e| format!("{e:?}"))?;
+        conn.execute("UPDATE jobs SET chat_id = ?2 WHERE id = ?1", params![job.id, chat_id]).map_err(|e| e.to_string())?;
+        conn.execute("UPDATE runs SET chat_id = ?2 WHERE id = ?1", params![run_id, chat_id]).map_err(|e| e.to_string())?;
+        Ok(chat_id)
     }
 
     fn tick(self: &Arc<Self>, at: i64) {
@@ -561,7 +606,7 @@ pub fn stop(_access: Access, id: &str, jobs: &State<Option<Arc<Jobs>>>) -> Handl
 fn run_json(row: &Row, with_content: bool) -> rusqlite::Result<Value> {
     let outputs: Option<String> = row.get(6)?;
     let mut run = json!({
-        "id": row.get::<_, String>(0)?, "started": row.get::<_, i64>(1)?, "finished": row.get::<_, Option<i64>>(2)?,
+        "id": row.get::<_, String>(0)?, "chat_id": row.get::<_, Option<String>>(7)?, "started": row.get::<_, i64>(1)?, "finished": row.get::<_, Option<i64>>(2)?,
         "status": row.get::<_, String>(3)?, "error": row.get::<_, Option<String>>(5)?,
         "outputs": outputs.and_then(|o| serde_json::from_str::<Value>(&o).ok()),
     });
@@ -571,7 +616,7 @@ fn run_json(row: &Row, with_content: bool) -> rusqlite::Result<Value> {
     Ok(run)
 }
 
-const RUN_COLUMNS: &str = "id, started, finished, status, content, error, outputs";
+const RUN_COLUMNS: &str = "id, started, finished, status, content, error, outputs, chat_id";
 
 #[get("/<id>/runs")]
 pub fn runs(_access: Access, id: &str, jobs: &State<Option<Arc<Jobs>>>) -> Handled {

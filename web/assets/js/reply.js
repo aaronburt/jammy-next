@@ -83,7 +83,7 @@ async function buildMessages(c, mood) {
   const uploads = await loadUploads(selected);
   for (const [key, data] of uploads) {
     if (typeof data === "string") continue;
-    if (currentFiles.has(key)) throw new Error("An attachment is missing from this browser. Edit the message and attach it again.");
+    if (currentFiles.has(key)) throw new Error("An attachment is missing from the server. Edit the message and attach it again.");
     uploads.delete(key);
   }
   const msgs = [];
