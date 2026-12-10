@@ -6,7 +6,7 @@ RUN mkdir src && echo 'fn main(){}' > src/main.rs && cargo build --release && rm
 COPY server/src ./src
 RUN touch src/main.rs && cargo build --release
 
-FROM alpine:3.23
+FROM alpine:3.25
 RUN adduser -D -H jammy && mkdir /uploads /data && chown jammy /uploads /data
 WORKDIR /app
 COPY --from=build /src/target/release/jammy-server /app/jammy-server
