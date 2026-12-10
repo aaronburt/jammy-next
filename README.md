@@ -56,7 +56,7 @@ Thinking and tool calls stream into the reply as they happen. Fold them away or 
 <td width="50%" valign="top">
 
 **Approval before risky commands**<br>
-Optional, off until you turn it on. Press the shield in the composer (or use Settings) to switch it to **Auto**: a second model rates each shell command, ordinary ones run, and risky ones pause the reply on a card showing the command and the reason until you choose **Approve once** or **Deny**. Every shell call shows its rating. The choice is kept by the server, so it applies on every device and to scheduled jobs. [How it works](docs/tool-safety.md).
+Optional, off until you turn it on. Use the shell safety button next to the model selector (or use Settings) to switch to **Auto**: a second model rates each shell command, ordinary ones run, and risky ones pause the reply on a card showing the command and the reason until you choose **Approve once** or **Deny**. Every shell call shows its rating. The choice is kept by the server, so it applies on every device and to scheduled jobs. [How it works](docs/tool-safety.md).
 
 </td>
 <td width="50%" valign="top">
@@ -230,7 +230,7 @@ docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
 
 Each chat gets its own browser session. See [Browser tools](docs/docker.md#browser-tools).
 
-**Shell safety.** Switch the shield in the composer to Auto, or set the default with `SHELL_RISK` in `.env`. See [tool-safety.md](docs/tool-safety.md).
+**Shell safety.** Use the button next to the model selector to switch to **Auto**, or set the default with `SHELL_RISK` in `.env`. See [tool-safety.md](docs/tool-safety.md).
 
 **Generated files.** Files the agent writes to `/files` appear under the reply with downloads and previews. [Set up the shared output folder](docs/docker.md#generated-files).
 

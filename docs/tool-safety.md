@@ -8,7 +8,7 @@ whether it is on or not.
 
 ## Turn it on or off
 
-Use the shield button next to the thinking profiles in the composer (**Auto** or **Off**), or **Settings → Shell safety**.
+Use the shell safety button next to the model selector in the composer (**Auto** or **Off**), or **Settings → Shell safety**.
 The choice is kept by the Jammy server, so it applies on every device and to scheduled jobs, and it takes effect from the
 next reply (a reply already running keeps the mode it started with). `SHELL_RISK` in `.env` is only the default until someone
 chooses:
@@ -25,7 +25,7 @@ With Off, no classifier call is ever made and no shell command asks.
 ## What you see
 
 Auto does not call a model for every command: rules decide the obvious ones and only the rest go to the model. Every
-rated command shows its rating, so you can tell what ran and why. The shield in the composer shows the mode, and
+rated command shows its rating, so you can tell what ran and why. The shell safety button in the composer shows the mode, and
 Settings names the classifier model and the threshold. On each shell call's card in the reply there is a chip such as
 `low risk · rules` or `high risk · model` with the reason, and a command that waited for you says so. A medium or high
 rating also shows on the collapsed tool group. A reply that ran with the check off shows no ratings.
@@ -62,7 +62,7 @@ drops the card. A second click, or a card that has expired, gets a "no longer op
 Tools from [MCP servers](docker.md#mcp-servers) act outside the workspace container (a smart home, a mailbox, a code
 host), so the container boundary doesn't cover them. Each server has its own setting in the MCP servers tab:
 
-- **When the risk check flags the call** (the default) follows the shield. With **Auto**, each call is rated before it
+- **When the risk check flags the call** (the default) follows the shell safety setting. With **Auto**, each call is rated before it
   runs: a tool its server marks read-only (`readOnlyHint`) is `low` by rule, and any other call goes to the classifier
   model with the server, the tool, its description and the arguments (values of keys such as `token` or `password`
   blanked). The model is told that MCP tools reach real devices, accounts and services: reading is low, easy-to-undo
@@ -104,8 +104,8 @@ ask Jammy to read out what it knows about you. The Jammy server marks the reply 
   `forget`, `schedule_job` and `cancel_job` each wait for an approval card.
 - **Asks before shell commands that touch the memory folder** (`/memory`), whatever they are rated. This is a plain
   match on the path, so it catches the ordinary ways to read it; the risk check below covers the rest.
-- **Always runs the risk check.** Shell commands and MCP calls that would follow the shield are rated even when the
-  shield is Off, at the `.env` threshold (`high`, or `medium` with `SHELL_RISK=medium`).
+- **Always runs the risk check.** Shell commands and MCP calls that follow the shell safety setting are rated even
+  when it is **Off**, at the `.env` threshold (`high`, or `medium` with `SHELL_RISK=medium`).
 
 In Discord the approval is a card with **Approve once** and **Deny** buttons. Only the user ids in `DISCORD_APPROVERS`
 (by default everyone in `DISCORD_ALLOWED_USERS`) can press them; anyone else is told so privately and nothing happens.

@@ -251,7 +251,7 @@ MCP tools act outside the workspace, so each server has an **Ask before a tool c
 
 | Setting | What happens |
 | --- | --- |
-| When the risk check flags the call (default) | While the risk check (the shield in the composer) is **Auto**, each call is rated like a shell command: a tool its server marks read-only is low without a model call, anything else is rated by `RISK_MODEL_NAME`, and calls at or above the threshold wait on an approval card. With the check **Off**, calls run without asking. |
+| When the risk check flags the call (default) | While the shell safety button next to the model selector is set to **Auto**, each call is rated like a shell command: a tool its server marks read-only is low without a model call, anything else is rated by `RISK_MODEL_NAME`, and calls at or above the threshold wait on an approval card. With the check **Off**, calls run without asking. |
 | Before every call | Every call waits for **Approve once** or **Deny**, whatever the risk check says. |
 | Never | Calls run without asking. Only for servers you fully trust. |
 
@@ -295,7 +295,7 @@ to skip the update, or ask Jammy for its status at any time. The workspace suppo
 keeps the latest 64 jobs in memory. Restarting the workspace ends its jobs and clears their logs.
 
 The shell's environment has none of the sidecar's secrets. By default nothing asks for approval: the container is the
-boundary. Turn on **Auto** for the shell safety check (the shield button by the composer, or Settings) to have a second model rate
+boundary. Turn on **Auto** for the shell safety check (next to the model selector, or in Settings) to have a second model rate
 each command and hold risky ones for your approval. `SHELL_RISK` in `.env` sets the default
 ([shell risk classifier](tool-safety.md)). It can use the internet and reach the other containers on the Compose network, but not the host. Anything
 it does inside the container is allowed, including with `sudo`.
