@@ -2,7 +2,32 @@ import { QUESTION_FENCE } from "./config.js";
 import { esc } from "./util.js";
 
 const hasMarked = typeof window.marked !== "undefined";
-if (hasMarked) marked.setOptions({ gfm: true, breaks: true });
+// A fence's info string is "lang", "lang title=\"path\"", "lang:path" or "lang path"; marked keeps only the language.
+export function fenceInfo(info) {
+  const text = String(info || "").trim();
+  const titled = /\b(?:title|file|filename)=(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(text);
+  const [head = "", ...rest] = text.replace(titled?.[0] || "", "").trim().split(/\s+/);
+  const colon = head.indexOf(":");
+  const lang = (colon > 0 ? head.slice(0, colon) : head).toLowerCase();
+  const loose = rest.find((word) => /[./]/.test(word) && word.length <= 120);
+  const file = titled ? titled[1] || titled[2] || titled[3] : colon > 0 ? head.slice(colon + 1) : loose || "";
+  return { lang, file };
+}
+if (hasMarked) marked.use({
+  gfm: true, breaks: true,
+  renderer: {
+    code(code, info) {
+      const { lang, file } = fenceInfo(info);
+      return `<pre><code${lang ? ` class="language-${esc(lang)}"` : ""}${file ? ` data-file="${esc(file)}"` : ""}>${esc(code.replace(/\n$/, ""))}</code></pre>\n`;
+    },
+  },
+});
+const HIGHLIGHT_LIMIT = 40000;
+function highlight(code, lang) {
+  const hljs = window.hljs;
+  if (!hljs || !lang || !hljs.getLanguage(lang) || code.textContent.length > HIGHLIGHT_LIMIT) return;
+  try { code.innerHTML = hljs.highlight(code.textContent, { language: lang, ignoreIllegals: true }).value; code.classList.add("hljs"); } catch {}
+}
 export function renderMd(text) {
   if (!hasMarked || !window.DOMPurify) return miniMd(text);
   const fences = (text.match(/^```/gm) || []).length;
@@ -49,15 +74,20 @@ export function decorate(el, finished) {
   el.querySelectorAll("pre").forEach((pre, index) => {
     const code = pre.querySelector("code");
     const m = code && /language-([\w+#-]+)/.exec(code.className || "");
+    const lang = m?.[1].toLowerCase() || "";
+    const file = code?.dataset.file || "";
     const wrap = document.createElement("div"); wrap.className = "codeblock";
     wrap.innerHTML = `<div class="bar"><i></i><i></i><span></span><button type="button">Copy</button></div>`;
-    wrap.querySelector("span").textContent = m ? m[1] : "code";
+    const label = wrap.querySelector("span");
+    label.textContent = file || lang || "code";
+    if (file) { label.className = "file"; label.title = file; if (lang) { const tag = document.createElement("em"); tag.textContent = lang; label.after(tag); } }
+    if (code) highlight(code, lang);
     const btn = wrap.querySelector("button"); btn.onclick = () => copyText(code ? code.innerText : pre.innerText, btn);
     if (finished) {
-      const lang = m?.[1].toLowerCase() || "";
       const extension = Object.hasOwn(fileExtensions, lang) ? fileExtensions[lang] : /^[a-z0-9]{1,12}$/.test(lang) ? lang : "txt";
+      const base = file.split(/[\\/]/).pop().replace(/[^\w.+-]/g, "_");
       const save = document.createElement("button"); save.type = "button"; save.textContent = "Download";
-      save.onclick = () => downloadText(code?.textContent ?? pre.textContent, "jammy-snippet-" + (index + 1) + "." + extension);
+      save.onclick = () => downloadText(code?.textContent ?? pre.textContent, base || "jammy-snippet-" + (index + 1) + "." + extension);
       wrap.firstChild.appendChild(save);
     }
     pre.replaceWith(wrap); wrap.appendChild(pre);
