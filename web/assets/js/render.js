@@ -1,4 +1,4 @@
-import { updateSend } from "./composer.js";
+import { autosize, updateSend } from "./composer.js";
 import { PROFILES, backend } from "./config.js";
 import { renderEmpty } from "./greetings.js";
 import { renderHistory } from "./history.js";
@@ -48,7 +48,9 @@ export function renderChrome() {
   app.classList.toggle("hist-open", ui.hist);
   $("histBtn").setAttribute("aria-pressed", String(ui.hist));
   $("backendNotice").hidden = backend;
+  const wasJobs = app.classList.contains("view-jobs");
   app.classList.toggle("view-jobs", state.view === "jobs");
+  if (wasJobs && state.view !== "jobs") autosize();
   $("jobsTab").setAttribute("aria-pressed", String(state.view === "jobs"));
 }
 export function renderAll() { renderChrome(); renderHistory(); renderChat(); updateSend(); if (!activeReply()) setPresence(""); }
