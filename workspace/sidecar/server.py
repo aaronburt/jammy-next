@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from openai import AsyncOpenAI
-from pydantic_ai.models.openai import OpenAIChatModel
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 from starlette.applications import Starlette
@@ -29,14 +29,27 @@ from .risk import TOOL_INSTRUCTIONS
 from .shell import ShellJobs
 
 KEEPALIVE_SECONDS = 10
+# The reasoning efforts the page can choose. LiteLLM passes `reasoning_effort` on to the provider, or drops it for a
+# model it knows can't reason (`drop_params` in litellm/config.yaml).
+EFFORTS = ("low", "medium", "high")
 
 
-def model_settings(chat_id: object = None) -> ModelSettings:
+def model_settings(chat_id: object = None, effort: object = None) -> ModelSettings:
     if isinstance(chat_id, str) and 0 < len(chat_id) <= 128 and chat_id.isascii():
         session = sha256(chat_id.encode()).hexdigest()[:32]
     else:
         session = uuid4().hex
-    return ModelSettings(extra_headers={"x-litellm-session-id": f"ses_{session}"})
+    settings = OpenAIChatModelSettings(extra_headers={"x-litellm-session-id": f"ses_{session}"})
+    if effort in EFFORTS:
+        # Sent as is: the unified `thinking` setting is dropped for models Pydantic AI has no reasoning profile for,
+        # which is most names behind the proxy.
+        settings["openai_reasoning_effort"] = effort
+    return settings
+
+
+def without_effort(settings: ModelSettings) -> ModelSettings:
+    """The same settings for a helper call (the risk classifier), which stays quick whatever the reply's effort."""
+    return {key: value for key, value in settings.items() if key != "openai_reasoning_effort"}  # type: ignore[return-value]
 
 
 def setting(name: str) -> str:
@@ -50,8 +63,8 @@ class Backend:
     def __init__(self) -> None:
         self.token = setting("WORKSPACE_TOKEN")
         self.model_name = setting("MODEL_NAME")
-        client = AsyncOpenAI(base_url=setting("MODEL_BASE_URL"), api_key=setting("MODEL_API_KEY"), max_retries=0)
-        self.provider = OpenAIProvider(openai_client=client)
+        self.client = AsyncOpenAI(base_url=setting("MODEL_BASE_URL"), api_key=setting("MODEL_API_KEY"), max_retries=0)
+        self.provider = OpenAIProvider(openai_client=self.client)
         self.memory = Memory(Path(os.environ.get("MEMORY_DIR", "/memory")))
 
     @property
@@ -60,6 +73,11 @@ class Backend:
 
     def model(self, name: str | None) -> OpenAIChatModel:
         return OpenAIChatModel(name or self.model_name, provider=self.provider)
+
+    async def models(self) -> list[str]:
+        """The model names the proxy offers (its `GET /v1/models`)."""
+        page = await self.client.models.list(timeout=15)
+        return [model.id for model in page.data]
 
 
 def create_app(backend: Any = None) -> Starlette:
@@ -103,7 +121,8 @@ def create_app(backend: Any = None) -> Starlette:
             compaction = CompactionSettings.parse(body.get("compaction"))
         except (BadRequest, ValueError) as e:
             return PlainTextResponse(str(e), status_code=400)
-        settings = model_settings(body.get("chat_id"))
+        settings = model_settings(body.get("chat_id"), body.get("reasoning_effort"))
+        helper_settings = without_effort(settings)
         browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"))
         scheduler = None if body.get("job") is True else Scheduler.from_env()
         agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler)
@@ -120,7 +139,7 @@ def create_app(backend: Any = None) -> Starlette:
             level = level_for_reply()
             if level is None:
                 return None
-            return ShellGate(approvals, level, risk_asker(backend.model(backend.risk_model_name), settings), emit,
+            return ShellGate(approvals, level, risk_asker(backend.model(backend.risk_model_name), helper_settings), emit,
                              unattended=body.get("job") is True, guarded=(str(backend.memory.root),) if discord else ())
 
         def make_guard(emit):
@@ -128,7 +147,7 @@ def create_app(backend: Any = None) -> Starlette:
 
         def make_tool_gate(emit):
             level = level_for_reply()
-            asker = risk_asker(backend.model(backend.risk_model_name), settings, TOOL_INSTRUCTIONS) if level else None
+            asker = risk_asker(backend.model(backend.risk_model_name), helper_settings, TOOL_INSTRUCTIONS) if level else None
             return ToolGate(approvals, level, asker, emit, unattended=body.get("job") is True)
 
         async def events():
@@ -181,7 +200,7 @@ def create_app(backend: Any = None) -> Starlette:
         try:
             result = await agent.run(
                 prompt, message_history=history, instructions=system or None,
-                deps=Deps(backend.memory), model_settings=model_settings(),
+                deps=Deps(backend.memory), model_settings=model_settings(None, body.get("reasoning_effort")),
             )
         except Exception as e:  # noqa: BLE001
             return JSONResponse({"error": explain(e)}, status_code=502)
@@ -193,6 +212,21 @@ def create_app(backend: Any = None) -> Starlette:
     @protected
     async def safety(request: Request):
         return JSONResponse({"default": default_mode(), "ask_at": ask_at(), "model": getattr(backend, "risk_model_name", None)})
+
+    @protected
+    async def models(request: Request):
+        """The default model and the names the proxy lists. A proxy error is shown as it came."""
+        try:
+            names = await backend.models()
+        except APIStatusError as e:
+            error = f"The model proxy returned {e.status_code}: {e.response.text[:400]}"
+        except APIConnectionError as e:
+            error = f"Could not reach the model proxy: {e}"
+        except Exception as e:  # noqa: BLE001
+            error = explain(e)
+        else:
+            return JSONResponse({"default": backend.model_name, "models": sorted({n for n in names if n and "*" not in n})})
+        return JSONResponse({"default": backend.model_name, "models": [], "error": error}, status_code=502)
 
     @protected
     async def mcp_test(request: Request):
@@ -217,6 +251,7 @@ def create_app(backend: Any = None) -> Starlette:
         Route("/complete", complete, methods=["POST"]),
         Route("/shell-jobs/{job_id}", shell_job, methods=["GET", "DELETE"]),
         Route("/safety", safety),
+        Route("/models", models),
         Route("/mcp/test", mcp_test, methods=["POST"]),
         Route("/healthz", healthz),
     ], lifespan=lifespan)

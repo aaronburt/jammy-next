@@ -30,6 +30,7 @@ import "./mcp.js";
 import "./files.js";
 import "./updates.js";
 import "./safety.js";
+import { loadModels } from "./models.js";
 import { drafts, keepDraftFiles, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts } from "./drafts.js";
 import { handoffToken, openFromLocation } from "./handoff.js";
 import { renderAll } from "./render.js";
@@ -43,3 +44,4 @@ drafts.forEach(restoreDraftRefs);
 if (uploadLimit) keepDraftFiles();
 if (handoffToken()) { loadDraft(); renderAll(); }
 openFromLocation();
+loadModels();

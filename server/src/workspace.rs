@@ -73,6 +73,25 @@ impl Workspace {
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
+    /// The default model (`MODEL_NAME`) and the models the LiteLLM proxy lists, as `{"default", "models", "error"?}`.
+    /// A proxy error comes back in `error` with the default still set, so the page can show both.
+    pub async fn models(&self) -> Result<Value, String> {
+        let response = self
+            .client
+            .get(format!("{}/models", self.url))
+            .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| format!("Jammy can't reach the workspace: {e}"))?;
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        match serde_json::from_str::<Value>(&text) {
+            Ok(value) if value.is_object() => Ok(value),
+            _ => Err(format!("The workspace returned {}: {}", status.as_u16(), text.chars().take(400).collect::<String>())),
+        }
+    }
+
     /// Asks the workspace to connect to one MCP server and list its tools: `{"ok": true, "tools": [...]}` or
     /// `{"ok": false, "error": "..."}`. A stdio server started with npx or uvx may download itself first, hence the wait.
     pub async fn mcp_test(&self, body: Value) -> Result<Value, String> {
@@ -137,6 +156,19 @@ async fn shell_job(
     response.text().await.map(RawJson).map_err(|_| Status::BadGateway)
 }
 
+/// What the model picker offers: `{"default": "...", "models": [...]}`, plus `error` when the proxy failed.
+#[get("/")]
+pub async fn models(workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson<String>, (Status, String)> {
+    let workspace = workspace.inner().as_ref().ok_or((Status::ServiceUnavailable, "No backend is configured.".to_owned()))?;
+    let value = workspace.models().await.map_err(|e| (Status::BadGateway, e))?;
+    let names: Vec<&str> = value["models"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let mut out = json!({ "default": value["default"].as_str().unwrap_or_default(), "models": names });
+    if let Some(error) = value["error"].as_str() {
+        out["error"] = json!(error);
+    }
+    Ok(RawJson(out.to_string()))
+}
+
 #[get("/<id>")]
 pub async fn read_shell_job(id: &str, workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson<String>, Status> {
     shell_job(id, reqwest::Method::GET, workspace).await
@@ -180,5 +212,54 @@ pub async fn complete(
             .and_then(|v| v["error"].as_str().map(str::to_owned))
             .unwrap_or(text);
         Err((Status::BadGateway, message))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A workspace that answers every request with `status` and `body`, like the sidecar's `GET /models`.
+    async fn sidecar(status: &'static str, body: &'static str) -> Arc<Workspace> {
+        use rocket::tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = rocket::tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        rocket::tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = socket.read(&mut buf).await;
+                let response = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        Arc::new(Workspace::new(&url, "x"))
+    }
+
+    async fn get(workspace: Option<Arc<Workspace>>) -> (Status, String) {
+        let client = rocket::local::asynchronous::Client::tracked(rocket::build().manage(workspace).mount("/api/models", routes![models]))
+            .await
+            .unwrap();
+        let response = client.get("/api/models").dispatch().await;
+        (response.status(), response.into_string().await.unwrap_or_default())
+    }
+
+    #[rocket::async_test]
+    async fn the_page_gets_the_default_and_the_proxys_models() {
+        let (status, body) = get(Some(sidecar("200 OK", r#"{"default":"glm-5","models":["glm-5","kimi-k2"]}"#).await)).await;
+        assert_eq!(status, Status::Ok);
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({ "default": "glm-5", "models": ["glm-5", "kimi-k2"] }));
+    }
+
+    #[rocket::async_test]
+    async fn a_proxy_error_comes_through_with_the_default() {
+        let (status, body) = get(Some(sidecar("502 Bad Gateway", r#"{"default":"glm-5","models":[],"error":"The model proxy returned 401: bad key"}"#).await)).await;
+        assert_eq!(status, Status::Ok);
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!((value["default"].as_str(), value["error"].as_str()), (Some("glm-5"), Some("The model proxy returned 401: bad key")));
+        let (status, body) = get(Some(sidecar("401 Unauthorized", "unauthorised").await)).await;
+        assert_eq!(status, Status::BadGateway);
+        assert!(body.contains("401"));
+        assert_eq!(get(None).await.0, Status::ServiceUnavailable);
     }
 }

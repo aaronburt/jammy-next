@@ -2,7 +2,7 @@ import { store } from "./storage.js";
 import { saveChats } from "./sync.js";
 
 export let settings = Object.assign({
-  model: "",
+  model: "", effort: "", // effort: "" follows the thinking level, or low / medium / high
   persona: true, prompt: "", name: "", aiGreet: true, aiFollow: true, thinkView: "auto", mood: "quick", flavour: "raspberry",
 }, store.get("settings", {}));
 export const persist = () => store.set("settings", settings);
