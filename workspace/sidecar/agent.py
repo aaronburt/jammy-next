@@ -37,6 +37,7 @@ WORKSPACE_PROMPT = """You work inside a long-lived Ubuntu workspace container, a
   - Use a table when comparing two or more options on the same points.
   - Use a numbered list for steps the user will follow, starting each step with a short bold phrase.
   - Use bullets for parallel items, and code formatting for commands, paths, settings and anything the user may copy. Give a code block a language, and a file name when the code belongs in a file: ```python title="app.py"```.
+  - In a table of statuses, put one status word or phrase alone in its cell, such as running, stopped, failed, ok, up to date, pending or warning: the page shows it as a coloured chip.
   - Use a callout for the one thing the user must not miss, at most two per reply: a line `> [!TIP]`, `> [!NOTE]`, `> [!IMPORTANT]`, `> [!WARNING]` or `> [!CAUTION]`, followed by `> ` lines with the text.
   - Fold long logs or optional detail into `<details><summary>Short title</summary>`, a blank line, the content, a blank line and `</details>`.
 - Never use emoji, including check marks and crosses. Stop once you have answered: no menu of follow-up offers, and no list of things you would like the user to give you.

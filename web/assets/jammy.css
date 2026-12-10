@@ -295,6 +295,9 @@ button { cursor: pointer; }
 .md td:first-child { font-weight: 600; }
 .md thead th { background: var(--accent-soft); color: var(--accent); }
 .md th { font: 500 11px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.md .chip { --c: var(--muted); display: inline-flex; align-items: center; gap: .4em; padding: 1px 9px 1px 7px; border-radius: 99px; font: 500 12.5px/1.6 var(--f-body); white-space: nowrap; color: var(--c); background: color-mix(in oklch, var(--c) 13%, transparent); }
+.md .chip::before { content: ""; width: .5em; height: .5em; border-radius: 50%; background: currentColor; }
+.md .chip-ok { --c: var(--ok); } .md .chip-warn { --c: var(--warn); } .md .chip-err { --c: var(--err); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .caret::after { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(var(--accent), var(--accent-2)); margin-left: 5px; animation: caret .9s ease-in-out infinite; }
 @keyframes caret { 50% { transform: scale(.55); opacity: .5; } }
