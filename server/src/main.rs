@@ -123,7 +123,7 @@ fn rocket() -> _ {
     let safety = safety::Safety::new(store.clone());
     let mcp = mcp::Mcp::new(store.clone());
     let workspace = or_exit(workspace::Workspace::from_env()).map(|w| Arc::new(w.with_safety(safety.clone()).with_mcp(mcp.clone())));
-    let uploads = or_exit(uploads::Uploads::from_env()).map(Arc::new);
+    let uploads = or_exit(uploads::Uploads::from_env(store.clone())).map(Arc::new);
     let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version(), auth.sign_out()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
     let zone = or_exit(jobs::Jobs::zone_from_env());
@@ -149,6 +149,7 @@ fn rocket() -> _ {
         .merge(("address", "0.0.0.0"))
         .merge(("port", std::env::var("ROCKET_PORT").ok().and_then(|p| p.parse::<u16>().ok()).unwrap_or(8080)))
         .merge(("log_level", "normal"));
+    let sweeper = uploads.clone();
     rocket::custom(figment)
         .manage(Config { page: page.into(), outputs, uploads })
         .attach(security_headers())
@@ -172,7 +173,7 @@ fn rocket() -> _ {
         .manage(replies)
         .mount("/api/reply", routes![replies::start, replies::read, replies::stop, replies::approve])
         .mount("/api/outputs", routes![outputs::download])
-        .mount("/api/uploads", routes![uploads::upload, uploads::remove])
+        .mount("/api/uploads", routes![uploads::list, uploads::upload, uploads::keep, uploads::remove])
         .manage(updater)
         .mount("/api/update", routes![updates::status, updates::start])
         .manage(handoff::Handoffs::default())
@@ -180,10 +181,13 @@ fn rocket() -> _ {
         .manage(jobs.clone())
         .mount("/api/jobs", job_routes())
         .mount("/internal/jobs", job_routes())
-        .attach(AdHoc::on_liftoff("Job scheduler", move |_| {
+        .attach(AdHoc::on_liftoff("Job scheduler and upload sweeper", move |_| {
             Box::pin(async move {
                 if let Some(jobs) = jobs {
                     jobs::run_scheduler(jobs);
+                }
+                if let Some(uploads) = sweeper {
+                    uploads::run_sweeper(uploads);
                 }
                 if let Some((settings, store)) = discord {
                     discord::start(settings, store, bot_replies, bot_workspace, bot_outputs);

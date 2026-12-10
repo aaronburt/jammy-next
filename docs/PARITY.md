@@ -86,7 +86,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 **Workspace**
 
-- [ ] [P7 Keep apt-installed packages when the workspace is recreated](#p7-keep-apt-installed-packages-when-the-workspace-is-recreated) · S
+- [x] [P7 Keep apt-installed packages when the workspace is recreated](#p7-keep-apt-installed-packages-when-the-workspace-is-recreated) · S
 - [ ] [P8 App updates update every container](#p8-app-updates-update-every-container) · M · after P7
 - [x] [P9 MCP tools](#p9-mcp-tools) · M
 - [x] [P31 Background shell commands](#p31-background-shell-commands) · S
@@ -110,7 +110,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 **Compaction and pinning**
 
-- [ ] [P19 Auto-compact in the sidecar](#p19-auto-compact-in-the-sidecar) · M
+- [x] [P19 Auto-compact in the sidecar](#p19-auto-compact-in-the-sidecar) · M
 - [ ] [P20 Pin to context and Model context settings](#p20-pin-to-context-and-model-context-settings) · S · after P19
 
 **Memory**

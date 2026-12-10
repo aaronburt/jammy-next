@@ -95,7 +95,7 @@ And the rest:
 - **Live replies that survive a closed tab.** Replies run on the server and catch up when the browser comes back. A reply that finishes with every tab closed is saved by the server. Several chats can have replies running at once.
 - **Chats on the server.** Every browser sees the same History, with pinning and message search, plus **Branch here**, `@` to attach an earlier chat, saved tasks and **Start fresh with a summary**. Drafts stay in the browser you typed them in. Chats saved in a browser by an older version move to the server the first time it opens. [Details](docs/events.md#chats).
 - **Continue on another device.** Chats are already everywhere; a link in the chat header opens this one, and any live reply, on another device (valid for 10 minutes, one claim each).
-- **Files in and out.** Attach text, images or anything else up to 512 MiB (the agent finds it under `/uploads`), and download or preview what it makes: PDFs, images and text.
+- **Files in and out.** Attach text, images or anything else up to 512 MiB (the agent finds it under `/uploads`; the Uploaded files tab shows what they take up and cleans them out), and download or preview what it makes: PDFs, images and text.
 - **Question cards, follow-ups and reply actions.** Tap an option when Jammy offers choices, pick a suggested follow-up, or download, quote and save code from a reply.
 - **Optional browser tools.** Add the Camofox container and Jammy can read public pages, follow links and attach screenshots.
 - **Any model, honest errors.** Whatever the provider says (rate limit, bad key) is shown as it came. There are no retries.
@@ -211,7 +211,9 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `JAMMY_TIMEZONE` | no | An IANA time zone such as `Europe/London` (default `UTC`). The agent is told the time in it, and scheduled jobs use it when they name none. |
 | `SHELL_RISK` | no | The default for the shell safety check until you choose in the page: `off` (default), `auto` or `high` (ask for high risk) or `medium` (ask for medium and high). [Details](docs/tool-safety.md). |
 | `RISK_MODEL_NAME` | no | The model that rates commands. Empty means `MODEL_NAME`; a small, fast model is best. |
+| `CONTEXT_WINDOW` | no | The model's context window in tokens, for auto-compact (default: what Pydantic AI knows about the model, else `128000`). [Details](docs/auto-compact.md). |
 | `JAMMY_UPLOAD_LIMIT_MIB` | no | Largest attached file (default `512`). |
+| `JAMMY_UPLOAD_KEEP_DAYS` | no | Days to keep an attached file no chat mentions (default `7`, `0` keeps them). |
 | `CAMOFOX_ACCESS_KEY` | for browser tools | A random key shared by the workspace and the Camofox container. |
 | `JAMMY_UPDATER_URL`, `JAMMY_UPDATER_TOKEN` | no | Enable **Settings → App updates**. Set both or neither. |
 | `JAMMY_TAG` | no | Image tag to pull: `latest` (default), a commit, a release, or `pr-<number>`. |
@@ -258,5 +260,6 @@ Coding agents: start with [AGENTS.md](AGENTS.md). The roadmap is [docs/PARITY.md
 | [docs/docker.md](docs/docker.md) | Containers, volumes, choosing a model endpoint, browser tools, files, security, and what the server does |
 | [docs/events.md](docs/events.md) | The reply event format, approvals, background jobs and the scheduled-jobs API |
 | [docs/tool-safety.md](docs/tool-safety.md) | The shell risk classifier and approval cards |
+| [docs/auto-compact.md](docs/auto-compact.md) | How long chats are shortened before they reach the model |
 | [docs/PARITY.md](docs/PARITY.md) | The roadmap: what's built, what's next, ground rules |
 | [AGENTS.md](AGENTS.md) | Notes for coding agents working in this repo |

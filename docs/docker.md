@@ -69,7 +69,7 @@ Settings come from `.env`, never the page. After editing `.env`, run
 `docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` (starts with `sk-`),
 `LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`, plus one way to [sign in](#sign-in) (`JAMMY_PASSWORD` for most). Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
 UTC), the zone the agent reports for the current time and scheduled jobs use; `SHELL_RISK` and `RISK_MODEL_NAME`
-([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` (see [Attached files](#attached-files)); and
+([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` and `JAMMY_UPLOAD_KEEP_DAYS` (see [Attached files](#attached-files)); and
 `CAMOFOX_ACCESS_KEY` for the [browser tools](#browser-tools). See `.env.example`.
 
 After changing anything in `web/`, rebuild with the two-file command above. To
@@ -257,16 +257,24 @@ Scheduled jobs use the same servers, but a call that would need approval is refu
 
 The workspace has four volumes. `workspace` (`/workspace`) is the agent's working folder. `home` (`/home/agent`)
 keeps tools installed with `npm -g` and similar. `memory` (`/memory`) holds the agent's notes.
-`files` (`/files`) is where it puts files for you to download. Packages installed with `apt` live in the
-container itself: they survive restarts and `docker compose up -d`, but not recreating the container, for example
-after pulling a new workspace image. Ask the agent to reinstall, or add them to `workspace/Dockerfile`.
+`files` (`/files`) is where it puts files for you to download.
+
+**Installed packages survive rebuilds.** `apt`, `apt-get`, `pip` and `pip3` in the workspace are small wrappers
+(`workspace/bin/jammy-packages`) that run the real command and, when it succeeds, note what was installed or removed
+in `/home/agent/.jammy/apt-packages.txt` and `pip-packages.txt` on the `home` volume. When the container starts, it
+reinstalls anything on those lists that is missing, so packages come back after pulling a new workspace image or
+`docker compose up -d --force-recreate workspace`. Nothing is installed when everything is already there, and with no
+lists start-up is unchanged. The lists are plain text: delete a line to stop reinstalling a package, for example
+`docker compose exec workspace nano /home/agent/.jammy/apt-packages.txt`. Only installs by name are recorded; local
+`.deb` and wheel files, `pip install -r`, `python -m pip` and `uv pip` are not. A package that can no longer be
+installed is reported in `docker compose logs workspace` on each start until its line is removed.
 
 The image comes with a general-purpose toolkit so the agent rarely has to install anything: git, curl, wget, jq,
 ripgrep, sqlite3, rsync, ssh, dig, ping, tree, htop, nano and vi, zip, 7z, ffmpeg, ImageMagick, pandoc, poppler,
 build tools, and Node 22 with npm. Python is a venv at `/opt/venv` (first on `PATH`) with pip, uv, requests,
 beautifulsoup4, lxml, pyyaml, pandas, numpy, matplotlib, openpyxl, pillow and pypdf. Add to the apt list in
-`workspace/Dockerfile` or to `workspace/tools-requirements.txt` to change the defaults. `pip install` inside the venv
-lasts until the container is recreated, like apt.
+`workspace/Dockerfile` or to `workspace/tools-requirements.txt` to change the defaults. `pip install` goes into that
+venv and is reinstalled on rebuild like apt.
 
 **Memory** is one markdown file per memory in `/memory`, plus an `index.md` listing them. The agent sees the index
 on every turn, saves facts with `remember`, opens one with `recall` and deletes with `forget`. The files are plain,
@@ -302,9 +310,17 @@ else, such as a `.jar`, a PDF, a zip or a long log, is sent to Jammy, saved in t
 your message by its path, for example `/uploads/<id>/berkbrain-0.4.0.jar`. The agent opens it with its shell. The
 workspace mounts the volume read-only, so the agent copies a file before changing it. One file can be up to 512 MiB;
 change that with `JAMMY_UPLOAD_LIMIT_MIB` in `.env`. Without `JAMMY_UPLOADS_DIR` the old 64 KiB and 4 MiB limits
-apply. Files stay until you delete them: `docker compose exec workspace ls /uploads`, and the files of one
-attachment are in one folder, which you can remove from the Jammy container with
-`docker compose exec jammy rm -r /uploads/<id>`.
+apply.
+
+The **Uploaded files** tab (the folder in the side bar) lists what is in the volume, how much room it takes and which
+chats mention each file, and deletes files. Jammy also deletes a file no saved chat mentions once it is older than
+`JAMMY_UPLOAD_KEEP_DAYS` (default 7; `0` turns this off), checking every hour. A file a chat still mentions is never
+deleted on its own, so the agent can open it when you come back to that chat; after you delete a chat, its files go at
+the next check once they are that old. Files in a draft you haven't sent are kept while you open Jammy now and then.
+The first check after updating to this version waits one keep period, so browsers have time to move their older chats
+to the server first. Unfinished uploads are deleted after a day. Without `JAMMY_DATA_DIR` Jammy can't tell which chats
+mention a file, so it deletes them only when you do. Each attachment is one folder, so
+`docker compose exec jammy rm -r /uploads/<id>` works too.
 
 ## Sign-in
 

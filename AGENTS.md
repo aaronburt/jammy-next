@@ -23,12 +23,12 @@ change it from this repo's work.
 ## Layout
 
 - `server/src/`: `main.rs` (routes, page config block, CSP), `auth.rs` (sign-in: a request fairing, sessions, login page), `replies.rs` (live replies), `request.rs` (builds the model request from a stored chat, and the persona setting), `workspace.rs` (calls to
-  the sidecar), `chats.rs` (stored chats and small attachments), `outputs.rs` (generated files), `uploads.rs` (large and binary attachments), `jobs.rs` (scheduled jobs:
+  the sidecar), `chats.rs` (stored chats and small attachments), `outputs.rs` (generated files), `uploads.rs` (large and binary attachments, the Files tab's API and their sweep), `jobs.rs` (scheduled jobs:
   scheduler, runs, API), `mcp.rs` (MCP server list and API), `discord.rs` (the Discord bot), `store.rs` (SQLite and its migrations), `handoff.rs`, `updates.rs`.
 - `web/`: `index.html`, `login.html` and `assets/` (`jammy.css`, ES modules in `js/` with `sync.js` keeping chats in step with the server, vendored libraries and fonts).
 - `workspace/`: `Dockerfile`, `entrypoint.sh`, `sidecar/` (`server.py` HTTP side, `agent.py` agent and event stream,
   `shell.py`, `memory.py`, `jobs.py` for the scheduling tools, `risk.py` and `approvals.py` for the shell risk classifier,
-  `browser.py` for the optional Camofox tools, `mcp.py` for user-added MCP servers) and `tests/`.
+  `browser.py` for the optional Camofox tools, `mcp.py` for user-added MCP servers, `compaction.py` for auto-compact, `packages.py` with the `bin/jammy-packages` apt/pip wrapper for reinstalling packages on rebuild) and `tests/`.
 - `litellm/config.yaml`: the proxy's routes. `scripts/jammy-updater.py`: the host-side updater.
 
 ## Checks
