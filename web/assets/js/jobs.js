@@ -2,11 +2,13 @@ import { newConv } from "./chats.js";
 import { LEVEL_LABELS } from "./config.js";
 import { open } from "./history.js";
 import { normalizeOutputs } from "./outputs.js";
-import { save } from "./state.js";
-import { actionButton, openWork, textElement, workField } from "./tools.js";
-import { $, esc, uid } from "./util.js";
+import { renderAll } from "./render.js";
+import { closeNav } from "./settings.js";
+import { save, state } from "./state.js";
+import { actionButton, textElement, workField } from "./tools.js";
+import { $, esc, isPhone, uid } from "./util.js";
 
-const workDialog = $("workDialog"), workContent = $("workContent");
+const jobsView = $("jobsView"), jobsList = $("jobsList"), jobsForm = $("jobsForm"), jobsStatus = $("jobsStatus");
 const PRESETS = [
   ["Every hour", "0 * * * *"], ["Every day at 9:00", "0 9 * * *"], ["Weekdays at 9:00", "0 9 * * 1-5"],
   ["Mondays at 9:00", "0 9 * * 1"], ["First of the month at 9:00", "0 9 1 * *"],
@@ -48,7 +50,6 @@ async function openResult(job) {
   if (outputs) reply.outputs = outputs;
   chat.messages.push(reply);
   save();
-  if (workDialog.open) workDialog.close();
   open(chat.id);
 }
 
@@ -120,35 +121,40 @@ function jobForm(zone, job, done, status, cancel) {
   return form;
 }
 
-export async function jobsDialog(prefill) {
-  openWork("Scheduled jobs");
+export async function showJobs(prefill, { push = true } = {}) {
   clearInterval(refreshTimer);
-  const status = textElement("p", "");
-  status.setAttribute("role", "status");
-  const listBox = document.createElement("div"), formBox = document.createElement("div");
-  workContent.append(listBox, formBox, status);
+  if (push && location.hash !== "#jobs") {
+    const url = new URL(location.href);
+    url.hash = "jobs";
+    history.pushState(history.state, "", url);
+  }
+  state.view = "jobs";
+  renderAll();
+  if (isPhone()) closeNav();
+  jobsStatus.textContent = "";
   let zone = "UTC";
   const showForm = (job) => {
-    const form = jobForm(zone, job, async () => { showForm({}); await load(); workDialog.scrollTop = 0; }, status, () => showForm({}));
-    formBox.replaceChildren(textElement("h3", job.id ? "Edit job" : "New job"), form);
-    if (job.id) form.querySelector("input").focus();
+    const form = jobForm(zone, job, async () => { showForm({}); await load(); jobsView.scrollTop = 0; }, jobsStatus, () => showForm({}));
+    jobsForm.replaceChildren(textElement("h2", job.id ? "Edit job" : "New job"), form);
+    if (job.id || prefill === job) form.querySelector("input").focus();
   };
   const load = async () => {
     clearInterval(refreshTimer);
     let data;
     try { data = await api(""); }
-    catch (err) { listBox.replaceChildren(textElement("p", err.message)); formBox.replaceChildren(); return false; }
+    catch (err) { jobsList.replaceChildren(textElement("p", err.message)); jobsForm.replaceChildren(); return false; }
     zone = data.timezone;
-    if (!data.jobs.length) listBox.replaceChildren(textElement("p", "No scheduled jobs yet. A job runs its prompt on a schedule with nobody watching, and keeps its last results here."));
+    const heading = textElement("h2", "Your jobs");
+    if (!data.jobs.length) jobsList.replaceChildren(heading, textElement("p", "No scheduled jobs yet. Add one with the form, or ask Jammy in a chat."));
     else {
       const list = document.createElement("ul"); list.className = "task-list job-list";
-      for (const job of data.jobs) list.append(jobRow(job, status, load, showForm));
-      listBox.replaceChildren(list);
+      for (const job of data.jobs) list.append(jobRow(job, jobsStatus, load, showForm));
+      jobsList.replaceChildren(heading, list);
     }
-    if (data.jobs.some((job) => job.running)) refreshTimer = setInterval(() => { if (workDialog.open) load(); else clearInterval(refreshTimer); }, 3000);
+    if (data.jobs.some((job) => job.running)) refreshTimer = setInterval(() => { if (state.view === "jobs") load(); else clearInterval(refreshTimer); }, 3000);
     return true;
   };
   if (await load()) showForm(prefill || {});
+  if (prefill) jobsView.scrollTop = 0;
 }
-workDialog.addEventListener("close", () => clearInterval(refreshTimer));
-$("jobsBtn").onclick = () => jobsDialog();
+$("jobsTab").onclick = () => { if (state.view === "jobs") open(state.activeId); else showJobs().then(() => jobsView.focus({ preventScroll: true })); };

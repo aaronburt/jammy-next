@@ -66,17 +66,15 @@ Optional. With `SHELL_RISK` set, a second model rates each shell command. Ordina
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
+<td colspan="2" valign="top">
 
 **Scheduled jobs**<br>
-Run a prompt on a cron schedule with nobody watching, from **Chat tools → Scheduled jobs** or just by asking: *"every weekday at 9, check the backups"*. The server keeps each job's last 20 runs, and **Open result** turns one into a chat. [Details](docs/events.md#scheduled-jobs).
+Run a prompt on a cron schedule with nobody watching. Add, edit, pause, run and stop jobs from the **Scheduled jobs** tab in the sidebar (the clock), use **Schedule…** on a saved task, or just ask: *"every weekday at 9, check the backups"*. The server keeps each job's last 20 runs, and **Open result** turns one into a chat. [Details](docs/events.md#scheduled-jobs).
 
 </td>
-<td width="50%" valign="top">
-
-<img src="docs/images/jobs.png" alt="The Scheduled jobs panel listing three jobs with next and last run times and Open result, Run now, Pause, Edit and Delete buttons" width="420">
-
-</td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/images/jobs.png" alt="The Scheduled jobs tab: three jobs with next and last run times and Open result, Run now, Pause, Edit and Delete buttons, and a form for a new job" width="720"></td>
 </tr>
 </table>
 

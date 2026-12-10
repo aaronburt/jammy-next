@@ -10,7 +10,7 @@ import { renderChrome } from "./render.js";
 import { chatText } from "./reply.js";
 import { active, activeReply, persist, replies, settings } from "./state.js";
 import { store } from "./storage.js";
-import { jobsDialog } from "./jobs.js";
+import { showJobs } from "./jobs.js";
 import { $, uid } from "./util.js";
 
 const chatTools = $("chatTools"), workDialog = $("workDialog"), workContent = $("workContent");
@@ -74,7 +74,7 @@ function savedTaskDialog() {
     const use = actionButton(task.name, () => useTask(task));
     use.classList.add("task-use");
     use.title = LEVEL_LABELS[task.mood];
-    const schedule = actionButton("Schedule…", () => jobsDialog({ name: task.name, prompt: task.prompt, level: task.mood }));
+    const schedule = actionButton("Schedule…", () => { workDialog.close(); showJobs({ name: task.name, prompt: task.prompt, level: task.mood }); });
     schedule.setAttribute("aria-label", "Schedule task " + task.name);
     const remove = actionButton("Delete", () => {
       try { saveTasks(savedTasks.filter((t) => t.id !== task.id)); savedTaskDialog(); }

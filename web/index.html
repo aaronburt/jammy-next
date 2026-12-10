@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jammy</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="stylesheet" href="/assets/jammy.css">
 <script id="jammy-config" type="application/json">{}</script>
 </head>
@@ -28,6 +30,7 @@
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="m15 4 5 5-3 1-2 4v3l-3 1-6-6 1-3h3l4-2 1-3ZM5 19l4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></g></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></g></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
@@ -38,6 +41,7 @@
   <nav class="dock" aria-label="Jammy">
     <button class="home" id="homeBtn" type="button" aria-label="New chat" title="New chat"></button>
     <button class="dock-btn" id="histBtn" type="button" aria-label="Chat history" aria-pressed="false"><svg width="20" height="20"><use href="#i-hist"/></svg><span class="tip">History</span></button>
+    <button class="dock-btn" id="jobsTab" type="button" aria-label="Scheduled jobs" aria-pressed="false"><svg width="20" height="20"><use href="#i-clock"/></svg><span class="tip">Scheduled jobs</span></button>
     <div class="spacer"></div>
     <button class="dock-btn" id="themeBtn" type="button" aria-label="Theme"><svg width="19" height="19"><use href="#i-moon"/></svg><span class="tip" id="themeTip">Theme: system</span></button>
     <button class="dock-btn" id="openSettings" type="button" aria-label="Settings"><svg width="19" height="19"><use href="#i-gear"/></svg><span class="tip">Settings</span></button>
@@ -47,12 +51,12 @@
   <main class="stage">
     <div class="topbar">
       <div class="title" id="chatTitle">New chat</div>
+      <h1 class="title" id="jobsTitle">Scheduled jobs</h1>
       <button class="icon-btn handoff-button" id="handoffBtn" type="button" aria-label="Continue on another device" title="Continue on another device" hidden><svg width="20" height="20" aria-hidden="true"><use href="#i-handoff"/></svg></button>
       <details class="chat-tools" id="chatTools">
         <summary class="icon-btn" aria-label="Chat tools" title="Chat tools"><svg width="20" height="20" aria-hidden="true"><use href="#i-more"/></svg></summary>
         <div class="chat-tools-menu">
           <button id="savedTasksBtn" type="button">Saved tasks</button>
-          <button id="jobsBtn" type="button">Scheduled jobs</button>
           <button id="contextPreviewBtn" type="button">Preview context</button>
           <button id="freshSummaryBtn" type="button" disabled>Start fresh with a summary</button>
         </div>
@@ -60,6 +64,14 @@
     </div>
     <div id="bannerSlot"></div>
     <div class="banner" id="backendNotice" role="status" hidden><span><b>No backend is configured.</b> Set WORKSPACE_URL and WORKSPACE_TOKEN in .env, then restart Jammy.</span></div>
+    <section class="jobs-view" id="jobsView" aria-labelledby="jobsTitle" tabindex="-1">
+      <div class="jobs-inner">
+        <p class="jobs-intro">A job runs its prompt on a schedule with nobody watching, and keeps its last results here.</p>
+        <div id="jobsList"></div>
+        <div id="jobsForm"></div>
+        <p class="jobs-status" id="jobsStatus" role="status"></p>
+      </div>
+    </section>
     <div class="scroll" id="scroll" role="region" aria-label="Conversation" tabindex="-1"><div class="column" id="column"></div></div>
     <div class="composer-wrap">
       <button class="jump-latest" id="jumpLatest" type="button" hidden><svg width="15" height="15" aria-hidden="true"><use href="#i-up"/></svg>Jump to latest</button>
