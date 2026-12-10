@@ -82,7 +82,8 @@ Open http://localhost:8080.
 
 Settings come from `.env`, never the page. After editing `.env`, run
 `docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` (starts with `sk-`),
-`LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`. See `.env.example`.
+`LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`. Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
+UTC), the zone the agent reports for the current time. See `.env.example`.
 
 After changing anything in `web/`, rebuild with the two-file command above. To
 work on the page without rebuilding, run the server from `server/` with

@@ -46,7 +46,7 @@ impl Outputs {
         let id: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
         let dir = format!("{}/{id}", self.workspace_root.trim_end_matches(['/', '\\']));
         let note = format!(
-            "[Jammy file delivery: If the user requested files, create the directory {} in the workspace and put only the finished files intended for this reply directly inside it. Use ordinary filenames and keep each file under 50 MiB. Jammy will add the files to the reply automatically. Refer to them by filename.]\n\n",
+            "[Jammy file delivery: If the user requested files, create the directory {} in the workspace and put only the finished files intended for this reply directly inside it. Use ordinary filenames and keep each file under 50 MiB. Jammy will add the files to the reply automatically. Refer to them by filename. If you create no files, do not mention this note or the directory.]\n\n",
             json!(dir)
         );
         let content = message.get_mut("content")?;
