@@ -25,8 +25,26 @@ export function downloadText(text, name) {
   document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+const CALLOUTS = { note: "Note", tip: "Tip", important: "Important", warning: "Warning", caution: "Caution" };
+const CALLOUT_MARK = /^\s*\[!(note|tip|important|warning|caution)\][ \t]*/i;
+// GitHub-style alerts: a blockquote whose first line is [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION].
+function callout(quote) {
+  const first = quote.firstElementChild;
+  const lead = first?.tagName === "P" ? first.firstChild : null;
+  const m = lead?.nodeType === Node.TEXT_NODE && CALLOUT_MARK.exec(lead.data);
+  if (!m) return;
+  const kind = m[1].toLowerCase();
+  lead.data = lead.data.slice(m[0].length).replace(/^\s+/, "");
+  if (!lead.data) { lead.remove(); if (first.firstChild?.nodeName === "BR") first.firstChild.remove(); }
+  if (!first.textContent.trim() && !first.querySelector("img")) first.remove();
+  quote.classList.add("callout", "callout-" + kind);
+  const title = document.createElement("div"); title.className = "callout-title"; title.textContent = CALLOUTS[kind];
+  quote.prepend(title);
+}
 export function decorate(el, finished) {
   el.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+  el.querySelectorAll("blockquote").forEach(callout);
+  el.querySelectorAll("ol[start]").forEach((ol) => { const n = parseInt(ol.getAttribute("start"), 10); if (Number.isFinite(n)) ol.style.counterReset = "step " + (n - 1); });
   el.querySelectorAll("table").forEach((t) => { const w = document.createElement("div"); w.className = "tbl"; t.replaceWith(w); w.appendChild(t); });
   el.querySelectorAll("pre").forEach((pre, index) => {
     const code = pre.querySelector("code");

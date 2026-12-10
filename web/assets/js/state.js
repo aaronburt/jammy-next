@@ -1,4 +1,4 @@
-import { DEFAULT_PERSONA } from "./config.js";
+import { DEFAULT_PERSONA, PREVIOUS_PERSONAS } from "./config.js";
 import { storageFailed, store, writeChats } from "./storage.js";
 
 export let settings = Object.assign({
@@ -9,6 +9,7 @@ export const persist = () => store.set("settings", settings);
 const REMOVED_SETTINGS = ["endpoint", "key", "demo", "_ok"];
 const leftovers = REMOVED_SETTINGS.filter((name) => name in settings);
 if (leftovers.length) { leftovers.forEach((name) => delete settings[name]); persist(); }
+if (PREVIOUS_PERSONAS.includes(settings.prompt?.trim())) { settings.prompt = DEFAULT_PERSONA; persist(); }
 export let ui = Object.assign({ hist: false, bench: true }, store.get("ui", {}));
 
 export const state = {
