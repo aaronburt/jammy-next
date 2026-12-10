@@ -84,7 +84,7 @@ export async function replayReply(m, messages, info, push, sink) {
               if (event.type === "start") {
                 ({ status } = event);
                 if (status >= 200 && status < 300) {
-                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.out; delete m.shellJobs; info.approvals.clear();
+                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.out; delete m.risk; delete m.shellJobs; info.approvals.clear();
                 }
               } else if (event.type === "data") {
                 sink.now = m.t + event.ms;
@@ -133,6 +133,11 @@ function handleEvent(block, push, sink) {
       sink.full(JSON.stringify({ id, tool, emoji, label, args }, null, 2));
       sink.step(`${emoji} ${tool}${label ? ": " + label : ""}`);
       push(`\n\`${emoji} ${tool}${label ? ": " + label : ""}\`\n`);
+      break;
+    }
+    case "event: risk": {
+      const { id, level, reason, source, ask } = JSON.parse(data.slice(6));
+      if (level in { low: 1, medium: 1, high: 1 }) sink.risk(id, { level, reason: String(reason ?? "").slice(0, 300), source: ["rules", "model", "error"].includes(source) ? source : "model", ask: ask === true });
       break;
     }
     case "event: approval": {

@@ -24,6 +24,7 @@ import "./handoff.js";
 import "./tools.js";
 import "./jobs.js";
 import "./updates.js";
+import "./safety.js";
 import { drafts, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts, sweepUploads } from "./drafts.js";
 import { handoffToken, openFromLocation } from "./handoff.js";
 import { renderAll } from "./render.js";

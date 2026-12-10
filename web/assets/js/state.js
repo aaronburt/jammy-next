@@ -21,6 +21,7 @@ export const state = {
   stick: true,
   restoredTop: undefined,
   searchHit: "",
+  safety: null, // the shell command check from /api/safety: { mode, setting, default, ask_at, model, can_save }
   mention: null,
 };
 export const replies = new Map();

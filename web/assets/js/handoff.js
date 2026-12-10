@@ -99,11 +99,17 @@ function transferChat(raw) {
     if (m.tk) out.tk = timing(m.tk);
     if (m.full && typeof m.full === "object") out.full = Object.fromEntries(Object.entries(m.full).filter(([key, value]) => /^\d+$/.test(key) && typeof value === "string"));
     if (m.out && typeof m.out === "object") out.out = toolOutputs(m.out);
+    if (m.risk && typeof m.risk === "object") out.risk = toolRisks(m.risk);
     if (Array.isArray(m.follow)) out.follow = m.follow.filter((item) => typeof item === "string").slice(0, 3);
     return { ...out, ms: number(m.ms), reasoning: text(m.reasoning), stopped: m.stopped === true, steered: m.steered === true,
       tt: Array.isArray(m.tt) ? m.tt.map(timing) : [] };
   });
   return { id: raw.id, title: text(raw.title).slice(0, 255) || "New chat", messages, created: number(raw.created), updated: number(raw.updated) };
+}
+
+export function toolRisks(value) {
+  return Object.fromEntries(Object.entries(value).filter(([key, r]) => /^\d+$/.test(key) && r && ["low", "medium", "high"].includes(r.level))
+    .map(([key, r]) => [key, { level: r.level, reason: typeof r.reason === "string" ? r.reason.slice(0, 300) : "", source: ["rules", "model", "error"].includes(r.source) ? r.source : "model", ask: r.ask === true }]));
 }
 
 export function toolOutputs(value) {

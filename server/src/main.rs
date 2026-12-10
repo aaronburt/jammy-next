@@ -5,6 +5,7 @@ mod handoff;
 mod jobs;
 mod outputs;
 mod replies;
+mod safety;
 mod store;
 mod updates;
 mod uploads;
@@ -105,13 +106,14 @@ fn rocket() -> _ {
     let page_path = web.join("index.html");
     let raw = or_exit(std::fs::read_to_string(&page_path).map_err(|e| format!("can't read {}: {e}", page_path.display())));
     let updater = or_exit(updates::Updater::from_env());
-    let workspace = or_exit(workspace::Workspace::from_env()).map(Arc::new);
+    let store = or_exit(store::Store::from_env()).map(Arc::new);
+    let safety = safety::Safety::new(store.clone());
+    let workspace = or_exit(workspace::Workspace::from_env()).map(|w| Arc::new(w.with_safety(safety.clone())));
     let uploads = or_exit(uploads::Uploads::from_env()).map(Arc::new);
     let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
-    let store = or_exit(store::Store::from_env());
     let zone = or_exit(jobs::Jobs::zone_from_env());
-    let jobs = store.map(|store| jobs::Jobs::new(store, workspace.clone(), outputs.clone(), zone));
+    let jobs = store.clone().map(|store| jobs::Jobs::new(store, workspace.clone(), outputs.clone(), zone));
     if jobs.is_none() {
         println!("jammy: JAMMY_DATA_DIR is not set, so scheduled jobs are off");
     }
@@ -130,6 +132,8 @@ fn rocket() -> _ {
         .mount("/assets", FileServer::from(web.join("assets")))
         .manage(workspace)
         .mount("/api/complete", routes![workspace::complete])
+        .manage(safety)
+        .mount("/api/safety", routes![safety::read, safety::write])
         .mount("/api/shell-jobs", routes![workspace::read_shell_job, workspace::cancel_shell_job])
         .manage(replies::Replies::default())
         .mount("/api/reply", routes![replies::start, replies::read, replies::stop, replies::approve])

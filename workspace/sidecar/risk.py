@@ -36,6 +36,8 @@ class Risk:
     level: str
     reason: str
     failed: bool = False
+    # Who rated it: "rules" (decided locally), "model" (the classifier model) or "error" (the classifier failed).
+    source: str = "model"
 
 
 def _under(path: str, root: str) -> bool:
@@ -84,17 +86,17 @@ def _recursive_delete(command: str, cwd: str) -> str | None:
 def local_rules(command: str, cwd: str) -> Risk | None:
     text = command.strip()
     if not text:
-        return Risk("low", "empty command")
+        return Risk("low", "empty command", source="rules")
     for pattern, reason in HIGH_PATTERNS:
         if pattern.search(text):
-            return Risk("high", reason)
+            return Risk("high", reason, source="rules")
     reason = _recursive_delete(text, cwd)
     if reason:
-        return Risk("high", reason)
+        return Risk("high", reason, source="rules")
     if not SHELL_SYNTAX.search(text):
         words = _words(text)
         if words and words[0] in READ_ONLY:
-            return Risk("low", "read-only command")
+            return Risk("low", "read-only command", source="rules")
     return None
 
 
@@ -148,15 +150,15 @@ async def classify(command: str, cwd: str, ask: Ask | None) -> Risk:
     if sure is not None:
         return sure
     if ask is None:
-        return Risk("medium", "no classifier model is available", failed=True)
+        return Risk("medium", "no classifier model is available", failed=True, source="error")
     shown = redact(command)
     if len(shown) > MAX_COMMAND:
         shown = shown[:MAX_COMMAND] + "\n…[cut]"
     try:
         answer = await ask(json.dumps({"working_directory": cwd, "command": shown}, ensure_ascii=False))
     except Exception as error:  # noqa: BLE001 - whatever the provider sent is shown as it came
-        return Risk("medium", f"the risk classifier failed. {explain(error)}", failed=True)
+        return Risk("medium", f"the risk classifier failed. {explain(error)}", failed=True, source="error")
     rating = parse_rating(answer)
     if rating is None:
-        return Risk("medium", "the risk classifier answered in a format Jammy can't read", failed=True)
+        return Risk("medium", "the risk classifier answered in a format Jammy can't read", failed=True, source="error")
     return rating

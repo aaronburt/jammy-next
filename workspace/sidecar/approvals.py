@@ -40,13 +40,26 @@ class Approvals:
         return True
 
 
-def risk_level() -> str | None:
-    level = os.environ.get("SHELL_RISK", "off").strip().lower() or "off"
-    if level == "off":
-        return None
-    if level not in LEVELS[1:]:
-        raise SystemExit(f"jammy-workspace: SHELL_RISK must be off, medium or high, not {level!r}")
-    return level
+def default_mode() -> str:
+    """The classifier's mode when the page hasn't chosen one: `off` or `auto`.
+
+    `SHELL_RISK` is off (the default), auto, high or medium. `high` and `medium` mean auto with that threshold."""
+    value = os.environ.get("SHELL_RISK", "off").strip().lower() or "off"
+    if value not in ("off", "auto", *LEVELS[1:]):
+        raise SystemExit(f"jammy-workspace: SHELL_RISK must be off, auto, high or medium, not {value!r}")
+    return "off" if value == "off" else "auto"
+
+
+def ask_at() -> str:
+    """The lowest rating that needs approval in Auto mode: `high`, or `medium` when SHELL_RISK=medium."""
+    return "medium" if os.environ.get("SHELL_RISK", "").strip().lower() == "medium" else "high"
+
+
+def risk_level(requested: object = None) -> str | None:
+    """The threshold to ask at for this reply, or None when the classifier is off. `requested` is the mode the Jammy
+    server chose (the Settings toggle), falling back to the SHELL_RISK default."""
+    mode = requested if requested in ("auto", "off") else default_mode()
+    return ask_at() if mode == "auto" else None
 
 
 @dataclass
@@ -62,7 +75,10 @@ class ShellGate:
 
     async def check(self, call_id: str, command: str, cwd: str) -> tuple[Risk, str | None]:
         risk = await classify(command, cwd, self.ask_model)
-        if not self.needs_approval(risk):
+        asking = self.needs_approval(risk)
+        # The page shows the rating on the tool's card, whether or not it needs an answer. `id` is the tool call's ID.
+        await self.emit("risk", {"id": call_id, "level": risk.level, "reason": risk.reason, "source": risk.source, "ask": asking})
+        if not asking:
             return risk, None
         why = f"Jammy rated it {risk.level} risk: {risk.reason}"
         if self.unattended:

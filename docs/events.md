@@ -9,6 +9,7 @@ The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has on
 | `reasoning` | `delta` | Text to append to the thinking panel. |
 | `tool.start` | `id`, `tool`, `emoji`, `label`, `args` | A tool call. The short label is ready for display and arguments are an object. |
 | `tool.end` | `id`, `ok`, `output`, `truncated`, optional `job_id` | The result of the call with the same ID. `output` is UTF-8 text capped at 16 KiB, with `truncated: true` if any bytes were omitted. A successful background shell launch includes its job ID. |
+| `risk` | `id`, `level`, `reason`, `source`, `ask` | Sent before a shell call runs while the risk check is on. `id` is the tool call's ID, `level` is `low`, `medium` or `high`, `source` is `rules`, `model` or `error` (the classifier failed, so the call is held) and `ask` is true when the call waits for approval. It can arrive just before the call's `tool.start`. |
 | `approval` | `id`, `call`, `tool`, `label`, `args`, `level`, `reason` | A tool call is waiting for the user's answer. `call` is the tool call's ID, `args.command` is the full shell command and `level` is `medium` or `high`. The run is paused on this call until the user answers or ten minutes pass. |
 | `approval.resolved` | `id`, `choice` | The request with that ID was answered: `choice` is `approved`, `denied` or `expired`. The tool call then ends with `tool.end` (not run unless approved). |
 | `error` | `message` | The reply failed. The message includes the provider's error when available. |
@@ -30,6 +31,11 @@ The page answers an `approval` with `POST /api/reply/approval` (header `X-Jammy-
 or expired (or the reply has ended) and 404 for an unknown reply. The server passes it to the workspace's
 `POST /approval`. Open approvals are part of the replay log, so a reloaded page shows the card again until an
 `approval.resolved` event for the same ID follows. See [tool-safety.md](tool-safety.md).
+
+`GET /api/safety` returns the shell check's `mode` (`auto` or `off`), whether it was chosen (`setting`) or is the `.env`
+`default`, `ask_at`, the classifier `model` and whether the choice can be saved (`can_save`). `PUT /api/safety` with
+`{"mode": "auto" | "off" | "default"}` saves the choice in the server's database. The server adds it to every reply it
+starts, as `shell_risk`, and drops any `shell_risk` the page sent.
 
 `POST /api/complete` still returns one JSON response.
 
