@@ -1,0 +1,12 @@
+# Python packages in the agent's general-purpose venv (/opt/venv). Not used by the sidecar: see requirements.txt.
+requests
+beautifulsoup4
+lxml
+pyyaml
+numpy
+pandas
+matplotlib
+openpyxl
+pillow
+pypdf
+uv

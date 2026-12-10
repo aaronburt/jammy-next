@@ -278,7 +278,7 @@ the Docker setup instructions.
 ### P7 Keep apt-installed packages when the workspace is recreated
 
 **What:** `apt` installs live in the container's own filesystem, so they are lost when the container is recreated
-(for example after pulling a new workspace image). Pip `--user` and npm prefixes already survive in `/home/agent`.
+(for example after pulling a new workspace image). npm global installs already survive in `/home/agent`; pip installs go to the venv at `/opt/venv`, which does not.
 
 **Where:** `workspace/entrypoint.sh` and `workspace/Dockerfile`; the agent instructions in `WORKSPACE_PROMPT` in
 `workspace/sidecar/agent.py`; `docs/docker.md` ("The workspace and memory").
