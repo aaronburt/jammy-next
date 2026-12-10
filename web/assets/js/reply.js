@@ -149,10 +149,16 @@ export async function run(c, previous) {
     }
     paint();
   };
+  const toolIndex = new Map();
   const sink = {
     think: (s) => { const now = sink.now ?? Date.now(); m.reasoning = (m.reasoning || "") + s; m.tk = m.tk ? { s: m.tk.s, e: now } : { s: now, e: now }; paint(); },
     step: (s) => { m.reasoning = (m.reasoning || "").replace(/\s+$/, "") + "\n" + STEP_MARK + s.replace(/\s+/g, " ") + "\n\n"; paint(); },
-    full: (s) => { const k = parseContent(m.content, false).toolCount; (m.full || (m.full = {}))[k] = s; },
+    full: (s) => {
+      const k = parseContent(m.content, false).toolCount; (m.full || (m.full = {}))[k] = s;
+      try { toolIndex.set(JSON.parse(s).id, k); } catch {}
+    },
+    // What a tool returned, keyed by the same index as its arguments.
+    end: (id, result) => { if (!toolIndex.has(id)) return; (m.out ||= {})[toolIndex.get(id)] = result; paint(); },
     ask: (request) => { info.approvals.set(request.id, request); renderHistory(); paint(); },
     answered: (id) => { info.approvals.delete(id); renderHistory(); paint(); },
     job: (id) => { (m.shellJobs ||= []).push(id); save(); paint(); },

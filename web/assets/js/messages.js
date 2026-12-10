@@ -72,6 +72,37 @@ function foldLong(md, m) {
   set(isOpen(key, streamed.has(m.id) || state.searchHit === m.id));
 }
 
+// One tool call: what was asked (the shell command, or the arguments) and what came back.
+function toolCard(it, full, out, dur, running) {
+  let call = null;
+  try { call = full ? JSON.parse(full) : null; } catch {}
+  const args = call && typeof call.args === "object" && call.args ? call.args : null;
+  const failed = out && !out.ok;
+  const el = document.createElement("div"); el.className = "call" + (failed ? " failed" : "");
+  el.innerHTML = `<header><span class="ico"></span><b></b><span class="what"></span><span class="state"></span><span class="t"></span></header>`;
+  el.querySelector(".ico").textContent = it.emoji; el.querySelector("b").textContent = it.name; el.querySelector(".t").textContent = dur;
+  el.querySelector(".what").textContent = typeof args?.command === "string" ? "" : it.detail;
+  const state = el.querySelector(".state");
+  if (running) { state.className = "state chip-run"; state.textContent = "running"; }
+  else if (out) { state.className = "state " + (failed ? "chip-fail" : "chip-ok"); state.textContent = failed ? "failed" : "done"; }
+  else state.remove();
+  const section = (label, text, cls) => {
+    const box = document.createElement("div"); box.className = "io " + cls;
+    box.innerHTML = `<div class="io-head"><span></span><button type="button">Copy</button></div><pre></pre>`;
+    box.querySelector("span").textContent = label; box.querySelector("pre").textContent = text;
+    const copy = box.querySelector("button"); copy.onclick = () => copyText(text, copy);
+    el.appendChild(box); return box;
+  };
+  if (typeof args?.command === "string") section("Command", args.command, "cmd");
+  else if (args && Object.keys(args).length) section("Input", JSON.stringify(args, null, 2), "args");
+  else if (!call && full) section("Input", full, "args");
+  if (out) {
+    const box = section(failed ? "Error" : "Output", out.text || "(no output)", "out");
+    if (out.cut) { const note = document.createElement("small"); note.textContent = "Cut to the first 16 KB."; box.querySelector(".io-head span").after(note); }
+  }
+  return el;
+}
+
 export function fillBot(d, m, isLast) {
   renderShellJobs(d.querySelector(".shell-jobs"), m);
   const reply = activeReply();
@@ -122,12 +153,7 @@ export function fillBot(d, m, isLast) {
     const list = document.createElement("div"); list.className = "calls";
     p.items.forEach((it) => {
       const t = tt[it.i]; const dur = t && t.e ? secs(t.e - t.s) : running && it === cur ? "running…" : "";
-      const el = document.createElement("div"); el.className = "call";
-      el.innerHTML = `<header><span></span><b></b><span class="t"></span></header>`;
-      el.querySelector("span").textContent = it.emoji; el.querySelector("b").textContent = it.name; el.querySelector(".t").textContent = dur;
-      const full = (m.full && m.full[it.i]) || it.detail;
-      if (full) { const pre = document.createElement("pre"); pre.textContent = full; el.appendChild(pre); }
-      list.appendChild(el);
+      list.appendChild(toolCard(it, m.full?.[it.i], m.out?.[it.i], dur, running && it === cur));
     });
     partsEl.appendChild(list);
   });
