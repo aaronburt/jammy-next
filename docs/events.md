@@ -34,6 +34,11 @@ isn't stored or an attachment of the last turn is missing. When the reply ends, 
 message; if the stored message still carries the reply's id after that, the server rebuilds the message from the replay
 log, the way the page would, and writes it into the chat itself. So a reply finished with no browser open is saved.
 
+A reply to a Discord message carries `"channel": "discord"` in the workspace request. Only the server sets it (it
+builds every request), and the workspace then follows the Discord rules in [tool-safety.md](tool-safety.md#discord).
+Under those rules an `approval` can also come from one of Jammy's own tools (`recall`, `remember`, `forget`,
+`schedule_job`, `cancel_job`), with `label` naming what it acts on, `args` its arguments and `level` null.
+
 The page answers an `approval` with `POST /api/reply/approval` (header `X-Jammy-Reply`, body `{"id", "choice"}` where
 `choice` is `once` or `deny`). It returns 204 when the answer reached the run, 410 when the request was already answered
 or expired (or the reply has ended) and 404 for an unknown reply. The server passes it to the workspace's

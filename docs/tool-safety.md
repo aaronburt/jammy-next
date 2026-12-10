@@ -82,3 +82,25 @@ checks every command, so a job can't skip the classifier), but a command that wo
 instead of waiting. The agent is told the command wasn't run and why, and carries on without it. Its report says what it
 skipped. Commands rated below the threshold run as usual. A job that really needs a risky command needs the check turned Off (it applies to jobs too), or the command rephrased so it is
 ordinary.
+
+## Discord
+
+A message from [Discord](docker.md#discord) is answered under stricter rules than the page, because Discord is a
+shared place outside Jammy's sign-in: anyone who can post in a channel, or slip text into a message, could otherwise
+ask Jammy to read out what it knows about you. The Jammy server marks the reply as coming from Discord
+(`"channel": "discord"` in the workspace request; the page can't set it), and the workspace then:
+
+- **Hides the memory index.** The agent isn't given the list of memories in a Discord chat.
+- **Asks before memory and job tools.** `recall` (including `recall index`, which lists the memories), `remember`,
+  `forget`, `schedule_job` and `cancel_job` each wait for an approval card.
+- **Asks before shell commands that touch the memory folder** (`/memory`), whatever they are rated. This is a plain
+  match on the path, so it catches the ordinary ways to read it; the risk check below covers the rest.
+- **Always runs the risk check.** Shell commands and MCP calls that would follow the shield are rated even when the
+  shield is Off, at the `.env` threshold (`high`, or `medium` with `SHELL_RISK=medium`).
+
+In Discord the approval is a card with **Approve once** and **Deny** buttons. Only the user ids in `DISCORD_APPROVERS`
+(by default everyone in `DISCORD_ALLOWED_USERS`) can press them; anyone else is told so privately and nothing happens.
+The same card shows in the page, where you can answer it too, and the Discord card updates with the answer and who gave
+it. An unanswered card is denied after 10 minutes, as in the page.
+
+Continuing the same chat from the page uses the page's rules, since the page is behind Jammy's sign-in.

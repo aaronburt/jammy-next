@@ -173,6 +173,50 @@ card, so with the shell check on, a command that would need approval is refused 
 For local work without Docker, set `JAMMY_DATA_DIR` to a folder (for example `JAMMY_DATA_DIR=/tmp/jammy-data cargo run`).
 Without it the server has no database: the Jobs panel says so, and the page shows a banner that chats can't be kept.
 
+## Discord
+
+Jammy can answer you in Discord. The bot runs inside the `jammy` container and needs nothing else: no public URL, no
+open port (it connects out to Discord's gateway).
+
+1. In the [Discord developer portal](https://discord.com/developers/applications), create an application and add a
+   **Bot**. Under **Privileged Gateway Intents**, turn on **Message Content Intent** (the bot can't read messages
+   without it). Copy the bot token.
+2. Invite the bot to your server: **OAuth2 → URL Generator**, scope `bot`, permissions **View Channels**, **Send
+   Messages**, **Send Messages in Threads**, **Read Message History**, **Attach Files** and **Embed Links**. You can
+   also just DM it once it shares a server with you.
+3. Find your user id: turn on **Developer Mode** in Discord's Advanced settings, then right-click your name → **Copy
+   User ID**. Channel ids are copied the same way.
+4. In `.env`:
+
+   ```sh
+   DISCORD_TOKEN=<the bot token>
+   DISCORD_ALLOWED_USERS=<your user id>[,<another>]
+   # Optional:
+   DISCORD_APPROVERS=<user ids that may press Approve; default: everyone allowed>
+   DISCORD_CHANNELS=<channel ids where every message is answered>
+   DISCORD_LEVEL=quick            # or deep, critical
+   JAMMY_PUBLIC_URL=https://...   # only to link files too big to post
+   ```
+
+   then `docker compose up -d`. The log says `the Discord bot is connected as …`.
+
+`DISCORD_ALLOWED_USERS` is required: the bot drives the same shell as the page, so it answers only those users and
+ignores everyone else without a word. It answers them in DMs, in every message in a `DISCORD_CHANNELS` channel (and
+the threads in it), and anywhere else when they mention it. The allow list is the bot's sign-in: Jammy's password
+login doesn't apply to Discord, and the bot adds no route to Jammy's web server.
+
+Each channel, thread or DM is one Jammy chat, labelled **Discord** in History, so you can read it and carry on from
+the page. Send `!new` to start a fresh chat in that channel; the old one stays in History. The reply streams into one
+message (edited about once a second, split into more messages past Discord's 2,000 characters), with each tool call as a
+small status line and a **Stop** button while it runs. Files the agent delivers are posted as attachments up to 8 MiB;
+bigger ones are linked when `JAMMY_PUBLIC_URL` is set. Files you attach in Discord are passed on as links the agent can
+download. One message at a time per channel: a second one while a reply runs gets a "still on the last message" note.
+
+Discord chats follow stricter rules: the memory index is hidden, memory and job tools and commands that touch the
+memory folder wait for an **Approve once / Deny** card that only trusted users can answer, and the shell risk check is
+always on. See [tool-safety.md](tool-safety.md#discord). The bot reconnects by itself after a network drop; if Discord
+refuses it (a wrong token, or the Message Content intent off) the log says why and it tries again a minute later.
+
 ## MCP servers
 
 Add MCP servers in the page's **MCP servers** tab (the plug in the sidebar). The list is stored in the same SQLite

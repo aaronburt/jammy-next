@@ -145,6 +145,8 @@ function handleEvent(block, push, sink) {
     case "event: approval": {
       const { id, tool, server, args, level, reason, label } = JSON.parse(data.slice(6));
       if (typeof tool === "string" && tool.startsWith("mcp_")) sink.ask({ id, tool, server: String(server ?? ""), label: String(label ?? tool), args: args && typeof args === "object" ? args : {}, level: level in { low: 1, medium: 1, high: 1 } ? level : null, reason: String(reason ?? "") });
+      // Memory and job tools ask too in a chat from Discord (see docs/tool-safety.md).
+      else if (typeof tool === "string" && tool !== "shell") sink.ask({ id, tool, own: true, label: String(label ?? ""), args: args && typeof args === "object" ? args : {}, level: null, reason: String(reason ?? "") });
       else sink.ask({ id, command: String(args?.command ?? label ?? ""), level, reason });
       break;
     }

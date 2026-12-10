@@ -74,6 +74,8 @@ const MIGRATIONS: &[&str] = &[
     CREATE TABLE attachments (id TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL);
     ALTER TABLE jobs ADD COLUMN chat_id TEXT;
     ALTER TABLE runs ADD COLUMN chat_id TEXT;",
+    // Each Discord channel, thread or DM the bot answers in is one Jammy chat.
+    "CREATE TABLE discord_links (channel_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL);",
 ];
 
 pub struct Store(Mutex<Connection>);
