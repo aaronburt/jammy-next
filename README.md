@@ -211,6 +211,7 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `JAMMY_TIMEZONE` | no | An IANA time zone such as `Europe/London` (default `UTC`). The agent is told the time in it, and scheduled jobs use it when they name none. |
 | `SHELL_RISK` | no | The default for the shell safety check until you choose in the page: `off` (default), `auto` or `high` (ask for high risk) or `medium` (ask for medium and high). [Details](docs/tool-safety.md). |
 | `RISK_MODEL_NAME` | no | The model that rates commands. Empty means `MODEL_NAME`; a small, fast model is best. |
+| `CONTEXT_WINDOW` | no | The model's context window in tokens, for auto-compact (default: what Pydantic AI knows about the model, else `128000`). [Details](docs/auto-compact.md). |
 | `JAMMY_UPLOAD_LIMIT_MIB` | no | Largest attached file (default `512`). |
 | `JAMMY_UPLOAD_KEEP_DAYS` | no | Days to keep an attached file no chat mentions (default `7`, `0` keeps them). |
 | `CAMOFOX_ACCESS_KEY` | for browser tools | A random key shared by the workspace and the Camofox container. |
@@ -259,5 +260,6 @@ Coding agents: start with [AGENTS.md](AGENTS.md). The roadmap is [docs/PARITY.md
 | [docs/docker.md](docs/docker.md) | Containers, volumes, choosing a model endpoint, browser tools, files, security, and what the server does |
 | [docs/events.md](docs/events.md) | The reply event format, approvals, background jobs and the scheduled-jobs API |
 | [docs/tool-safety.md](docs/tool-safety.md) | The shell risk classifier and approval cards |
+| [docs/auto-compact.md](docs/auto-compact.md) | How long chats are shortened before they reach the model |
 | [docs/PARITY.md](docs/PARITY.md) | The roadmap: what's built, what's next, ground rules |
 | [AGENTS.md](AGENTS.md) | Notes for coding agents working in this repo |

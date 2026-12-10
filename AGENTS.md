@@ -28,7 +28,7 @@ change it from this repo's work.
 - `web/`: `index.html`, `login.html` and `assets/` (`jammy.css`, ES modules in `js/` with `sync.js` keeping chats in step with the server, vendored libraries and fonts).
 - `workspace/`: `Dockerfile`, `entrypoint.sh`, `sidecar/` (`server.py` HTTP side, `agent.py` agent and event stream,
   `shell.py`, `memory.py`, `jobs.py` for the scheduling tools, `risk.py` and `approvals.py` for the shell risk classifier,
-  `browser.py` for the optional Camofox tools, `mcp.py` for user-added MCP servers) and `tests/`.
+  `browser.py` for the optional Camofox tools, `mcp.py` for user-added MCP servers, `compaction.py` for auto-compact) and `tests/`.
 - `litellm/config.yaml`: the proxy's routes. `scripts/jammy-updater.py`: the host-side updater.
 
 ## Checks
