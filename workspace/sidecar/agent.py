@@ -15,6 +15,7 @@ from pydantic_ai.usage import UsageLimits
 
 from . import shell as shell_runner
 from .browser import Camofox
+from .jobs import Scheduler
 from .memory import Memory, MemoryRequestError
 
 WORKSPACE = os.environ.get("WORKSPACE_DIR", "/workspace")
@@ -30,6 +31,9 @@ WORKSPACE_PROMPT = """You work inside a long-lived Ubuntu workspace container, a
 - Open a memory with `recall` when its line in the index below looks relevant to the request.
 
 {memory_index}"""
+
+SCHEDULING_PROMPT = """- Jammy keeps scheduled jobs: prompts that run later or on a repeating schedule, with nobody watching. When the user asks for something to happen later or regularly, create it with `schedule_job` (check `date` first for a time like "tomorrow at 3"). Show them the next run time it returns. Use `list_jobs` and `cancel_job` to look at or remove jobs.
+"""
 
 
 @dataclass
@@ -69,12 +73,15 @@ def shell_callback(ctx: RunContext[Deps], command: str) -> shell_runner.JobCallb
 
 def build_agent(
     model: Any, tools: bool = True, jobs: shell_runner.ShellJobs | None = None, browser: Camofox | None = None,
+    scheduler: Scheduler | None = None,
 ) -> Agent[Deps, str]:
     agent: Agent[Deps, str] = Agent(model, deps_type=Deps, retries=2)
     if not tools:
         return agent
     if browser is not None:
         browser.register(agent)
+    if scheduler is not None:
+        scheduler.register(agent)
 
     @agent.tool
     async def shell(
@@ -220,18 +227,23 @@ def tool_label(name: str, args: dict[str, Any]) -> str:
     elif name.startswith("browser_"):
         text = str(args.get("url") or args.get("ref") or "")
     else:
-        text = str(args.get("name", ""))
+        text = str(args.get("name") or args.get("job_id") or "")
     return " ".join(text.replace("`", "'").split())[:160]
 
 
-TOOL_EMOJI = {"shell": "💻", "shell_status": "💻", "remember": "🧠", "recall": "🧠", "forget": "🧠"}
+TOOL_EMOJI = {"shell": "💻", "shell_status": "💻", "remember": "🧠", "recall": "🧠", "forget": "🧠",
+              "schedule_job": "⏰", "list_jobs": "⏰", "cancel_job": "⏰"}
 
 
 async def stream_reply(
     agent: Agent[Deps, str], memory: Memory, messages: Any, model_settings: ModelSettings | None = None,
+    scheduling: bool = False,
 ) -> AsyncIterator[str]:
     system, history, prompt = parse_request(messages)
-    instructions = (system + "\n\n" if system else "") + WORKSPACE_PROMPT.format(workspace=WORKSPACE, memory_index=memory.index())
+    prompt_text = WORKSPACE_PROMPT.format(workspace=WORKSPACE, memory_index=memory.index())
+    if scheduling:
+        prompt_text = prompt_text.replace("- Open a memory with", SCHEDULING_PROMPT + "- Open a memory with", 1)
+    instructions = (system + "\n\n" if system else "") + prompt_text
     try:
         async with agent.run_stream_events(
             prompt, message_history=history, instructions=instructions, deps=Deps(memory, model_settings),

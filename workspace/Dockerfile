@@ -10,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     WORKSPACE_DIR=/workspace \
     MEMORY_DIR=/memory
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        sudo tini ca-certificates curl wget git jq ripgrep unzip zip less nano file procps \
+        sudo tini tzdata ca-certificates curl wget git jq ripgrep unzip zip less nano file procps \
         build-essential python3 python3-venv python3-pip \
     && rm -rf /var/lib/apt/lists/*
 # Ubuntu 24.04 ships a `ubuntu` user at uid 1000; replace it with `agent`.

@@ -39,6 +39,12 @@ impl Workspace {
         }
     }
 
+    /// Whether an `Authorization` header carries the workspace token (the agent's calls back into the server).
+    pub fn accepts(&self, header: &str) -> bool {
+        let expected = format!("Bearer {}", self.token);
+        header.len() == expected.len() && header.bytes().zip(expected.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
+    }
+
     /// Starts a streamed reply.
     pub async fn reply(&self, body: Vec<u8>) -> reqwest::Result<Response> {
         self.post("/reply", body).send().await

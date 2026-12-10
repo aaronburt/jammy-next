@@ -8,6 +8,7 @@ browser ──► jammy :8080 ──► /              the page
                         ├─► /api/complete  one-shot helper calls (greetings, follow-ups, summaries)
                         ├─► /api/handoff   continue a chat on another device
                         ├─► /api/outputs   generated files
+                        ├─► /api/jobs      scheduled jobs (the scheduler runs in this container)
                         └─► workspace :9000   (internal only, shared token)
                                Ubuntu box with sudo: the Pydantic AI agent, its shell, and its memory
                                └─► llm :4000   (internal only) LiteLLM proxy ──► your model provider
@@ -133,6 +134,23 @@ The Camofox API is reachable by the workspace on the Docker network. Cookies and
 the Camofox service closes its tabs. Screenshots use Jammy's shared generated-file volume.
 
 The browser image pins Playwright to 1.64.1 for compatibility with the Camoufox engine bundled by Camofox 1.19.0.
+
+## Scheduled jobs
+
+Jobs are stored in SQLite in the `data` volume (`/data/jammy.db` in the `jammy` container), so they survive
+`docker compose up -d` and image updates; back that volume up with the others. The scheduler runs inside `jammy` and
+sends each due job's prompt to the workspace as a normal reply. A job that came due while Jammy was stopped runs once
+when it starts. A job never overlaps itself.
+
+Jobs use the time zone in `JAMMY_TIMEZONE` (an IANA name such as `Europe/London`, default `UTC`) unless they set one,
+and the workspace's `date` follows it. Create and manage jobs from Chat tools → Scheduled jobs in the page, or ask
+the agent, which has `schedule_job`, `list_jobs` and `cancel_job` tools. The workspace calls back into `jammy` at
+`JAMMY_URL` with `WORKSPACE_TOKEN` to use them. Jobs run in the same workspace as chats, with the same shell and
+memory. Nobody is there to answer questions during a run, so the agent is told not to ask. There are no approvals
+yet; see P25 in [PARITY.md](PARITY.md).
+
+For local work without Docker, set `JAMMY_DATA_DIR` to a folder (for example `JAMMY_DATA_DIR=/tmp/jammy-data cargo run`).
+Without it the server has no database and the Jobs panel says so.
 
 ## The workspace and memory
 

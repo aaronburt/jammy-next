@@ -23,10 +23,11 @@ change it from this repo's work.
 ## Layout
 
 - `server/src/`: `main.rs` (routes, page config block, CSP), `replies.rs` (live replies), `workspace.rs` (calls to
-  the sidecar), `outputs.rs` (generated files), `handoff.rs`, `updates.rs`.
+  the sidecar), `outputs.rs` (generated files), `jobs.rs` (scheduled jobs: scheduler, runs, API), `store.rs` (SQLite and its
+  migrations), `handoff.rs`, `updates.rs`.
 - `web/`: `index.html` and `assets/` (`jammy.css`, ES modules in `js/`, vendored libraries and fonts).
 - `workspace/`: `Dockerfile`, `entrypoint.sh`, `sidecar/` (`server.py` HTTP side, `agent.py` agent and event stream,
-  `shell.py`, `memory.py`) and `tests/`.
+  `shell.py`, `memory.py`, `jobs.py` for the scheduling tools) and `tests/`.
 - `litellm/config.yaml`: the proxy's routes. `scripts/jammy-updater.py`: the host-side updater.
 
 ## Checks
@@ -36,6 +37,6 @@ cd server && cargo test && cargo clippy --all-targets -- -D warnings
 cd workspace && pip install -r requirements.txt && python3 -B -m unittest discover -s tests -t .
 ```
 
-To look at the page without Docker: `cd server && JAMMY_WEB=../web cargo run`, then open http://localhost:8080.
+To look at the page without Docker: `cd server && JAMMY_WEB=../web JAMMY_DATA_DIR=/tmp/jammy-data cargo run`, then open http://localhost:8080.
 Without `WORKSPACE_URL` replies end with a "no backend" error; point it at a mock sidecar to test streaming.
 CI (`.github/workflows/docker.yml`) runs the same checks and builds both images.
