@@ -191,6 +191,13 @@
       <label for="sPrompt">Jammy's persona</label>
       <textarea id="sPrompt"></textarea>
     </div>
+    <div class="update-settings" id="signOutSettings" hidden>
+      <div class="group">Sign-in</div>
+      <div class="field">
+        <div class="row"><button class="btn" type="button" id="signOut" aria-describedby="signOutHelp">Sign out</button></div>
+        <span class="help" id="signOutHelp">Signs this browser out. To sign out every browser, change <code>JAMMY_PASSWORD</code> in <code>.env</code>.</span>
+      </div>
+    </div>
   </div>
   <footer>
     <span class="build-version" id="buildVersion"></span>

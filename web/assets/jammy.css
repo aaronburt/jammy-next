@@ -693,3 +693,21 @@ button { cursor: pointer; }
 .tools .risk { margin-left: 6px; }
 .calls .call .risk-note { --c: var(--ok); margin: 0; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); border-left: 3px solid var(--c); }
 .calls .call .risk-note.risk-medium, .calls .call .risk-note.risk-check { --c: var(--warn); } .calls .call .risk-note.risk-high { --c: var(--err); }
+
+/* Sign-in page (login.html) */
+body.login-page { overflow: auto; min-height: 100dvh; }
+.login { position: relative; z-index: 1; min-height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 32px 20px calc(32px + env(safe-area-inset-bottom)); }
+.login-jar { position: relative; width: 132px; aspect-ratio: 1; display: grid; place-items: center; }
+.login-jar::before { content: ""; position: absolute; inset: 0; border-radius: 46% 54% 58% 42% / 48% 44% 56% 52%; background: linear-gradient(135deg, var(--accent), var(--accent-2)); opacity: .2; animation: morph 9s ease-in-out infinite alternate; }
+.login-jar .jam { width: 66%; height: 66%; position: relative; animation: float 4.5s ease-in-out infinite; }
+.jam.shy .eyes { animation: none; transform: scaleY(.12); transition: transform .18s ease-out; }
+.login-title { margin: 0; font: 700 clamp(26px, 6vw, 34px)/1.15 var(--f-display); letter-spacing: -.03em; text-align: center; }
+.login-card { width: min(380px, 100%); box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 22px; background: var(--glass); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.login-lead { margin: 0; text-align: center; text-wrap: balance; }
+.login-note { margin: 0; font-size: 13px; color: var(--muted); }
+.login-card ol { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.login-card code { font: 12.5px var(--f-mono); background: var(--accent-soft); padding: 1px 5px; border-radius: 6px; overflow-wrap: anywhere; }
+.login-card .btn { min-height: 46px; font-size: 15px; }
+.login-card .btn:disabled { opacity: .7; cursor: progress; }
+.login-card input[aria-invalid="true"] { border-color: var(--err); }
+.login-error { margin: -4px 0 0; color: var(--err); font-size: 13.5px; font-weight: 500; }

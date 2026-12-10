@@ -1,6 +1,7 @@
 #[macro_use]
 extern crate rocket;
 
+mod auth;
 mod chats;
 mod discord;
 mod handoff;
@@ -49,15 +50,19 @@ fn valid_token(id: &str) -> bool {
 
 const CONFIG_SLOT: &str = r#"<script id="jammy-config" type="application/json">{}</script>"#;
 
-fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64, version: &str) -> Result<String, String> {
+/// Fills a page's config block with `config`, which the page reads as JSON.
+fn render_slot(html: &str, config: &serde_json::Value) -> Result<String, String> {
     if html.matches(CONFIG_SLOT).count() != 1 {
         return Err(format!("the page must contain {CONFIG_SLOT} exactly once"));
     }
-    let config = serde_json::json!({ "backend": backend, "appUpdates": app_updates, "uploadLimit": upload_limit, "version": version })
-        .to_string()
-        .replace('<', "\\u003c");
+    let config = config.to_string().replace('<', "\\u003c");
     let block = format!(r#"<script id="jammy-config" type="application/json">{config}</script>"#);
     Ok(html.replace(CONFIG_SLOT, &block))
+}
+
+fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64, version: &str, sign_out: bool) -> Result<String, String> {
+    let config = serde_json::json!({ "backend": backend, "appUpdates": app_updates, "uploadLimit": upload_limit, "version": version, "signOut": sign_out });
+    render_slot(html, &config)
 }
 
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; \
@@ -109,13 +114,17 @@ fn rocket() -> _ {
     let web = std::path::PathBuf::from(std::env::var("JAMMY_WEB").unwrap_or_else(|_| "/app/web".into()));
     let page_path = web.join("index.html");
     let raw = or_exit(std::fs::read_to_string(&page_path).map_err(|e| format!("can't read {}: {e}", page_path.display())));
+    let login_path = web.join("login.html");
+    let login = or_exit(std::fs::read_to_string(&login_path).map_err(|e| format!("can't read {}: {e}", login_path.display())));
     let updater = or_exit(updates::Updater::from_env());
     let store = or_exit(store::Store::from_env()).map(Arc::new);
+    let auth = Arc::new(or_exit(auth::Auth::from_env(store.clone(), &login)));
+    println!("{}", auth.describe());
     let safety = safety::Safety::new(store.clone());
     let mcp = mcp::Mcp::new(store.clone());
     let workspace = or_exit(workspace::Workspace::from_env()).map(|w| Arc::new(w.with_safety(safety.clone()).with_mcp(mcp.clone())));
     let uploads = or_exit(uploads::Uploads::from_env()).map(Arc::new);
-    let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version()));
+    let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version(), auth.sign_out()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
     let zone = or_exit(jobs::Jobs::zone_from_env());
     let jobs = store.clone().map(|store| jobs::Jobs::new(store, workspace.clone(), outputs.clone(), zone));
@@ -143,7 +152,11 @@ fn rocket() -> _ {
     rocket::custom(figment)
         .manage(Config { page: page.into(), outputs, uploads })
         .attach(security_headers())
+        .attach(auth.fairing())
+        .manage(auth)
         .mount("/", routes![index, healthz])
+        .mount("/", auth::routes().0)
+        .mount("/api", auth::routes().1)
         .mount("/assets", FileServer::from(web.join("assets")))
         .manage(workspace)
         .mount("/api/complete", routes![workspace::complete])
@@ -186,12 +199,12 @@ mod tests {
     #[test]
     fn the_config_block_is_filled_in_once_and_cannot_break_out_of_its_script() {
         let page = format!("<head>{CONFIG_SLOT}</head>");
-        let rendered = render_page(&page, false, true, 0, "abc123").unwrap();
+        let rendered = render_page(&page, false, true, 0, "abc123", true).unwrap();
         assert_eq!(
             rendered,
-            r#"<head><script id="jammy-config" type="application/json">{"appUpdates":true,"backend":false,"uploadLimit":0,"version":"abc123"}</script></head>"#
+            r#"<head><script id="jammy-config" type="application/json">{"appUpdates":true,"backend":false,"signOut":true,"uploadLimit":0,"version":"abc123"}</script></head>"#
         );
-        assert!(render_page("<head></head>", false, false, 0, "dev").is_err());
-        assert!(render_page(&format!("{CONFIG_SLOT}{CONFIG_SLOT}"), false, false, 0, "dev").is_err());
+        assert!(render_page("<head></head>", false, false, 0, "dev", false).is_err());
+        assert!(render_page(&format!("{CONFIG_SLOT}{CONFIG_SLOT}"), false, false, 0, "dev", false).is_err());
     }
 }

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Sign in · Jammy</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/assets/jammy.css">
+<script id="jammy-config" type="application/json">{}</script>
+</head>
+<body class="login-page">
+<div class="aura" aria-hidden="true"><i></i><i></i></div>
+<main class="login">
+  <div class="login-jar" id="loginJar"></div>
+  <h1 class="login-title">Hi, I'm <span class="grad-text">Jammy</span>.</h1>
+  <form class="login-card" id="loginForm" hidden>
+    <p class="login-lead">Enter your password to pick up where you left off.</p>
+    <div class="field">
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" required autofocus aria-describedby="loginError">
+    </div>
+    <p class="login-error" id="loginError" role="alert" hidden></p>
+    <button class="btn primary" type="submit" id="signIn">Sign in</button>
+  </form>
+  <section class="login-card" id="loginSetup" hidden>
+    <p class="login-lead"><b>Sign-in isn't set up yet</b>, so Jammy is locked.</p>
+    <ol>
+      <li>Add a password of 12 characters or more to <code>.env</code>: <code>JAMMY_PASSWORD=…</code></li>
+      <li>Apply it with <code>docker compose up -d</code>, then reload this page.</li>
+    </ol>
+    <p class="login-note">Jammy runs commands with <code>sudo</code> in its workspace, so it won't open without a sign-in. Using a sign-in proxy instead, or only reachable from your own machine? See <b>Sign-in</b> in <code>docs/docker.md</code>.</p>
+  </section>
+  <section class="login-card" id="loginProxy" hidden>
+    <p class="login-lead"><b>Waiting for your sign-in proxy.</b></p>
+    <p class="login-note">Jammy is set to trust the sign-in header from your reverse proxy, and this request didn't carry it. Open Jammy through the proxy's address, or check its header settings.</p>
+  </section>
+</main>
+<script type="module" src="/assets/js/login.js"></script>
+</body>
+</html>
