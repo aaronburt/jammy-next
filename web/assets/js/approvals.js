@@ -12,10 +12,13 @@ export function renderApprovals(box, m, pending) {
       card = document.createElement("section");
       card.className = "approval-card";
       card.dataset.approval = id;
-      card.setAttribute("aria-label", "Command approval");
-      card.innerHTML = '<h3>Run this command?</h3><p class="approval-reason"></p><pre></pre><div class="question-options"><button type="button" class="btn" data-choice="once">Approve once</button><button type="button" class="btn" data-choice="deny">Deny</button></div><p class="approval-error" role="status" hidden></p>';
-      card.querySelector("pre").textContent = request.command;
-      card.querySelector(".approval-reason").textContent = `Rated ${request.level} risk: ${request.reason}`;
+      const tool = !!request.tool;
+      card.setAttribute("aria-label", tool ? "Tool call approval" : "Command approval");
+      card.innerHTML = '<h3></h3><p class="approval-reason"></p><pre></pre><div class="question-options"><button type="button" class="btn" data-choice="once">Approve once</button><button type="button" class="btn" data-choice="deny">Deny</button></div><p class="approval-error" role="status" hidden></p>';
+      // An MCP tool acts outside the workspace, so the card names the server and the tool and shows what it would be sent.
+      card.querySelector("h3").textContent = tool ? `Let ${request.server || "this MCP server"} run ${request.label}?` : "Run this command?";
+      card.querySelector("pre").textContent = tool ? JSON.stringify(request.args, null, 2) : request.command;
+      card.querySelector(".approval-reason").textContent = request.level ? `Rated ${request.level} risk: ${request.reason}` : request.reason;
       for (const button of card.querySelectorAll("button")) button.onclick = () => decide(m, id, button.dataset.choice);
       box.appendChild(card);
     }

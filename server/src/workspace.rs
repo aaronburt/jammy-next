@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::mcp::Mcp;
 use super::safety::Safety;
 use super::{env_var, valid_token};
 
@@ -15,6 +16,7 @@ pub struct Workspace {
     token: String,
     client: Client,
     safety: Safety,
+    mcp: Mcp,
 }
 
 impl Workspace {
@@ -24,7 +26,7 @@ impl Workspace {
             .read_timeout(Duration::from_secs(120))
             .build()
             .expect("a plain HTTP client always builds");
-        Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client, safety: Safety::default() }
+        Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client, safety: Safety::default(), mcp: Mcp::default() }
     }
 
     pub fn from_env() -> Result<Option<Self>, String> {
@@ -41,13 +43,19 @@ impl Workspace {
         self
     }
 
+    /// Adds the enabled MCP servers to every reply this workspace starts (pages and scheduled jobs alike).
+    pub fn with_mcp(mut self, mcp: Mcp) -> Self {
+        self.mcp = mcp;
+        self
+    }
+
     pub fn accepts(&self, header: &str) -> bool {
         let expected = format!("Bearer {}", self.token);
         header.len() == expected.len() && header.bytes().zip(expected.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
     }
 
     pub async fn reply(&self, body: Vec<u8>) -> reqwest::Result<Response> {
-        self.post("/reply", self.safety.apply(body)).send().await
+        self.post("/reply", self.mcp.apply(self.safety.apply(body))).send().await
     }
 
     /// The classifier's default mode, threshold and model as the workspace has them (`SHELL_RISK`, `RISK_MODEL_NAME`).
@@ -63,6 +71,23 @@ impl Workspace {
             .text()
             .await?;
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    /// Asks the workspace to connect to one MCP server and list its tools: `{"ok": true, "tools": [...]}` or
+    /// `{"ok": false, "error": "..."}`. A stdio server started with npx or uvx may download itself first, hence the wait.
+    pub async fn mcp_test(&self, body: Value) -> Result<Value, String> {
+        let response = self
+            .post("/mcp/test", body.to_string().into_bytes())
+            .timeout(Duration::from_secs(150))
+            .send()
+            .await
+            .map_err(|e| format!("Jammy can't reach the workspace: {e}"))?;
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        if !status.is_success() {
+            return Err(format!("The workspace returned {}: {}", status.as_u16(), text.chars().take(400).collect::<String>()));
+        }
+        serde_json::from_str(&text).map_err(|_| "The workspace sent an answer Jammy can't read.".to_owned())
     }
 
     pub async fn approval(&self, body: Vec<u8>) -> reqwest::Result<Response> {

@@ -31,6 +31,23 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX runs_by_job ON runs (job_id, started DESC);",
     "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    "CREATE TABLE mcp_servers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        transport TEXT NOT NULL,
+        url TEXT NOT NULL DEFAULT '',
+        command TEXT NOT NULL DEFAULT '',
+        headers TEXT NOT NULL DEFAULT '{}',
+        env TEXT NOT NULL DEFAULT '{}',
+        approval TEXT NOT NULL DEFAULT 'risky',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        disabled_tools TEXT NOT NULL DEFAULT '[]',
+        tools TEXT,
+        checked INTEGER,
+        error TEXT,
+        created INTEGER NOT NULL
+    );",
 ];
 
 pub struct Store(Mutex<Connection>);

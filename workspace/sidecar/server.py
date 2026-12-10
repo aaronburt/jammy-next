@@ -17,12 +17,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from starlette.routing import Route
 
+from . import agent as agent_module, mcp
 from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, stream_reply
-from .approvals import Approvals, ShellGate, ask_at, default_mode, risk_level
+from .approvals import Approvals, ShellGate, ToolGate, ask_at, default_mode, risk_level
 from .browser import Camofox
 from .errors import explain
 from .jobs import Scheduler
 from .memory import Memory
+from .risk import TOOL_INSTRUCTIONS
 from .shell import ShellJobs
 
 KEEPALIVE_SECONDS = 10
@@ -96,6 +98,7 @@ def create_app(backend: Any = None) -> Starlette:
         try:
             body = await read(request)
             parse_request(body.get("messages"))
+            servers = mcp.parse_servers(body.get("mcp_servers"))
         except (BadRequest, ValueError) as e:
             return PlainTextResponse(str(e), status_code=400)
         settings = model_settings(body.get("chat_id"))
@@ -110,12 +113,19 @@ def create_app(backend: Any = None) -> Starlette:
             return ShellGate(approvals, level, risk_asker(backend.model(backend.risk_model_name), settings), emit,
                              unattended=body.get("job") is True)
 
+        def make_tool_gate(emit):
+            level = risk_level(body.get("shell_risk"))
+            asker = risk_asker(backend.model(backend.risk_model_name), settings, TOOL_INSTRUCTIONS) if level else None
+            return ToolGate(approvals, level, asker, emit, unattended=body.get("job") is True)
+
         async def events():
             queue: asyncio.Queue[str | None] = asyncio.Queue()
 
             async def produce() -> None:
                 try:
-                    async for frame in stream_reply(agent, backend.memory, body["messages"], settings, scheduler is not None, make_gate):
+                    async for frame in stream_reply(
+                        agent, backend.memory, body["messages"], settings, scheduler is not None, make_gate, servers, make_tool_gate,
+                    ):
                         await queue.put(frame)
                 finally:
                     await queue.put(None)
@@ -171,6 +181,14 @@ def create_app(backend: Any = None) -> Starlette:
         return JSONResponse({"default": default_mode(), "ask_at": ask_at(), "model": getattr(backend, "risk_model_name", None)})
 
     @protected
+    async def mcp_test(request: Request):
+        try:
+            server = mcp.McpServer.parse((await read(request)).get("server"))
+        except (BadRequest, ValueError) as e:
+            return PlainTextResponse(str(e), status_code=400)
+        return JSONResponse(await mcp.test(server, agent_module.WORKSPACE))
+
+    @protected
     async def shell_job(request: Request):
         job = jobs.jobs.get(request.path_params["job_id"])
         if job is None:
@@ -185,5 +203,6 @@ def create_app(backend: Any = None) -> Starlette:
         Route("/complete", complete, methods=["POST"]),
         Route("/shell-jobs/{job_id}", shell_job, methods=["GET", "DELETE"]),
         Route("/safety", safety),
+        Route("/mcp/test", mcp_test, methods=["POST"]),
         Route("/healthz", healthz),
     ], lifespan=lifespan)

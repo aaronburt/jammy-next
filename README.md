@@ -20,7 +20,7 @@ Jammy is a chat window with a jam-jar personality. Behind it, a Pydantic AI agen
 
 It runs as three small containers, talks to any OpenAI-compatible endpoint (or Anthropic, Gemini, a local model and so on, through [LiteLLM](https://docs.litellm.ai/)), and needs no build step: pull the images, fill in `.env`, start it.
 
-> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals and optional browser tools. Not built yet: server-side chats (history lives in your browser for now), Discord, compaction and MCP tools. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals, MCP servers and optional browser tools. Not built yet: server-side chats (history lives in your browser for now), Discord and compaction. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
 ## Contents
 
@@ -75,6 +75,17 @@ Run a prompt on a cron schedule with nobody watching. Add, edit, pause, run and 
 </tr>
 <tr>
 <td colspan="2" align="center"><img src="docs/images/jobs.png" alt="The Scheduled jobs tab: three jobs with next and last run times and Open result, Run now, Pause, Edit and Delete buttons, and a form for a new job" width="720"></td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**MCP servers**<br>
+Give Jammy more tools from any MCP server: your smart home, calendar, code host or a database. Add a server in the **MCP servers** tab (the plug in the sidebar) by URL (streamable HTTP or SSE, with optional headers such as a bearer token) or by command (stdio, run inside the workspace, with optional environment variables). Each server can be switched on or off, tested, and has a switch per tool. Its tools appear as `mcp_<server>_<tool>` cards in replies. They act outside the workspace, so each server chooses when to ask first: when the risk check flags a call, before every call, or never. Secrets stay on the server and are never shown again. [Details](docs/docker.md#mcp-servers).
+
+</td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/images/mcp.png" alt="The MCP servers tab: Home Assistant connected with 6 of 7 tools on and a list of tool switches, a stdio Files server, and a form to add a server by URL with headers" width="720"></td>
 </tr>
 </table>
 
@@ -153,7 +164,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 flowchart LR
     B["Browser<br/>plain-JS page"] -->|":8080 only published port"| J
     subgraph compose["docker compose"]
-        J["<b>jammy</b><br/>Rust + Rocket on Alpine<br/>page, live replies, jobs, files<br/>SQLite for jobs"]
+        J["<b>jammy</b><br/>Rust + Rocket on Alpine<br/>page, live replies, jobs, files<br/>SQLite for jobs and MCP servers"]
         W["<b>workspace</b><br/>Ubuntu + Pydantic AI agent<br/>shell with sudo, memory, tools"]
         L["<b>llm</b><br/>LiteLLM proxy<br/>holds the provider key"]
         C["<b>camofox</b> (optional)<br/>headless browser"]
@@ -167,8 +178,8 @@ flowchart LR
 
 | Container | What it is | What it can reach |
 | --- | --- | --- |
-| **jammy** | A small Rust ([Rocket](https://rocket.rs/)) server that serves the page, keeps live replies, stores scheduled jobs in SQLite and runs the scheduler, hands chats between devices and serves generated files. It is the only published port, and it has no provider keys. | The workspace |
-| **workspace** | An Ubuntu box running the agent ([Pydantic AI](https://ai.pydantic.dev/)) and its shell as a user with `sudo`. It has no Docker socket and no host mounts, only named volumes, and it holds the proxy's key rather than yours. The container is the safety boundary. | The proxy, the internet, and Jammy for jobs |
+| **jammy** | A small Rust ([Rocket](https://rocket.rs/)) server that serves the page, keeps live replies, stores scheduled jobs and MCP servers in SQLite and runs the scheduler, hands chats between devices and serves generated files. It is the only published port, and it has no provider keys. | The workspace |
+| **workspace** | An Ubuntu box running the agent ([Pydantic AI](https://ai.pydantic.dev/)) and its shell as a user with `sudo`. It has no Docker socket and no host mounts, only named volumes, and it holds the proxy's key rather than yours. The container is the safety boundary. | The proxy, the internet (and MCP servers), and Jammy for jobs |
 | **llm** | A [LiteLLM](https://docs.litellm.ai/) proxy. It holds your provider key and turns the agent's OpenAI-style calls into whatever your provider speaks. | Your model provider |
 | **camofox** *(optional)* | A headless browser on a private network shared only with the workspace. | The public web |
 

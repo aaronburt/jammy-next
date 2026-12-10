@@ -141,8 +141,9 @@ function handleEvent(block, push, sink) {
       break;
     }
     case "event: approval": {
-      const { id, args, level, reason, label } = JSON.parse(data.slice(6));
-      sink.ask({ id, command: String(args?.command ?? label ?? ""), level, reason });
+      const { id, tool, server, args, level, reason, label } = JSON.parse(data.slice(6));
+      if (typeof tool === "string" && tool.startsWith("mcp_")) sink.ask({ id, tool, server: String(server ?? ""), label: String(label ?? tool), args: args && typeof args === "object" ? args : {}, level: level in { low: 1, medium: 1, high: 1 } ? level : null, reason: String(reason ?? "") });
+      else sink.ask({ id, command: String(args?.command ?? label ?? ""), level, reason });
       break;
     }
     case "event: approval.resolved":

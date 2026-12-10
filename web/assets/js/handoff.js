@@ -2,6 +2,7 @@ import { accessUploads, chatFiles, imageLimit, imageUrl, isUpload, isWorkspaceFi
 import { abortFollow } from "./followups.js";
 import { open } from "./history.js";
 import { showJobs } from "./jobs.js";
+import { showMcp } from "./mcp.js";
 import { normalizeOutputs } from "./outputs.js";
 import { normalizeShellJobs, normalizeShellUpdates } from "./shell-jobs.js";
 import { active, replies } from "./state.js";
@@ -187,6 +188,7 @@ export function openFromLocation() {
   if (token) { claimHandoff(token); return; }
   if (handoffDialog.open) handoffDialog.close();
   if (location.hash === "#jobs") { showJobs(undefined, { push: false }); return; }
+  if (location.hash === "#mcp") { showMcp({ push: false }); return; }
   const id = new URLSearchParams(location.hash.slice(1)).get("chat");
   if (id && state.convs.some((c) => c.id === id)) { open(id, undefined, true); return; }
   open(null, undefined, true);

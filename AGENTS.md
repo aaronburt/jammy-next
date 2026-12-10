@@ -24,11 +24,11 @@ change it from this repo's work.
 
 - `server/src/`: `main.rs` (routes, page config block, CSP), `replies.rs` (live replies), `workspace.rs` (calls to
   the sidecar), `outputs.rs` (generated files), `uploads.rs` (large and binary attachments), `jobs.rs` (scheduled jobs:
-  scheduler, runs, API), `store.rs` (SQLite and its migrations), `handoff.rs`, `updates.rs`.
+  scheduler, runs, API), `mcp.rs` (MCP server list and API), `store.rs` (SQLite and its migrations), `handoff.rs`, `updates.rs`.
 - `web/`: `index.html` and `assets/` (`jammy.css`, ES modules in `js/`, vendored libraries and fonts).
 - `workspace/`: `Dockerfile`, `entrypoint.sh`, `sidecar/` (`server.py` HTTP side, `agent.py` agent and event stream,
   `shell.py`, `memory.py`, `jobs.py` for the scheduling tools, `risk.py` and `approvals.py` for the shell risk classifier,
-  `browser.py` for the optional Camofox tools) and `tests/`.
+  `browser.py` for the optional Camofox tools, `mcp.py` for user-added MCP servers) and `tests/`.
 - `litellm/config.yaml`: the proxy's routes. `scripts/jammy-updater.py`: the host-side updater.
 
 ## Checks

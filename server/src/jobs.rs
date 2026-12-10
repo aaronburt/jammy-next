@@ -446,13 +446,13 @@ pub fn run_scheduler(jobs: Arc<Jobs>) {
     });
 }
 
-type JsonResponse = (Status, RawJson<String>);
+pub(crate) type JsonResponse = (Status, RawJson<String>);
 
-fn reply(status: Status, value: Value) -> JsonResponse {
+pub(crate) fn reply(status: Status, value: Value) -> JsonResponse {
     (status, RawJson(value.to_string()))
 }
 
-fn fail(status: Status, message: impl Into<String>) -> JsonResponse {
+pub(crate) fn fail(status: Status, message: impl Into<String>) -> JsonResponse {
     reply(status, json!({ "error": message.into() }))
 }
 
@@ -473,7 +473,7 @@ fn job_of(jobs: &Jobs, id: &str) -> Result<Job, JsonResponse> {
     jobs.get(id).map_err(broken)?.ok_or_else(|| fail(Status::NotFound, "No such job."))
 }
 
-async fn json_body(data: Data<'_>) -> Result<Value, JsonResponse> {
+pub(crate) async fn json_body(data: Data<'_>) -> Result<Value, JsonResponse> {
     let bytes = data.open(64.kibibytes()).into_bytes().await.map_err(|_| fail(Status::BadRequest, "Unreadable request."))?;
     if !bytes.is_complete() {
         return Err(fail(Status::PayloadTooLarge, "Request too large."));

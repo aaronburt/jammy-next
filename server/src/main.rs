@@ -3,6 +3,7 @@ extern crate rocket;
 
 mod handoff;
 mod jobs;
+mod mcp;
 mod outputs;
 mod replies;
 mod safety;
@@ -108,7 +109,8 @@ fn rocket() -> _ {
     let updater = or_exit(updates::Updater::from_env());
     let store = or_exit(store::Store::from_env()).map(Arc::new);
     let safety = safety::Safety::new(store.clone());
-    let workspace = or_exit(workspace::Workspace::from_env()).map(|w| Arc::new(w.with_safety(safety.clone())));
+    let mcp = mcp::Mcp::new(store.clone());
+    let workspace = or_exit(workspace::Workspace::from_env()).map(|w| Arc::new(w.with_safety(safety.clone()).with_mcp(mcp.clone())));
     let uploads = or_exit(uploads::Uploads::from_env()).map(Arc::new);
     let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
@@ -134,6 +136,8 @@ fn rocket() -> _ {
         .mount("/api/complete", routes![workspace::complete])
         .manage(safety)
         .mount("/api/safety", routes![safety::read, safety::write])
+        .manage(mcp)
+        .mount("/api/mcp", routes![mcp::list, mcp::create, mcp::update, mcp::remove, mcp::test])
         .mount("/api/shell-jobs", routes![workspace::read_shell_job, workspace::cancel_shell_job])
         .manage(replies::Replies::default())
         .mount("/api/reply", routes![replies::start, replies::read, replies::stop, replies::approve])
