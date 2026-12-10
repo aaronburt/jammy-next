@@ -155,7 +155,7 @@ sends each due job's prompt to the workspace as a normal reply. A job that came 
 when it starts. A job never overlaps itself.
 
 Jobs use the time zone in `JAMMY_TIMEZONE` (an IANA name such as `Europe/London`, default `UTC`) unless they set one,
-the same zone the agent is told the time in. Create and manage jobs from Chat tools → Scheduled jobs in the page, or ask
+the same zone the agent is told the time in. Create and manage jobs from the Scheduled jobs tab in the page (the clock in the sidebar), or ask
 the agent, which has `schedule_job`, `list_jobs` and `cancel_job` tools. The workspace calls back into `jammy` at
 `JAMMY_URL` with `WORKSPACE_TOKEN` to use them. Jobs run in the same workspace as chats, with the same shell and
 memory. Nobody is there to answer questions during a run, so the agent is told not to ask. A run can't show an approval

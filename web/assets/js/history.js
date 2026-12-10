@@ -88,6 +88,7 @@ export function renderHistory() {
   });
 }
 export function selectChat(id, replace = false) {
+  state.view = "chat";
   const pending = id === null && drafts.get(null);
   if (pending && (pending.text || pending.refs.length)) {
     const c = newConv();

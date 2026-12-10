@@ -48,5 +48,7 @@ export function renderChrome() {
   app.classList.toggle("hist-open", ui.hist);
   $("histBtn").setAttribute("aria-pressed", String(ui.hist));
   $("backendNotice").hidden = backend;
+  app.classList.toggle("view-jobs", state.view === "jobs");
+  $("jobsTab").setAttribute("aria-pressed", String(state.view === "jobs"));
 }
 export function renderAll() { renderChrome(); renderHistory(); renderChat(); updateSend(); if (!activeReply()) setPresence(""); }

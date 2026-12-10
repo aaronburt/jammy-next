@@ -624,7 +624,7 @@ History *(met by Open result for now; fully met after the follow-up above)*.
 
 **What:** Create, edit, pause, delete and "run now", with next run and last result.
 
-**Where:** a Jobs dialog in the page (pattern of Saved tasks in `web/assets/js/tools.js`), plus "Schedule…" on a saved
+**Where:** a Scheduled jobs tab in the page (a dock button that swaps the chat for `#jobsView`, `web/assets/js/jobs.js`), plus "Schedule…" on a saved
 task to prefill a job.
 
 **Done when:** a job can be created and paused from the page, "run now" opens the resulting chat, and the last result

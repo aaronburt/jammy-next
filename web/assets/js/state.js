@@ -14,6 +14,7 @@ export let ui = Object.assign({ hist: false, bench: true }, store.get("ui", {}))
 export const state = {
   theme: store.get("theme", "system"),
   convs: [],
+  view: "chat",
   activeId: null,
   query: "",
   stick: true,
