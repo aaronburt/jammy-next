@@ -11,6 +11,8 @@ RUN adduser -D -H jammy && mkdir /uploads /data && chown jammy /uploads /data
 WORKDIR /app
 COPY --from=build /src/target/release/jammy-server /app/jammy-server
 COPY web /app/web
+# The server refuses to start without these, so a .dockerignore slip fails the build instead.
+RUN test -f /app/web/index.html && test -f /app/web/login.html
 ARG JAMMY_VERSION=dev
 ENV JAMMY_VERSION=$JAMMY_VERSION \
     JAMMY_WEB=/app/web \
