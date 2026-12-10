@@ -162,10 +162,17 @@ Without it the server has no database and the Jobs panel says so.
 ## The workspace and memory
 
 The workspace has four volumes. `workspace` (`/workspace`) is the agent's working folder. `home` (`/home/agent`)
-keeps tools installed with `pip --user`, `npm` prefixes and similar. `memory` (`/memory`) holds the agent's notes.
+keeps tools installed with `npm -g` and similar. `memory` (`/memory`) holds the agent's notes.
 `files` (`/files`) is where it puts files for you to download. Packages installed with `apt` live in the
 container itself: they survive restarts and `docker compose up -d`, but not recreating the container, for example
 after pulling a new workspace image. Ask the agent to reinstall, or add them to `workspace/Dockerfile`.
+
+The image comes with a general-purpose toolkit so the agent rarely has to install anything: git, curl, wget, jq,
+ripgrep, sqlite3, rsync, ssh, dig, ping, tree, htop, nano and vi, zip, 7z, ffmpeg, ImageMagick, pandoc, poppler,
+build tools, and Node 22 with npm. Python is a venv at `/opt/venv` (first on `PATH`) with pip, uv, requests,
+beautifulsoup4, lxml, pyyaml, pandas, numpy, matplotlib, openpyxl, pillow and pypdf. Add to the apt list in
+`workspace/Dockerfile` or to `workspace/tools-requirements.txt` to change the defaults. `pip install` inside the venv
+lasts until the container is recreated, like apt.
 
 **Memory** is one markdown file per memory in `/memory`, plus an `index.md` listing them. The agent sees the index
 on every turn, saves facts with `remember`, opens one with `recall` and deletes with `forget`. The files are plain,
