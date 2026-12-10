@@ -1,7 +1,7 @@
-FROM node:22-bookworm-slim AS camofox-adapter
+FROM node:25-bookworm-slim AS camofox-adapter
 RUN npm install --prefix /opt/camofox --omit=dev @askjo/camofox-browser-mcp@1.19.0
 
-FROM ubuntu:24.04 AS workspace-base
+FROM ubuntu:26.04 AS workspace-base
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYDANTIC_AI_NO_BANNER=1 \
