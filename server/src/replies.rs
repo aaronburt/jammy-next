@@ -145,13 +145,23 @@ fn evict_oldest_finished(entries: &mut HashMap<String, Arc<Reply>>) -> Result<()
 }
 
 /// The page's request for a reply: which chat and message it answers, and how. The server builds the model request.
-fn page_request(body: &[u8]) -> Result<(String, String, String, Option<String>), &'static str> {
+struct PageRequest {
+    chat: String,
+    message: String,
+    level: String,
+    model: Option<String>,
+    /// `low`, `medium` or `high` when the person picked one; otherwise the level decides.
+    effort: Option<String>,
+}
+
+fn page_request(body: &[u8]) -> Result<PageRequest, &'static str> {
     let request: Value = serde_json::from_slice(body).map_err(|_| "The request must be JSON.")?;
     let chat = request["chat_id"].as_str().filter(|id| valid_id(id)).ok_or("chat_id is missing or invalid.")?;
     let message = request["message_id"].as_str().filter(|id| valid_id(id)).ok_or("message_id is missing or invalid.")?;
     let level = request["level"].as_str().unwrap_or("quick");
     let model = request["model"].as_str().map(|m| m.chars().take(200).collect());
-    Ok((chat.into(), message.into(), level.into(), model))
+    let effort = request["effort"].as_str().filter(|e| request::EFFORTS.contains(e)).map(str::to_owned);
+    Ok(PageRequest { chat: chat.into(), message: message.into(), level: level.into(), model, effort })
 }
 
 #[post("/", data = "<data>")]
@@ -169,12 +179,12 @@ pub async fn start(
     if replies.entries.lock().unwrap().contains_key(&id.0) {
         return Ok(Status::Accepted);
     }
-    let (chat_id, message_id, level, model) = page_request(&body).map_err(|e| fail(Status::BadRequest, e))?;
+    let PageRequest { chat: chat_id, message: message_id, level, model, effort } = page_request(&body).map_err(|e| fail(Status::BadRequest, e))?;
     let Some(store) = replies.store.clone() else {
         return Err(fail(Status::ServiceUnavailable, "This Jammy server has nowhere to keep chats, so it can't build a reply. Set JAMMY_DATA_DIR."));
     };
     let (chat, message) = (chat_id.clone(), message_id.clone());
-    let built = tokio::task::spawn_blocking(move || request::build(&store.conn(), &chat, &message, &level, model.as_deref()))
+    let built = tokio::task::spawn_blocking(move || request::build(&store.conn(), &chat, &message, &level, model.as_deref(), effort.as_deref()))
         .await
         .map_err(|_| fail(Status::InternalServerError, "Building the request failed."))?
         .map_err(|e| fail(Status::Conflict, e))?;
@@ -581,6 +591,15 @@ mod tests {
         )
         .await
         .unwrap()
+    }
+
+    #[test]
+    fn the_page_can_pick_a_model_and_an_effort() {
+        let read = |body: &str| page_request(body.as_bytes()).unwrap();
+        let picked = read(r#"{"chat_id":"c1","message_id":"m2","level":"deep","model":"kimi-k2","effort":"high"}"#);
+        assert_eq!((picked.level.as_str(), picked.model.as_deref(), picked.effort.as_deref()), ("deep", Some("kimi-k2"), Some("high")));
+        let auto = read(r#"{"chat_id":"c1","message_id":"m2","effort":"ultra"}"#);
+        assert_eq!((auto.level.as_str(), auto.model, auto.effort), ("quick", None, None));
     }
 
     fn id() -> Header<'static> {

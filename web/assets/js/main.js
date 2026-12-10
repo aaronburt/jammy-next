@@ -28,6 +28,7 @@ import "./jobs.js";
 import "./mcp.js";
 import "./updates.js";
 import "./safety.js";
+import { loadModels } from "./models.js";
 import { drafts, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts } from "./drafts.js";
 import { handoffToken, openFromLocation } from "./handoff.js";
 import { renderAll } from "./render.js";
@@ -39,3 +40,4 @@ if (!savedDrafts) saveDrafts();
 drafts.forEach(restoreDraftRefs);
 if (handoffToken()) { loadDraft(); renderAll(); }
 openFromLocation();
+loadModels();

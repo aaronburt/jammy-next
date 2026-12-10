@@ -27,8 +27,10 @@ available, a successful `done` record includes the file manifest in `outputs`. A
 `code` and `message`.
 
 The page starts a reply with `POST /api/reply` (header `X-Jammy-Reply`, a fresh 32-hex id), sending
-`{chat_id, message_id, level, model?}`: the stored chat, the assistant message that waits for the reply (the message
-carries the same id in `reply`), the thinking level and an optional model. The page saves the chat first; the server
+`{chat_id, message_id, level, model?, effort?}`: the stored chat, the assistant message that waits for the reply (the
+message carries the same id in `reply`), the thinking level, an optional model and an optional reasoning `effort`
+(`low`, `medium` or `high`; without it the level decides: Quick low, Balanced medium, Smart high). The server sends the
+effort to the workspace as `reasoning_effort`, and the workspace sends it to the proxy as is. The page saves the chat first; the server
 builds the model request from it (`server/src/request.rs`) and answers 409 with an `error` if the chat or message
 isn't stored or an attachment of the last turn is missing. When the reply ends, the server waits 15 seconds for the page to save the finished
 message; if the stored message still carries the reply's id after that, the server rebuilds the message from the replay
@@ -59,7 +61,12 @@ removes one. `POST /api/mcp/<id>/test` asks the workspace (`POST /mcp/test`) to 
 result. The server adds the enabled servers, secrets included, to every reply it starts as `mcp_servers`, and drops any
 `mcp_servers` the page sent.
 
-`POST /api/complete` still returns one JSON response.
+`POST /api/complete` still returns one JSON response. It takes `messages` and an optional `model` and
+`reasoning_effort`.
+
+`GET /api/models` returns what the model picker offers: `default` (`MODEL_NAME`) and `models`, the names the LiteLLM
+proxy lists at `GET /v1/models` (wildcard routes such as `*` left out). When the proxy fails, `models` is empty and
+`error` carries its message as it came.
 
 For a background shell job, `GET /api/shell-jobs/<id>` returns its `status`, `command` label, and bounded `output`.
 `DELETE /api/shell-jobs/<id>` requests cancellation and returns a fresh snapshot. Both return 404 once the job

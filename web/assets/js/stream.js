@@ -7,7 +7,7 @@ function chatRequest(signal, mood, chatId, messageId) {
   return {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), chat_id: chatId, message_id: messageId, level: mood }),
+    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), ...(settings.effort ? { effort: settings.effort } : {}), chat_id: chatId, message_id: messageId, level: mood }),
   };
 }
 

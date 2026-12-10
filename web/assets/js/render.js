@@ -4,6 +4,7 @@ import { renderEmpty } from "./greetings.js";
 import { renderHistory } from "./history.js";
 import { fillBot, msgEl } from "./messages.js";
 import { setPresence } from "./presence.js";
+import { renderModelPicker } from "./models.js";
 import { renderQueue } from "./reply.js";
 import { column, scrollDown, scroller } from "./scroll.js";
 import { app } from "./settings.js";
@@ -43,6 +44,7 @@ export function renderChrome() {
   document.querySelectorAll(".flav").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.f === settings.flavour)));
   if (!Object.hasOwn(LEVEL_LABELS, settings.mood)) settings.mood = "quick";
   document.querySelectorAll(".mood").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.m === settings.mood)));
+  renderModelPicker();
   if (state.theme === "system") root.removeAttribute("data-theme"); else root.dataset.theme = state.theme;
   $("themeTip").textContent = "Theme: " + state.theme;
   app.classList.toggle("hist-open", ui.hist);

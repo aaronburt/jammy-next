@@ -88,6 +88,20 @@
       <button class="jump-latest" id="jumpLatest" type="button" hidden><svg width="15" height="15" aria-hidden="true"><use href="#i-up"/></svg>Jump to latest</button>
       <form class="composer" id="composer">
         <div class="mention" id="mention" role="listbox" aria-label="Attach an earlier chat" hidden></div>
+        <div class="model-menu" id="modelMenu" role="dialog" aria-label="Model and reasoning effort" hidden>
+          <div class="eyebrow" id="modelMenuHead">Model</div>
+          <input class="model-filter" id="modelFilter" type="text" placeholder="Filter models" aria-label="Filter models" spellcheck="false" hidden>
+          <div class="model-list" id="modelList" role="radiogroup" aria-labelledby="modelMenuHead"></div>
+          <p class="model-note" id="modelNote" role="status"></p>
+          <div class="eyebrow" id="effortHead">Reasoning effort</div>
+          <div class="efforts" id="efforts" role="radiogroup" aria-labelledby="effortHead">
+            <button class="effort" type="button" role="radio" data-e="">Auto</button>
+            <button class="effort" type="button" role="radio" data-e="low">Low</button>
+            <button class="effort" type="button" role="radio" data-e="medium">Medium</button>
+            <button class="effort" type="button" role="radio" data-e="high">High</button>
+          </div>
+          <p class="model-note" id="effortNote"></p>
+        </div>
         <div class="inner">
           <div class="refs" id="refs" hidden></div>
           <div class="file-status" id="fileStatus" role="status"></div>
@@ -100,6 +114,7 @@
               <button class="mood" type="button" data-m="quick" aria-label="Quick" title="Quick"><span class="mood-icon" aria-hidden="true">⚡</span><span class="mood-label">Quick</span></button>
               <button class="mood" type="button" data-m="deep" aria-label="Balanced" title="Balanced"><span class="mood-icon" aria-hidden="true">🧠</span><span class="mood-label">Balanced</span></button>
               <button class="mood" type="button" data-m="critical" aria-label="Smart" title="Smart"><span class="mood-icon" aria-hidden="true">⚖️</span><span class="mood-label">Smart</span></button>
+              <button class="mood-model" id="modelBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelMenu"><span class="mood-icon" aria-hidden="true">🎛️</span><span class="mood-label" id="modelLabel"></span></button>
             </div>
             <button class="icon-btn stop-reply" id="stopReplyBtn" type="button" aria-label="Stop" title="Stop this reply" hidden><svg width="17" height="17" aria-hidden="true"><use href="#i-stop"/></svg></button>
             <button class="send" id="sendBtn" type="submit" aria-label="Send" disabled><svg width="19" height="19"><use href="#i-up"/></svg></button>
@@ -173,7 +188,10 @@
     <div class="group">Model</div>
     <div class="field">
       <label for="sModel">Model name (optional)</label>
-      <input type="text" id="sModel" class="mono" placeholder="Server default" spellcheck="false">
+      <input type="text" id="sModel" class="mono" placeholder="Server default" spellcheck="false" list="sModelList" aria-describedby="sModelHelp">
+      <datalist id="sModelList"></datalist>
+      <div class="row"><button class="btn" type="button" id="sModelTest">Test connection</button></div>
+      <span class="help" id="sModelHelp" role="status">The models come from the LiteLLM proxy. You can also pick one with 🎛️ next to the message box.</span>
     </div>
     <div class="group">Personality</div>
     <div class="field">
