@@ -25,10 +25,10 @@ fn store_fixture() -> (Store, Value) {
 #[test]
 fn the_server_builds_the_same_request_as_the_page_did() {
     let (store, fixture) = store_fixture();
-    let body = build(&store.conn(), "c1", "a3", fixture["level"].as_str().unwrap(), Some("gpt-x")).unwrap();
+    let body = build(&store.conn(), "c1", "a3", fixture["level"].as_str().unwrap(), Some("gpt-x"), None).unwrap();
     let expected: Value = serde_json::from_str(EXPECTED).unwrap();
     assert_eq!(body["messages"], expected);
-    assert_eq!(body["reasoning_effort"], "high");
+    assert_eq!(body["reasoning_effort"], "medium");
     assert_eq!(body["stream"], true);
     assert_eq!(body["model"], "gpt-x");
     assert_eq!(body["chat_id"], "c1");
@@ -36,20 +36,34 @@ fn the_server_builds_the_same_request_as_the_page_did() {
 }
 
 #[test]
+fn the_effort_follows_the_level_unless_the_person_picked_one() {
+    assert_eq!([effort("quick", None), effort("deep", None), effort("critical", None)], ["low", "medium", "high"]);
+    assert_eq!(effort("quick", Some("high")), "high");
+    assert_eq!(effort("critical", Some("low")), "low");
+    // Anything else is ignored, including values the models don't accept.
+    assert_eq!(effort("deep", Some("ultra")), "medium");
+    assert_eq!(effort("nonsense", None), "low");
+    let (store, _) = store_fixture();
+    let body = build(&store.conn(), "c1", "a3", "quick", None, Some("medium")).unwrap();
+    assert_eq!(body["reasoning_effort"], "medium");
+    assert!(body["messages"][0]["content"].as_str().unwrap().contains("Thinking profile: Quick."));
+}
+
+#[test]
 fn a_reply_needs_its_chat_and_message_saved_and_its_attachments_present() {
     let (store, _) = store_fixture();
-    assert!(build(&store.conn(), "nope", "a3", "quick", None).unwrap_err().contains("isn't saved"));
-    assert!(build(&store.conn(), "c1", "u4", "quick", None).unwrap_err().contains("isn't saved"));
-    let body = build(&store.conn(), "c1", "a3", "quick", Some("  ")).unwrap();
+    assert!(build(&store.conn(), "nope", "a3", "quick", None, None).unwrap_err().contains("isn't saved"));
+    assert!(build(&store.conn(), "c1", "u4", "quick", None, None).unwrap_err().contains("isn't saved"));
+    let body = build(&store.conn(), "c1", "a3", "quick", Some("  "), None).unwrap();
     assert!(body.get("model").is_none());
     assert_eq!(body["reasoning_effort"], "low");
 
     // A file in the last turn that the server lost stops the reply; an older one is just left out.
     store.conn().execute("DELETE FROM attachments WHERE id = 'cccccccccccccccccccccccccccccccc'", []).unwrap();
-    let body = build(&store.conn(), "c1", "a3", "quick", None).unwrap();
+    let body = build(&store.conn(), "c1", "a3", "quick", None, None).unwrap();
     assert_eq!(body["messages"][1]["content"], "[Text attachment: \"old.txt\"]\n\nKeep this for later.");
     store.conn().execute("DELETE FROM attachments WHERE id = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'", []).unwrap();
-    assert!(build(&store.conn(), "c1", "a3", "quick", None).unwrap_err().contains("missing from the server"));
+    assert!(build(&store.conn(), "c1", "a3", "quick", None, None).unwrap_err().contains("missing from the server"));
 }
 
 #[test]

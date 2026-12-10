@@ -79,8 +79,8 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P1 Smoke-test the whole stack on real Docker](#p1-smoke-test-the-whole-stack-on-real-docker) · S
 - [x] [P2 One event contract between sidecar, server and page](#p2-one-event-contract-between-sidecar-server-and-page) · M
 - [x] [P3 Tool output in the tool pill](#p3-tool-output-in-the-tool-pill) · S · after P2
-- [ ] [P4 Thinking levels set the model's reasoning effort](#p4-thinking-levels-set-the-models-reasoning-effort) · S
-- [ ] [P5 Model list and connection test in Settings](#p5-model-list-and-connection-test-in-settings) · S
+- [x] [P4 Thinking levels set the model's reasoning effort](#p4-thinking-levels-set-the-models-reasoning-effort) · S
+- [x] [P5 Model list and connection test in Settings](#p5-model-list-and-connection-test-in-settings) · S
 - [x] [P6 OpenCode Go compatibility](#p6-opencode-go-compatibility) · S
 - [x] [P34 Sign-in](#p34-sign-in) · S
 
@@ -246,6 +246,10 @@ parameter).
 **Done when:** a sidecar test shows the outgoing model request carries the effort for each level; a model without
 reasoning support still answers at every level; the prompt line per level stays.
 
+**Done:** the sidecar sends `openai_reasoning_effort` rather than `thinking`, because Pydantic AI drops `thinking` for
+model names it has no reasoning profile for (most names behind the proxy). The page can also pick an effort that
+overrides the level (`effort` on `POST /api/reply`); the risk classifier always runs without one.
+
 ### P5 Model list and connection test in Settings
 
 **What:** Settings has a free-text "Model name (optional)" field (`sModel` in `web/index.html`). Old Jammy listed the
@@ -260,6 +264,9 @@ and `web/index.html` (a `<datalist>` on the model field, and a "Test connection"
 
 **Done when:** the field suggests the models LiteLLM reports; the test shows "OK, model X answered" or the provider's
 error; an empty field still means the server default (`MODEL_NAME`).
+
+**Done:** the list is `GET /api/models` and is also offered by the 🎛️ model picker at the end of the level pill. LiteLLM
+needs `check_provider_endpoint: true` for a wildcard route to list the endpoint's real models.
 
 ### P6 OpenCode Go compatibility
 

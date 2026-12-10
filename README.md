@@ -207,7 +207,7 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `LITELLM_MASTER_KEY` | yes | The proxy's own key, used by the workspace to call it. Must start with `sk-`. |
 | `LLM_API_BASE` | yes | The model endpoint the proxy forwards to: any OpenAI-compatible base URL. |
 | `LLM_API_KEY` | yes | The API key for that endpoint. |
-| `MODEL_NAME` | yes | The model the agent asks for. Can be overridden per browser in **Settings**. |
+| `MODEL_NAME` | yes | The default model the agent asks for. Each browser can pick another from the proxy's list with 🎛️ next to the message box, or in **Settings**. |
 | `JAMMY_TIMEZONE` | no | An IANA time zone such as `Europe/London` (default `UTC`). The agent is told the time in it, and scheduled jobs use it when they name none. |
 | `SHELL_RISK` | no | The default for the shell safety check until you choose in the page: `off` (default), `auto` or `high` (ask for high risk) or `medium` (ask for medium and high). [Details](docs/tool-safety.md). |
 | `RISK_MODEL_NAME` | no | The model that rates commands. Empty means `MODEL_NAME`; a small, fast model is best. |

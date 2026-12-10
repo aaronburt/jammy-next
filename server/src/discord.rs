@@ -314,7 +314,7 @@ pub fn add_turn(conn: &mut Connection, channel: &str, text: &str, author: &str, 
         params![channel, chat_id],
     )
     .map_err(|e| e.to_string())?;
-    let mut body = request::build(conn, &chat_id, &message_id, level, None)?;
+    let mut body = request::build(conn, &chat_id, &message_id, level, None, None)?;
     body["channel"] = json!("discord");
     Ok((body, (chat_id, message_id)))
 }

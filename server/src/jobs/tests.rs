@@ -173,7 +173,7 @@ async fn a_run_collects_the_reply_and_sends_the_job_as_an_unattended_request() {
     assert!(request.to_ascii_lowercase().contains("authorization: bearer s3cret"));
     let body: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(body["job"], true);
-    assert_eq!(body["reasoning_effort"], "high");
+    assert_eq!(body["reasoning_effort"], "medium");
     assert_eq!(body["chat_id"], job.last_run_id.unwrap());
     assert_eq!(body["messages"][1], json!({ "role": "user", "content": "Check the backups." }));
     let system = body["messages"][0]["content"].as_str().unwrap();

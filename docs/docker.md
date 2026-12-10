@@ -121,6 +121,11 @@ LLM_API_BASE=https://opencode.ai/inference/go/openai/v1
 MODEL_NAME=opencode-go/glm-5.3-flash
 ```
 
+The model picker (🎛️ next to the message box) lists what the proxy reports at `GET /v1/models`. The starting config
+sets `check_provider_endpoint: true`, so a wildcard route lists the models the endpoint really has instead of every
+model LiteLLM knows for that provider type. It also sets `drop_params: true`, so the reasoning effort Jammy sends is
+dropped for models LiteLLM knows can't reason instead of failing the request.
+
 The `opencode-go/` prefix selects LiteLLM's OpenCode Go route. Jammy sends a stable session ID for each chat, and
 LiteLLM forwards it to Go. With this base URL, select a Go model that supports Chat Completions and keep the prefix
 when overriding the model in the browser.

@@ -5,6 +5,7 @@ import { markReplyRead, open, renderHistory } from "./history.js";
 import { outputDialog } from "./outputs.js";
 import { defaultPersona, savePersona } from "./persona.js";
 import { renderAll, renderChrome } from "./render.js";
+import { closeModelMenu, loadModels, resetModelHelp } from "./models.js";
 import { loadSafety } from "./safety.js";
 import { active, activeReply, persist, save, settings, ui } from "./state.js";
 import { store } from "./storage.js";
@@ -17,7 +18,7 @@ function openSettings() {
   $("sModel").value = settings.model; $("sName").value = settings.name;
   $("sPersona").checked = settings.persona; $("sGreet").checked = settings.aiGreet; $("sFollow").checked = settings.aiFollow; $("sThink").value = settings.thinkView || "auto"; $("sPrompt").value = settings.prompt;
   drawer.hidden = false; scrim.hidden = false; closeNav(true);
-  loadSafety();
+  loadSafety(); resetModelHelp(); loadModels();
 }
 function closeSettings() { drawer.hidden = true; syncScrim(); }
 const readForm = () => ({ model: $("sModel").value.trim(), name: $("sName").value.trim(), persona: $("sPersona").checked, aiGreet: $("sGreet").checked, aiFollow: $("sFollow").checked, thinkView: $("sThink").value, prompt: $("sPrompt").value || defaultPersona() });
@@ -45,6 +46,7 @@ $("themeBtn").onclick = () => { state.theme = { system: "light", light: "dark", 
 addEventListener("resize", () => { renderChrome(); syncScrim(); });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (closeModelMenu()) return;
   if ($("workDialog").open || $("handoffDialog").open || outputDialog.open) return;
   if (!drawer.hidden || app.classList.contains("nav-open")) { closeSettings(); closeNav(); syncScrim(); }
   else stop(activeReply());

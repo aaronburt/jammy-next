@@ -31,10 +31,20 @@ const PROMPT_REF_KINDS: &[&str] = &["chat", "image", "file", "upload", "quote"];
 pub fn profile(level: &str) -> Option<(&'static str, &'static str)> {
     Some(match level {
         "quick" => ("Thinking profile: Quick. Answer directly and briefly. Skip preamble and caveats unless they change the answer.", "low"),
-        "deep" => ("Thinking profile: Balanced. Reason step by step before answering. Consider edge cases and say what you're unsure about.", "high"),
-        "critical" => ("Thinking profile: Smart. Think as hard as you can. Question assumptions and look for failure modes and counterarguments. Before you answer, check your work: re-verify every fact, calculation, command and line of code, test your conclusion against the strongest objection, and fix anything that doesn't hold up. Be honest about weak spots and anything you couldn't verify.", "ultra"),
+        "deep" => ("Thinking profile: Balanced. Reason step by step before answering. Consider edge cases and say what you're unsure about.", "medium"),
+        "critical" => ("Thinking profile: Smart. Think as hard as you can. Question assumptions and look for failure modes and counterarguments. Before you answer, check your work: re-verify every fact, calculation, command and line of code, test your conclusion against the strongest objection, and fix anything that doesn't hold up. Be honest about weak spots and anything you couldn't verify.", "high"),
         _ => return None,
     })
+}
+
+/// The reasoning efforts a reply can ask for; LiteLLM drops the setting for models it knows can't reason.
+pub const EFFORTS: &[&str] = &["low", "medium", "high"];
+
+/// The reasoning effort for a reply: the one the person picked, or the one that goes with the thinking level.
+pub fn effort(level: &str, chosen: Option<&str>) -> &'static str {
+    chosen
+        .and_then(|c| EFFORTS.iter().find(|e| **e == c).copied())
+        .unwrap_or_else(|| profile(level).map_or("low", |p| p.1))
 }
 
 /// Settings → Personality, kept on the server so every device and every reply uses the same persona.
@@ -104,7 +114,8 @@ impl Persona {
 
 /// The full `/reply` body for the assistant message `message_id` of a stored chat: every message before it is the
 /// history. Errors are written for the person.
-pub fn build(conn: &Connection, chat_id: &str, message_id: &str, level: &str, model: Option<&str>) -> Result<Value, String> {
+/// `effort` is the person's reasoning-effort pick; `None` follows the level.
+pub fn build(conn: &Connection, chat_id: &str, message_id: &str, level: &str, model: Option<&str>, effort: Option<&str>) -> Result<Value, String> {
     let chat = chats::load(conn, chat_id).map_err(|e| format!("The chat database failed: {e}"))?.ok_or("This chat isn't saved on the server yet.")?;
     let messages = chat["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
     let at = messages
@@ -120,7 +131,7 @@ pub fn build(conn: &Connection, chat_id: &str, message_id: &str, level: &str, mo
         "message_id": message_id,
         "messages": out,
         "stream": true,
-        "reasoning_effort": profile(level).map_or("low", |p| p.1),
+        "reasoning_effort": self::effort(level, effort),
     });
     if let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) {
         body["model"] = json!(model);

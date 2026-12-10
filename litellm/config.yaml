@@ -22,5 +22,13 @@ model_list:
       api_base: os.environ/LLM_API_BASE
       api_key: os.environ/LLM_API_KEY
 
+litellm_settings:
+  # Jammy's reasoning-effort setting sends `reasoning_effort` with every reply. Drop it for models LiteLLM knows can't
+  # reason, rather than failing the request.
+  drop_params: true
+  # The page's model picker lists GET /v1/models. Without this, a wildcard route lists every model LiteLLM knows for the
+  # provider type; with it, LiteLLM asks the endpoint which models it really has.
+  check_provider_endpoint: true
+
 router_settings:
   num_retries: 0
