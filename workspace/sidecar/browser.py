@@ -42,6 +42,7 @@ class Camofox:
         self.url = url
         self.key = key
         self.session_id = session_id
+        self.scratch_dir: Path | None = Path("/tmp/screenshots")
         self.output_dir = Path("/files") / output_id if isinstance(output_id, str) and OUTPUT_ID.fullmatch(output_id) else None
 
     @classmethod
@@ -114,15 +115,19 @@ class Camofox:
             return await self.call("close_tab", tabId=tab_id)
 
         @agent.tool_plain
-        async def browser_screenshot(tab_id: str):
-            """Save a screenshot of the browser viewport as a downloadable PNG in this reply."""
-            if self.output_dir is None:
+        async def browser_screenshot(tab_id: str, deliver: bool = False):
+            """Take a screenshot of the browser viewport. It is attached to the reply as a downloadable PNG only when
+            deliver is true; otherwise it is kept in the workspace and not shown to the user."""
+            directory = self.output_dir if deliver else self.scratch_dir
+            if directory is None:
                 raise ToolFailed("Screenshot downloads require Jammy's generated-file folder.")
             result = await self.call("screenshot", tabId=tab_id)
             if not isinstance(result, BinaryContent) or result.media_type != "image/png" or len(result.data) > 8 * 1024 * 1024:
                 raise ToolFailed("Camofox did not return a supported screenshot.")
-            self.output_dir.mkdir(parents=True, exist_ok=True)
+            directory.mkdir(parents=True, exist_ok=True)
             name = "screenshot-" + uuid4().hex[:8] + ".png"
-            with (self.output_dir / name).open("xb") as file:
+            with (directory / name).open("xb") as file:
                 file.write(result.data)
-            return f"Saved {name}. Jammy will attach it to this reply."
+            if deliver:
+                return f"Saved {name}. Jammy will attach it to this reply."
+            return f"Saved {directory / name}. It is not attached to the reply; call again with deliver=true to attach one."
