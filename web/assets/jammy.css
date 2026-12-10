@@ -391,6 +391,13 @@ button { cursor: pointer; }
 .task-list { display: grid; gap: 8px; padding: 0; margin: 12px 0 18px; list-style: none; }
 .task-list li { display: flex; gap: 8px; align-items: center; }
 .task-list .task-use { flex: 1; min-width: 0; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.job-list li.job-row { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.job-row small { color: var(--muted); overflow-wrap: anywhere; }
+.job-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.job-actions .btn { min-height: 36px; padding: 6px 12px; white-space: normal; }
+.field input.mono { font-family: var(--f-mono); }
+.job-once { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13.5px; }
+.work-dialog h3 { margin: 18px 0 0; font-size: 15px; }
 .task-form { display: grid; }
 .task-shortcuts { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 .task-shortcuts .btn { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }

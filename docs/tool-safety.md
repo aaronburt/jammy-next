@@ -44,8 +44,10 @@ The card is part of the live reply, so it stays when you reload the page. Nothin
 runs until you answer. An unanswered card is denied after 10 minutes and the agent carries on. Stop ends the reply and
 drops the card. A second click, or a card that has expired, gets a "no longer open" message instead of running anything.
 
-## Scheduled runs
+## Scheduled jobs
 
-There is no one to click a card during an unattended run. Such a run uses the same gate: a risky command pauses its reply,
-shows as "Needs approval" in History, and can be approved later while it waits. If nobody answers in 10 minutes it is
-denied and the run continues without it. The gate lives in the workspace, so a scheduled run can't skip the classifier.
+A scheduled job runs with no page open, so there is nowhere to show a card. It uses the same gate (the workspace
+checks every command, so a job can't skip the classifier), but a command that would need approval is **refused at once**
+instead of waiting. The agent is told the command wasn't run and why, and carries on without it. Its report says what it
+skipped. Commands rated below the threshold run as usual. A job that really needs a risky command has to run with
+`SHELL_RISK=off`, or be rephrased so the command is ordinary.

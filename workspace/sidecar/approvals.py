@@ -68,6 +68,8 @@ class ShellGate:
     ask_at: str
     ask_model: Ask | None
     emit: Emit
+    # A scheduled job has no page to show a card on, so a command that would need approval is refused at once.
+    unattended: bool = False
 
     def needs_approval(self, risk: Risk) -> bool:
         return risk.failed or LEVELS.index(risk.level) >= LEVELS.index(self.ask_at)
@@ -77,13 +79,15 @@ class ShellGate:
         risk = await classify(command, cwd, self.ask_model)
         if not self.needs_approval(risk):
             return risk, None
+        why = f"Jammy rated it {risk.level} risk: {risk.reason}"
+        if self.unattended:
+            return risk, f"Not run. This is an unattended scheduled job, so nobody can approve it. {why} Do something safer, or leave it out and say so in your report."
         choice = await self.approvals.ask(
             self.emit, call=call_id, tool="shell", label=" ".join(command.split())[:160], args={"command": command},
             level=risk.level, reason=risk.reason,
         )
         if choice == "approved":
             return risk, None
-        why = f"Jammy rated it {risk.level} risk: {risk.reason}"
         if choice == "expired":
             return risk, f"Not run. Nobody answered the approval request in time. {why}"
         return risk, f"Not run. The user denied this command. {why} Don't retry it. Carry on without it or ask what they want instead."

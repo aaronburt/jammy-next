@@ -118,9 +118,9 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 **Scheduled jobs (cron)**
 
-- [ ] [P22 Job storage and scheduler](#p22-job-storage-and-scheduler) · M · after P10, P12
-- [ ] [P23 Jobs panel](#p23-jobs-panel) · S · after P22
-- [ ] [P24 The agent can create and change jobs](#p24-the-agent-can-create-and-change-jobs) · S · after P22
+- [x] [P22 Job storage and scheduler](#p22-job-storage-and-scheduler) · M
+- [x] [P23 Jobs panel](#p23-jobs-panel) · S · after P22
+- [x] [P24 The agent can create and change jobs](#p24-the-agent-can-create-and-change-jobs) · S · after P22
 - [ ] [P25 Unattended runs and approvals](#p25-unattended-runs-and-approvals) · S · after P17, P22
 
 **Discord**
@@ -545,7 +545,10 @@ still missing there: approvals that survive the sidecar restarting (none do toda
 on another device, and Continue on another device carrying the card. Settings are env vars (`SHELL_RISK`,
 `RISK_MODEL_NAME`) rather than the P16 policy file, which doesn't exist yet; fold them into it when P16 lands. A
 classifier failure holds the command for approval whatever `ask_at` is (stricter than "rate it medium"). Not done: the
-level in the tool pill (waits for P3) and Turbo (P18). See [tool-safety.md](tool-safety.md).
+level in the tool pill (waits for P3) and Turbo (P18). Scheduled jobs (P22) call the same `/reply` with `job: true`; the gate
+refuses a command that would need approval at once, because a job's run isn't a live reply with a card to answer (`unattended` on
+`ShellGate`). That settles the shell half of P25. Approving a job's command later from History would need job runs to go
+through the live reply log. See [tool-safety.md](tool-safety.md).
 
 ## Compaction and pinning
 
@@ -601,16 +604,21 @@ deletes one and the index updates; names and sizes follow the limits in `memory.
 **What:** Hermes ran scheduled automations; Jammy needs its own. Jobs are stored by the server and run as normal
 replies with no browser attached.
 
-**Where:** `server/src/store.rs` table `jobs (id, name, schedule, timezone, prompt, level, target ('new' | chat id),
-enabled, next_run, last_run, last_status, last_chat_id)`; new `server/src/jobs.rs` with a tokio task that wakes for
-the next due job (a cron-expression crate such as `cron` or `croner`; timezone from `TZ` / `JAMMY_TIMEZONE`); a run
-appends the prompt to the target chat (or a new chat with source "Scheduled"), builds the request (P12) and starts a
-reply through the same code as `/api/reply`. API: `GET/POST /api/jobs`, `PATCH/DELETE /api/jobs/<id>`,
-`POST /api/jobs/<id>/run`.
+**Built** (PR for P22-P24, before P10 and P12): the server keeps jobs and their last 20 runs in SQLite
+(`server/src/store.rs`, tables `jobs` and `runs`, `JAMMY_DATA_DIR`, a `data` volume), and `server/src/jobs.rs` runs a
+tick loop every 10 seconds (`croner`, zones with `chrono-tz`, `JAMMY_TIMEZONE` / `TZ`). A run sends the job's prompt
+(plus a note that nobody can answer) to the sidecar's `/reply` and keeps the text, tool lines, files and any error.
+API: `GET/POST /api/jobs`, `PATCH/DELETE /api/jobs/<id>`, `POST /api/jobs/<id>/run`, `/stop`, `GET /api/jobs/<id>/runs`
+and `/runs/<run>`; see [events.md](events.md#scheduled-jobs). Because chats are still in the browser (P10), a run is
+**not** yet a chat on the server: the Jobs panel's **Open result** copies it into the browser as a chat.
+
+**Follow-up when P10 and P12 land:** a run should append the prompt and the reply to a server chat with source
+"Scheduled" (a nullable `chat_id` on `runs`, and the job's optional `target` chat), build its request in
+`request.rs`, and the panel's **Open result** becomes "Open chat". Then P14 shows the source label in History.
 
 **Done when:** tests cover next-run calculation across DST, a missed run while the server was down runs once on
 start (not once per missed slot), and two runs of the same job never overlap; a job's result is a normal chat in
-History.
+History *(met by Open result for now; fully met after the follow-up above)*.
 
 ### P23 Jobs panel
 
@@ -630,6 +638,9 @@ links to its chat.
 transport: the tools emit a `job.request` event (P2) and the server, which relays the stream, applies it and returns
 the result through a `POST /tool-result` to the sidecar; or give the sidecar a token-protected internal route on the
 server (`http://jammy:8080/internal/jobs`, `WORKSPACE_TOKEN`). Pick one and document it in `docs/events.md`.
+
+**Built:** the second transport. The tools in `workspace/sidecar/jobs.py` call `JAMMY_URL/internal/jobs` with
+`WORKSPACE_TOKEN`; a request with `"job": true` gets no job tools. See [events.md](events.md#scheduled-jobs).
 
 **Done when:** the example request creates a job visible in the Jobs panel with the right schedule and timezone; the
 agent can list and cancel jobs; a job can't create jobs.

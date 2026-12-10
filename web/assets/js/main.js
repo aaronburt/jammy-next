@@ -23,6 +23,7 @@ import "./stream.js";
 import "./settings.js";
 import "./handoff.js";
 import "./tools.js";
+import "./jobs.js";
 import "./updates.js";
 import { drafts, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts, sweepUploads } from "./drafts.js";
 import { handoffToken, openFromLocation } from "./handoff.js";
