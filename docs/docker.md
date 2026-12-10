@@ -159,7 +159,7 @@ the same zone the agent is told the time in. Create and manage jobs from the Sch
 the agent, which has `schedule_job`, `list_jobs` and `cancel_job` tools. The workspace calls back into `jammy` at
 `JAMMY_URL` with `WORKSPACE_TOKEN` to use them. Jobs run in the same workspace as chats, with the same shell and
 memory. Nobody is there to answer questions during a run, so the agent is told not to ask. A run can't show an approval
-card, so with `SHELL_RISK` on, a command that would need approval is refused instead of held
+card, so with the shell check on, a command that would need approval is refused instead of held
 ([details](tool-safety.md#scheduled-jobs)); P25 in [PARITY.md](PARITY.md) tracks the rest.
 
 For local work without Docker, set `JAMMY_DATA_DIR` to a folder (for example `JAMMY_DATA_DIR=/tmp/jammy-data cargo run`).
@@ -194,7 +194,8 @@ to skip the update, or ask Jammy for its status at any time. The workspace suppo
 keeps the latest 64 jobs in memory. Restarting the workspace ends its jobs and clears their logs.
 
 The shell's environment has none of the sidecar's secrets. By default nothing asks for approval: the container is the
-boundary. Set `SHELL_RISK` in `.env` to have a second model rate each command and hold risky ones for your approval
+boundary. Turn on **Auto** for the shell safety check (the shield button by the composer, or Settings) to have a second model rate
+each command and hold risky ones for your approval. `SHELL_RISK` in `.env` sets the default
 ([shell risk classifier](tool-safety.md)). It can use the internet and reach the other containers on the Compose network, but not the host. Anything
 it does inside the container is allowed, including with `sudo`.
 

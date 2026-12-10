@@ -7,12 +7,14 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::safety::Safety;
 use super::{env_var, valid_token};
 
 pub struct Workspace {
     url: String,
     token: String,
     client: Client,
+    safety: Safety,
 }
 
 impl Workspace {
@@ -22,7 +24,7 @@ impl Workspace {
             .read_timeout(Duration::from_secs(120))
             .build()
             .expect("a plain HTTP client always builds");
-        Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client }
+        Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client, safety: Safety::default() }
     }
 
     pub fn from_env() -> Result<Option<Self>, String> {
@@ -33,13 +35,34 @@ impl Workspace {
         }
     }
 
+    /// Adds the saved shell risk choice to every reply this workspace starts (pages and scheduled jobs alike).
+    pub fn with_safety(mut self, safety: Safety) -> Self {
+        self.safety = safety;
+        self
+    }
+
     pub fn accepts(&self, header: &str) -> bool {
         let expected = format!("Bearer {}", self.token);
         header.len() == expected.len() && header.bytes().zip(expected.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
     }
 
     pub async fn reply(&self, body: Vec<u8>) -> reqwest::Result<Response> {
-        self.post("/reply", body).send().await
+        self.post("/reply", self.safety.apply(body)).send().await
+    }
+
+    /// The classifier's default mode, threshold and model as the workspace has them (`SHELL_RISK`, `RISK_MODEL_NAME`).
+    pub async fn safety(&self) -> Result<Value, reqwest::Error> {
+        let text = self
+            .client
+            .get(format!("{}/safety", self.url))
+            .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
     }
 
     pub async fn approval(&self, body: Vec<u8>) -> reqwest::Result<Response> {

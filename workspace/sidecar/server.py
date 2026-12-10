@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, StreamingRespon
 from starlette.routing import Route
 
 from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, stream_reply
-from .approvals import Approvals, ShellGate, risk_level
+from .approvals import Approvals, ShellGate, ask_at, default_mode, risk_level
 from .browser import Camofox
 from .errors import explain
 from .jobs import Scheduler
@@ -63,7 +63,7 @@ def create_app(backend: Any = None) -> Starlette:
     backend = backend or Backend()
     jobs = ShellJobs()
     approvals = Approvals()
-    risk_level()
+    default_mode()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -104,7 +104,7 @@ def create_app(backend: Any = None) -> Starlette:
         agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler)
 
         def make_gate(emit):
-            level = risk_level()
+            level = risk_level(body.get("shell_risk"))
             if level is None:
                 return None
             return ShellGate(approvals, level, risk_asker(backend.model(backend.risk_model_name), settings), emit,
@@ -167,6 +167,10 @@ def create_app(backend: Any = None) -> Starlette:
         return PlainTextResponse("ok\n")
 
     @protected
+    async def safety(request: Request):
+        return JSONResponse({"default": default_mode(), "ask_at": ask_at(), "model": getattr(backend, "risk_model_name", None)})
+
+    @protected
     async def shell_job(request: Request):
         job = jobs.jobs.get(request.path_params["job_id"])
         if job is None:
@@ -180,5 +184,6 @@ def create_app(backend: Any = None) -> Starlette:
         Route("/approval", approval, methods=["POST"]),
         Route("/complete", complete, methods=["POST"]),
         Route("/shell-jobs/{job_id}", shell_job, methods=["GET", "DELETE"]),
+        Route("/safety", safety),
         Route("/healthz", healthz),
     ], lifespan=lifespan)

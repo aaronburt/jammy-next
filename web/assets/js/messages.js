@@ -73,7 +73,18 @@ function foldLong(md, m) {
 }
 
 // One tool call: what was asked (the shell command, or the arguments) and what came back.
-function toolCard(it, full, out, dur, running) {
+const RISK_RANK = { low: 0, medium: 1, high: 2 };
+const RISK_BY = { rules: "rules", model: "the classifier model", error: "the classifier (it failed)" };
+// The shell risk rating for one call: a chip in the card header and the reason in the card.
+function riskChip(risk) {
+  const chip = document.createElement("span");
+  const failed = risk.source === "error";
+  chip.className = "risk risk-" + (failed ? "check" : risk.level);
+  chip.textContent = failed ? "check failed" : `${risk.level} risk · ${risk.source}`;
+  chip.title = `Rated ${risk.level} by ${RISK_BY[risk.source] || "Jammy"}: ${risk.reason}`;
+  return chip;
+}
+function toolCard(it, full, out, dur, running, risk) {
   let call = null;
   try { call = full ? JSON.parse(full) : null; } catch {}
   const args = call && typeof call.args === "object" && call.args ? call.args : null;
@@ -83,6 +94,7 @@ function toolCard(it, full, out, dur, running) {
   el.querySelector(".ico").textContent = it.emoji; el.querySelector("b").textContent = it.name; el.querySelector(".t").textContent = dur;
   el.querySelector(".what").textContent = typeof args?.command === "string" ? "" : it.detail;
   const state = el.querySelector(".state");
+  if (risk) el.querySelector(".what").after(riskChip(risk));
   if (running) { state.className = "state chip-run"; state.textContent = "running"; }
   else if (out) { state.className = "state " + (failed ? "chip-fail" : "chip-ok"); state.textContent = failed ? "failed" : "done"; }
   else state.remove();
@@ -94,6 +106,11 @@ function toolCard(it, full, out, dur, running) {
     el.appendChild(box); return box;
   };
   if (typeof args?.command === "string") section("Command", args.command, "cmd");
+  if (risk) {
+    const note = document.createElement("p"); note.className = "risk-note risk-" + (risk.source === "error" ? "check" : risk.level);
+    note.textContent = `Rated ${risk.level} by ${RISK_BY[risk.source] || "Jammy"}: ${risk.reason}${risk.ask ? " It waited for your approval." : ""}`;
+    el.appendChild(note);
+  }
   else if (args && Object.keys(args).length) section("Input", JSON.stringify(args, null, 2), "args");
   else if (!call && full) section("Input", full, "args");
   if (out) {
@@ -179,13 +196,16 @@ export function fillBot(d, m, isLast) {
     chip.innerHTML = `${running ? '<span class="ring"></span>' : `<span class="stack">${icons.map((e) => `<b>${esc(e)}</b>`).join("")}</span>`}<span class="sum"></span><span class="dur"></span>${CHEV}`;
     chip.querySelector(".sum").textContent = running ? `Running ${cur.name}…` : `${n} tool${n > 1 ? "s" : ""} used`;
     chip.querySelector(".dur").textContent = !running && total ? secs(total) : "";
+    // A medium or high rating is visible without opening the group.
+    const worst = p.items.map((x) => m.risk?.[x.i]).filter((r) => r && r.level !== "low").sort((a, b) => RISK_RANK[b.level] - RISK_RANK[a.level])[0];
+    if (worst) { const flag = document.createElement("span"); flag.className = "risk risk-" + worst.level; flag.textContent = worst.level + " risk"; flag.title = worst.reason; chip.querySelector(".dur").after(flag); }
     chip.onclick = () => toggleOpen(key, chip, chip);
     if (running) mood = "tool";
     partsEl.appendChild(chip);
     const list = document.createElement("div"); list.className = "calls";
     p.items.forEach((it) => {
       const t = tt[it.i]; const dur = t && t.e ? secs(t.e - t.s) : running && it === cur ? "running…" : "";
-      list.appendChild(toolCard(it, m.full?.[it.i], m.out?.[it.i], dur, running && it === cur));
+      list.appendChild(toolCard(it, m.full?.[it.i], m.out?.[it.i], dur, running && it === cur, m.risk?.[it.i]));
     });
     partsEl.appendChild(list);
   });

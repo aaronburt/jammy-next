@@ -30,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
         outputs TEXT
     );
     CREATE INDEX runs_by_job ON runs (job_id, started DESC);",
+    "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
 ];
 
 pub struct Store(Mutex<Connection>);

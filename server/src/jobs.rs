@@ -245,7 +245,7 @@ pub enum Refused {
 }
 
 pub struct Jobs {
-    store: Store,
+    store: Arc<Store>,
     workspace: Option<Arc<Workspace>>,
     outputs: Option<Arc<Outputs>>,
     zone: Tz,
@@ -253,7 +253,8 @@ pub struct Jobs {
 }
 
 impl Jobs {
-    pub fn new(store: Store, workspace: Option<Arc<Workspace>>, outputs: Option<Arc<Outputs>>, zone: Tz) -> Arc<Self> {
+    pub fn new(store: impl Into<Arc<Store>>, workspace: Option<Arc<Workspace>>, outputs: Option<Arc<Outputs>>, zone: Tz) -> Arc<Self> {
+        let store = store.into();
         let conn = store.conn();
         let cut = "UPDATE runs SET status = 'error', finished = ?1, error = 'Jammy restarted during this run.' WHERE status = 'running'";
         conn.execute(cut, [now()]).expect("the runs table exists");

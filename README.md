@@ -56,7 +56,7 @@ Thinking and tool calls stream into the reply as they happen. Fold them away or 
 <td width="50%" valign="top">
 
 **Approval before risky commands**<br>
-Optional. With `SHELL_RISK` set, a second model rates each shell command. Ordinary ones run; risky ones pause the reply on a card showing the command and the reason, and wait for **Approve once** or **Deny**. [How it works](docs/tool-safety.md).
+Optional, off until you turn it on. Press the shield in the composer (or use Settings) to switch it to **Auto**: a second model rates each shell command, ordinary ones run, and risky ones pause the reply on a card showing the command and the reason until you choose **Approve once** or **Deny**. Every shell call shows its rating. The choice is kept by the server, so it applies on every device and to scheduled jobs. [How it works](docs/tool-safety.md).
 
 </td>
 <td width="50%" valign="top">
@@ -198,7 +198,7 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `LLM_API_KEY` | yes | The API key for that endpoint. |
 | `MODEL_NAME` | yes | The model the agent asks for. Can be overridden per browser in **Settings**. |
 | `JAMMY_TIMEZONE` | no | An IANA time zone such as `Europe/London` (default `UTC`). The agent is told the time in it, and scheduled jobs use it when they name none. |
-| `SHELL_RISK` | no | `off` (default), `high` (ask for high risk) or `medium` (ask for medium and high). [Details](docs/tool-safety.md). |
+| `SHELL_RISK` | no | The default for the shell safety check until you choose in the page: `off` (default), `auto` or `high` (ask for high risk) or `medium` (ask for medium and high). [Details](docs/tool-safety.md). |
 | `RISK_MODEL_NAME` | no | The model that rates commands. Empty means `MODEL_NAME`; a small, fast model is best. |
 | `JAMMY_UPLOAD_LIMIT_MIB` | no | Largest attached file (default `512`). |
 | `CAMOFOX_ACCESS_KEY` | for browser tools | A random key shared by the workspace and the Camofox container. |
@@ -217,7 +217,7 @@ docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
 
 Each chat gets its own browser session. See [Browser tools](docs/docker.md#browser-tools).
 
-**Shell approvals.** Set `SHELL_RISK=high` (or `medium`) in `.env`. See [tool-safety.md](docs/tool-safety.md).
+**Shell safety.** Switch the shield in the composer to Auto, or set the default with `SHELL_RISK` in `.env`. See [tool-safety.md](docs/tool-safety.md).
 
 **Generated files.** Files the agent writes to `/files` appear under the reply with downloads and previews. [Set up the shared output folder](docs/docker.md#generated-files).
 

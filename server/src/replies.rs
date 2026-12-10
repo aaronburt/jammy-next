@@ -513,6 +513,23 @@ mod tests {
     }
 
     #[rocket::async_test]
+    async fn the_saved_shell_risk_choice_is_added_to_the_request_and_the_pages_own_is_dropped() {
+        timeout(Duration::from_secs(5), async {
+            let (workspace, seen) = mock_workspace("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: done\ndata: {}\n\n").await;
+            let safety = crate::safety::Safety::new(Some(Arc::new(crate::store::Store::memory())));
+            safety.set(Some("off")).unwrap();
+            let workspace = Arc::new(Arc::try_unwrap(workspace).ok().unwrap().with_safety(safety));
+            let client = client_with(Some(workspace)).await;
+            client.post("/api/reply").header(id()).body(r#"{"messages":[],"shell_risk":"auto"}"#).dispatch().await;
+            client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
+            let request = seen.await.unwrap();
+            assert!(request.contains(r#""shell_risk":"off""#) && !request.contains(r#""shell_risk":"auto""#), "{request}");
+        })
+        .await
+        .unwrap();
+    }
+
+    #[rocket::async_test]
     async fn stopping_a_reply_closes_the_connection_to_the_sidecar() {
         use tokio::io::AsyncReadExt;
         timeout(Duration::from_secs(5), async {

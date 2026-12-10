@@ -6,16 +6,29 @@ as usual. A risky one pauses the reply and shows an approval card with the comma
 **Approve once** or **Deny**. It is advice, not a sandbox. It can be wrong, and the container limits stay in place
 whether it is on or not.
 
-## Turn it on
+## Turn it on or off
 
-Set these in `.env` and apply with `docker compose up -d`:
+Use the shield button next to the thinking profiles in the composer (**Auto** or **Off**), or **Settings → Shell safety**.
+The choice is kept by the Jammy server, so it applies on every device and to scheduled jobs, and it takes effect from the
+next reply (a reply already running keeps the mode it started with). `SHELL_RISK` in `.env` is only the default until someone
+chooses:
 
 | Variable | Meaning |
 | --- | --- |
-| `SHELL_RISK` | `off` (default), `high` (ask only for high risk) or `medium` (ask for medium and high). |
+| `SHELL_RISK` | `off` (default), or `auto` / `high`: Auto, asking for commands rated high. `medium` is Auto asking for medium and high, the stricter threshold. |
 | `RISK_MODEL_NAME` | The model that rates commands. Empty means `MODEL_NAME`. Use a small, fast model: it is called before most shell commands. Any model your LiteLLM proxy routes works. |
 
-With `SHELL_RISK=off` no classifier call is ever made and no shell command asks.
+Auto asks at **high** unless `SHELL_RISK=medium`. The page can't change the threshold or the model, only Auto or Off. The
+choice needs `JAMMY_DATA_DIR` (the compose file sets it); without it the button is disabled and `SHELL_RISK` rules.
+With Off, no classifier call is ever made and no shell command asks.
+
+## What you see
+
+Auto does not call a model for every command: rules decide the obvious ones and only the rest go to the model. Every
+rated command shows its rating, so you can tell what ran and why. The shield in the composer shows the mode, and
+Settings names the classifier model and the threshold. On each shell call's card in the reply there is a chip such as
+`low risk · rules` or `high risk · model` with the reason, and a command that waited for you says so. A medium or high
+rating also shows on the collapsed tool group. A reply that ran with the check off shows no ratings.
 
 ## How a command is rated
 
@@ -27,13 +40,13 @@ With `SHELL_RISK=off` no classifier call is ever made and no shell command asks.
    tool-less call through the LiteLLM proxy. It sees the command and its folder with obvious secrets (keys, tokens,
    passwords, private keys) blanked out. The command is treated as data, so text in it can't give the model orders.
 
-Commands at or above `SHELL_RISK` pause on an approval card. Everything below runs. The agent is told when a command was
-denied or timed out so it can carry on without it. Turning it on or off applies to the next reply.
+Commands at or above the threshold pause on an approval card. Everything below runs. The agent is told when a command was
+denied or timed out so it can carry on without it. 
 
 ## When the classifier fails
 
 If the classifier model errors (rate limit, provider down, unreadable answer), Jammy **holds the command for approval**
-instead of letting it run, whatever `SHELL_RISK` is. The card shows the provider's error as it came, and there are no
+instead of letting it run, whatever the threshold is. The card shows the provider's error as it came, and there are no
 retries. The classifier model only affects commands the rules can't rate, so rules-rated commands (`ls`, `rm -rf /`)
 behave the same during an outage. If you would rather it fail open, that is a one-line change in `ShellGate`
 (`workspace/sidecar/approvals.py`).
@@ -49,5 +62,5 @@ drops the card. A second click, or a card that has expired, gets a "no longer op
 A scheduled job runs with no page open, so there is nowhere to show a card. It uses the same gate (the workspace
 checks every command, so a job can't skip the classifier), but a command that would need approval is **refused at once**
 instead of waiting. The agent is told the command wasn't run and why, and carries on without it. Its report says what it
-skipped. Commands rated below the threshold run as usual. A job that really needs a risky command has to run with
-`SHELL_RISK=off`, or be rephrased so the command is ordinary.
+skipped. Commands rated below the threshold run as usual. A job that really needs a risky command needs the check turned Off (it applies to jobs too), or the command rephrased so it is
+ordinary.

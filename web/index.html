@@ -84,6 +84,7 @@
           <div class="bar">
             <button class="icon-btn attach-file" id="attachFiles" type="button" aria-label="Attach files" title="Attach files"><svg width="20" height="20" aria-hidden="true"><use href="#i-attach"/></svg></button>
             <input id="filePicker" type="file" aria-label="Files to attach" multiple hidden>
+            <button class="safety-chip" id="safetyChip" type="button" hidden></button>
             <div class="moods" id="moods" role="group" aria-label="Thinking profile">
               <button class="mood" type="button" data-m="quick"><span class="mood-icon" aria-hidden="true">⚡</span>Quick</button>
               <button class="mood" type="button" data-m="deep"><span class="mood-icon" aria-hidden="true">🧠</span>Balanced</button>
@@ -151,6 +152,12 @@
         <div class="row"><button class="btn" type="button" id="updateJammy" aria-describedby="updateStatus">Update Jammy</button></div>
         <span class="help" id="updateStatus" role="status">Jammy may briefly restart to apply an update.</span>
       </div>
+    </div>
+    <div class="group">Shell safety</div>
+    <div class="field" id="safetyField" hidden>
+      <label for="sShellRisk">Check shell commands before they run</label>
+      <select id="sShellRisk"><option value="auto">Auto</option><option value="off">Off</option></select>
+      <span class="help" id="safetyHelp" role="status"></span>
     </div>
     <div class="group">Model</div>
     <div class="field">
