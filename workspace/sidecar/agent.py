@@ -20,6 +20,7 @@ from pydantic_ai.usage import UsageLimits
 from . import shell as shell_runner
 from .approvals import Emit, ShellGate, ToolGate
 from .browser import Camofox
+from .compaction import Compaction, Settings as CompactionSettings
 from .errors import explain
 from .jobs import Scheduler
 from .mcp import McpServer, connect as connect_mcp, describe_error, gated
@@ -328,7 +329,7 @@ ToolGateFactory = Callable[[Emit], ToolGate | None]
 async def stream_reply(
     agent: Agent[Deps, str], memory: Memory, messages: Any, model_settings: ModelSettings | None = None,
     scheduling: bool = False, make_gate: GateFactory | None = None, mcp_servers: list[McpServer] | None = None,
-    make_tool_gate: ToolGateFactory | None = None,
+    make_tool_gate: ToolGateFactory | None = None, compaction: CompactionSettings | None = None,
 ) -> AsyncIterator[str]:
     system, history, prompt = parse_request(messages)
     context = run_context(getattr(agent.model, "model_name", None))
@@ -372,6 +373,7 @@ async def stream_reply(
                               make_tool_gate(emit) if make_tool_gate and toolsets else None),
                     model_settings=model_settings, toolsets=toolsets or None,
                     usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
+                    capabilities=[Compaction(compaction or CompactionSettings())],
                 ) as events:
                     async for event in events:
                         for frame in frames_for(event):
