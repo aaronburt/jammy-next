@@ -1,4 +1,3 @@
-// Rendering the open chat and the app chrome.
 import { updateSend } from "./composer.js";
 import { PROFILES, backend } from "./config.js";
 import { renderEmpty } from "./greetings.js";

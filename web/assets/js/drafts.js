@@ -1,4 +1,3 @@
-// Drafts and attachments: unsent text and files per chat, and attachment storage.
 import { autosize, updateSend } from "./composer.js";
 import { uploadLimit } from "./config.js";
 import { composer, input } from "./dom.js";
@@ -42,8 +41,6 @@ export function draftRefsChanged(d) {
 }
 export const refsBlocked = () => draft().refs.some((r) => r.loading || r.failed);
 export const refEmoji = () => "💬";
-// "file" and "image" attachments are stored in this browser and go into the prompt. An "upload" is saved by the server in
-// the workspace and the prompt only names its path, so any size or type works.
 export const isUpload = (r) => r.kind === "file" || r.kind === "image";
 export const isWorkspaceFile = (r) => r.kind === "upload";
 export const isAttachment = (r) => isUpload(r) || isWorkspaceFile(r);
@@ -57,8 +54,6 @@ export async function accessUploads(mode, useStore) {
   try { return await idb("files", mode, useStore); }
   catch { throw new Error("Jammy couldn't save or read the attached files."); }
 }
-// Attachments are stored once per file and shared by every chat, branch or draft that refers to them. Remove the ones
-// nothing refers to any more. The keys are read and deleted in one transaction, so a file being saved can't slip between.
 function referencedUploads() {
   const keep = new Set();
   const add = (refs) => (refs || []).forEach((r) => { if (isUpload(r) && r.key) keep.add(r.key); });
@@ -116,8 +111,6 @@ function addUploads(files) {
     const type = file.type || ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp" })[extension] || "";
     const image = imageType.test(type);
     const binary = documentType.test(extension) || /^(?:image|audio|video)\//.test(type);
-    // Small images and small text go into the prompt. Everything else is saved in the workspace for the agent to open,
-    // when the server has somewhere to put it.
     const inline = image ? file.size <= imageLimit : !binary && file.size <= textLimit;
     let error = "";
     if (!file.size) error = "The file is empty.";
@@ -137,7 +130,6 @@ function addUploads(files) {
   draftRefsChanged(d);
 }
 
-// Sends the file to the server, which saves it in the folder the workspace shares and answers with its path there.
 async function sendToWorkspace(file, ref) {
   let response;
   try { response = await fetch(`/api/uploads/${ref.key}?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file }); }
@@ -159,7 +151,6 @@ async function saveUpload(file, type, ref, d) {
           data = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
           if (/[\u0000-\u0008\u000e-\u001f]/.test(data)) throw new Error("binary");
         } catch {
-          // Not text after all (a .jar, say): the agent can open it from the workspace instead.
           if (!uploadLimit) throw new Error("Choose a UTF-8 text file.");
           data = null;
           await sendToWorkspace(file, ref);
@@ -174,7 +165,6 @@ async function saveUpload(file, type, ref, d) {
   }
   ref.loading = false; draftRefsChanged(d);
 }
-// Deletes a workspace file the user took off a message before sending it. Best effort: a leftover is harmless.
 export function removeWorkspaceFile(ref) {
   if (isWorkspaceFile(ref) && ref.path) fetch("/api/uploads/" + ref.key, { method: "DELETE" }).catch(() => {});
 }

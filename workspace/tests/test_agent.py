@@ -22,7 +22,6 @@ TOKEN = "secret-token"
 
 
 def scripted(*steps):
-    """A model that answers each request with the next step: a string, or (tool name, args)."""
     queue = list(steps)
     seen = []
 
@@ -190,7 +189,6 @@ class FakeBackend:
 class ServerTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        # Shell jobs run in the workspace folder; /workspace only exists inside the container.
         self.work = tempfile.TemporaryDirectory()
         self._workspace = agent_module.WORKSPACE
         agent_module.WORKSPACE = self.work.name

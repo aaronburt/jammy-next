@@ -1,9 +1,5 @@
-// The model backend, as the page sees it: the Jammy server answers chat replies (see stream.js) and one-shot helper
-// completions (greetings, follow-ups, summaries) from the workspace agent. Without a backend the server says so and
-// those helpers fall back to local text.
 export const NO_BACKEND = "No backend is configured. Set WORKSPACE_URL and WORKSPACE_TOKEN in .env, then restart Jammy.";
 
-// One-shot completion for helper calls: complete(messages, { signal }) resolves to the reply text.
 export async function complete(messages, { signal } = {}) {
   let response;
   try {

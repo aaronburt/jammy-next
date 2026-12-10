@@ -1,4 +1,3 @@
-// Settings → App updates: asks the server to run the host-side updater and follows its progress.
 import { appUpdates } from "./config.js";
 import { $ } from "./util.js";
 

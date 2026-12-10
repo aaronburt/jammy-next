@@ -1,4 +1,3 @@
-"""The shell tool: one bash command at a time in the workspace, with a timeout and bounded output."""
 import asyncio
 import os
 import signal
@@ -12,7 +11,6 @@ MAX_TIMEOUT = 900
 MAX_ACTIVE_JOBS = 8
 MAX_JOBS = 64
 JobCallback = Callable[[str, str], Awaitable[str]]
-# Secrets the sidecar was started with are not handed to commands it runs.
 HIDDEN_PREFIXES = ("MODEL_", "WORKSPACE_", "JAMMY_", "CAMOFOX_")
 
 
@@ -54,14 +52,13 @@ class ShellOutput:
 
 
 async def run(command: str, timeout: int, cwd: str, output: ShellOutput | None = None) -> str:
-    """Run `command` with bash. Returns the combined output and the exit status for the model to read."""
     timeout = max(1, min(int(timeout), MAX_TIMEOUT))
     proc = await asyncio.create_subprocess_exec(
         "bash", "-c", command,
         cwd=cwd, env=command_env(),
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-        start_new_session=True,  # its own process group, so a timeout or a stop takes the children with it
+        start_new_session=True,
     )
     output = output if output is not None else ShellOutput()
 
@@ -79,7 +76,7 @@ async def run(command: str, timeout: int, cwd: str, output: ShellOutput | None =
             _kill(proc)
         await proc.wait()
     finally:
-        _kill(proc)  # also runs when the reply is stopped
+        _kill(proc)
 
     output.status = "timed_out" if timed_out else ("succeeded" if proc.returncode == 0 else "failed")
     text = output.text()

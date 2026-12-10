@@ -1,4 +1,3 @@
-// Scrolling the chat column and the Jump to latest button.
 import { $ } from "./util.js";
 import { state } from "./state.js";
 

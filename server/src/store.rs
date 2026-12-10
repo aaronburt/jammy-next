@@ -1,10 +1,8 @@
-//! The server's SQLite database: `JAMMY_DATA_DIR/jammy.db`. Scheduled jobs and their runs live here (see jobs.rs).
-//! Tables are created by the numbered migrations below, which run once each, in order, when the server starts.
+use super::env_var;
 use rusqlite::Connection;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-/// Append new migrations to the end; never edit one that has shipped.
 const MIGRATIONS: &[&str] = &[
     "CREATE TABLE jobs (
         id TEXT PRIMARY KEY,
@@ -37,9 +35,8 @@ const MIGRATIONS: &[&str] = &[
 pub struct Store(Mutex<Connection>);
 
 impl Store {
-    /// `JAMMY_DATA_DIR` names the folder for the database. Unset means no database, and so no scheduled jobs.
     pub fn from_env() -> Result<Option<Self>, String> {
-        let Some(dir) = std::env::var("JAMMY_DATA_DIR").ok().filter(|d| !d.trim().is_empty()) else {
+        let Some(dir) = env_var("JAMMY_DATA_DIR") else {
             return Ok(None);
         };
         std::fs::create_dir_all(&dir).map_err(|e| format!("can't create JAMMY_DATA_DIR {dir}: {e}"))?;
@@ -73,7 +70,6 @@ impl Store {
         Ok(Self(Mutex::new(conn)))
     }
 
-    /// The connection. Hold it only for a quick statement, never across an await.
     pub fn conn(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }

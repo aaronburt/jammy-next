@@ -1,4 +1,3 @@
-// The History panel: Jammy's chats, pins and search, and opening a chat.
 import { deleteConv, newConv, titleFrom } from "./chats.js";
 import { drafts, loadDraft, moveDraft } from "./drafts.js";
 import { renderAll } from "./render.js";

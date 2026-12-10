@@ -25,6 +25,7 @@ from .risk import INSTRUCTIONS as RISK_INSTRUCTIONS, Ask
 
 WORKSPACE = os.environ.get("WORKSPACE_DIR", "/workspace")
 MAX_MODEL_REQUESTS = 60
+TOOL_OUTPUT_LIMIT = 16 * 1024
 
 WORKSPACE_PROMPT = """You work inside a long-lived Ubuntu workspace container, as the user `agent` with passwordless sudo.
 - Use the `shell` tool to run bash commands. Your working directory is {workspace}. Already installed: git, curl, wget, jq, ripgrep, sqlite3, rsync, ssh, tree, zip, 7z, ffmpeg, ImageMagick, pandoc, poppler (pdftotext), build tools, Node 22 with npm, and a Python venv with pip, uv, requests, beautifulsoup4, pandas, numpy, matplotlib, openpyxl, pillow and pypdf. Install anything else with apt, pip or npm (use sudo for apt; pip installs go to that venv, so there is no --user). The only things your shell can reach are this container and the internet.
@@ -47,7 +48,6 @@ SCHEDULING_PROMPT = """- Jammy has Saved tasks (Chat tools in the page: reusable
 
 
 def run_context(model_name: str | None, now: datetime | None = None) -> str:
-    """What the agent should not have to look up: the current time, in the zone Jammy runs in, and its own model."""
     now = now or datetime.now().astimezone()
     zone = os.environ.get("TZ", "").strip() or now.tzname() or "UTC"
     offset = now.strftime("%z")
@@ -188,14 +188,11 @@ def build_agent(
     return agent
 
 
-# --- Jammy's chat request -> Pydantic AI messages -------------------------------------------------------------------
-
 class BadRequest(ValueError):
     pass
 
 
 def _content(content: Any) -> list[Any] | str:
-    """Chat message content (a string, or text and image parts) as user content."""
     if isinstance(content, str):
         return content
     if not isinstance(content, list):
@@ -214,8 +211,11 @@ def _content(content: Any) -> list[Any] | str:
     return out
 
 
+def _plain_text(content: Any) -> str:
+    return content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+
+
 def parse_request(messages: Any) -> tuple[str, list[Any], list[Any] | str]:
-    """Split messages into (system text, history, the final user prompt)."""
     if not isinstance(messages, list) or not messages:
         raise BadRequest("messages must be a non-empty list")
     system: list[str] = []
@@ -223,11 +223,11 @@ def parse_request(messages: Any) -> tuple[str, list[Any], list[Any] | str]:
     for m in messages:
         role, content = m.get("role"), m.get("content", "")
         if role == "system":
-            system.append(content if isinstance(content, str) else "".join(p.get("text", "") for p in content))
+            system.append(_plain_text(content))
         elif role == "user":
             history.append(ModelRequest(parts=[UserPromptPart(content=_content(content))]))
         elif role == "assistant":
-            text = content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+            text = _plain_text(content)
             if text:
                 history.append(ModelResponse(parts=[TextPart(content=text)]))
     if not history or not isinstance(history[-1], ModelRequest):
@@ -235,8 +235,6 @@ def parse_request(messages: Any) -> tuple[str, list[Any], list[Any] | str]:
     prompt = history.pop().parts[0].content
     return "\n\n".join(s for s in system if s.strip()), history, prompt
 
-
-# --- the run as an event stream -------------------------------------------------------------------------------------
 
 def sse(event: str, **data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -257,7 +255,6 @@ TOOL_EMOJI = {"shell": "💻", "shell_status": "💻", "remember": "🧠", "reca
 
 
 def risk_asker(model: Any, settings: ModelSettings | None) -> Ask:
-    """One tool-less model call that rates a command. Errors are raised as they are, with no retry."""
     agent = Agent(model, retries=0)
 
     async def ask(prompt: str) -> str:
@@ -271,7 +268,6 @@ def risk_asker(model: Any, settings: ModelSettings | None) -> Ask:
 
 
 def frames_for(event: Any) -> list[str]:
-    """The reply events for one Pydantic AI stream event."""
     if isinstance(event, PartStartEvent):
         if isinstance(event.part, TextPart) and event.part.content:
             return [sse("text", delta=event.part.content)]
@@ -297,9 +293,8 @@ def frames_for(event: Any) -> list[str]:
             job_id is not None or part.tool_name != "shell" or output.endswith("[exit status 0]")
         )
         encoded = output.encode()
-        limit = 16 * 1024
         return [sse("tool.end", id=event.tool_call_id, ok=ok,
-                    output=encoded[:limit].decode(errors="ignore"), truncated=len(encoded) > limit,
+                    output=encoded[:TOOL_OUTPUT_LIMIT].decode(errors="ignore"), truncated=len(encoded) > TOOL_OUTPUT_LIMIT,
                     **({"job_id": job_id} if job_id is not None else {}))]
     return []
 
@@ -317,8 +312,6 @@ async def stream_reply(
     if scheduling:
         prompt_text = prompt_text.replace("- Open a memory with", SCHEDULING_PROMPT + "- Open a memory with", 1)
     instructions = (system + "\n\n" if system else "") + prompt_text
-    # The run and the shell gate both write to one queue, because a tool waiting for the user's approval has to put its
-    # request on the stream while the run is still in progress.
     queue: asyncio.Queue[str | None] = asyncio.Queue()
 
     async def emit(event: str, data: dict[str, Any]) -> None:

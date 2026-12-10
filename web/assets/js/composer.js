@@ -1,4 +1,3 @@
-// The message box: sending, regenerating and stopping.
 import { newConv, titleFrom } from "./chats.js";
 import { composer, input, sendBtn } from "./dom.js";
 import { draft, messageText, moveDraft, refsBlocked, saveDrafts } from "./drafts.js";
@@ -30,7 +29,7 @@ input.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.shiftKey || e.isComposing || (state.mention && state.mention.items.length)) return;
   e.preventDefault();
   if (!activeReply()) { composer.requestSubmit(); return; }
-  if (!messageText() || refsBlocked()) return; // Enter never stops a reply by accident
+  if (!messageText() || refsBlocked()) return;
   if (e.ctrlKey || e.metaKey) steerNow(); else composer.requestSubmit();
 });
 composer.addEventListener("submit", (e) => {

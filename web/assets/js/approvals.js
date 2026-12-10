@@ -1,4 +1,3 @@
-// Approval cards: a risky shell command waits in the live reply until you approve or deny it.
 import { renderHistory } from "./history.js";
 import { updateLive } from "./render.js";
 import { activeReply, replies, state } from "./state.js";
@@ -39,7 +38,6 @@ async function decide(m, id, choice) {
       body: JSON.stringify({ id, choice }),
       signal: AbortSignal.timeout(12000),
     });
-    // 410: someone already answered it, or it expired. Either way the card has nothing left to ask.
     if (res.ok || res.status === 410) info.approvals.delete(id);
     else request.error = "Couldn’t send your decision. Try again.";
   } catch {

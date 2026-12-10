@@ -1,4 +1,3 @@
-// The Settings drawer, panels, theme and keyboard shortcuts.
 import { stop } from "./composer.js";
 import { DEFAULT_PERSONA } from "./config.js";
 import { input } from "./dom.js";

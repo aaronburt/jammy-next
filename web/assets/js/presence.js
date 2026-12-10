@@ -1,4 +1,3 @@
-// The jar's expression and eyes.
 import { jam } from "./config.js";
 import { $ } from "./util.js";
 

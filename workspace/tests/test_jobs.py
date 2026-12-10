@@ -23,8 +23,6 @@ JOB = {
 
 
 class FakeJammy:
-    """The Jammy server's /internal/jobs routes, answering from `replies` and recording what it was sent."""
-
     def __init__(self):
         self.seen, self.replies = [], []
         fake = self
@@ -133,8 +131,6 @@ async def stream_reply_all(agent, memory, **kwargs):
 
 
 class JobRunTests(unittest.TestCase):
-    """A scheduled run is a normal reply that can't schedule more jobs."""
-
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
 

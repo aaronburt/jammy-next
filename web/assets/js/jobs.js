@@ -1,5 +1,3 @@
-// Scheduled jobs: the Jobs dialog (list, create, edit, pause, run now, stop, delete) and opening a run's result as a chat.
-// The server owns the jobs and runs them with no browser attached (server/src/jobs.rs).
 import { newConv } from "./chats.js";
 import { LEVEL_LABELS } from "./config.js";
 import { open } from "./history.js";
@@ -13,7 +11,7 @@ const PRESETS = [
   ["Every hour", "0 * * * *"], ["Every day at 9:00", "0 9 * * *"], ["Weekdays at 9:00", "0 9 * * 1-5"],
   ["Mondays at 9:00", "0 9 * * 1"], ["First of the month at 9:00", "0 9 1 * *"],
 ];
-let refresh; // polls while a job runs and the dialog is open
+let refreshTimer;
 
 async function api(path, init) {
   let response;
@@ -38,7 +36,6 @@ function summary(job) {
   return lines;
 }
 
-// A finished run becomes a chat in History: the job's prompt, then what the agent answered.
 async function openResult(job) {
   const run = await api(`/${job.id}/runs/${job.last_run_id}`);
   const chat = newConv(), at = run.started * 1000;
@@ -123,10 +120,9 @@ function jobForm(zone, job, done, status, cancel) {
   return form;
 }
 
-// Opens the dialog. `prefill` ({ name, prompt, level }) starts a new job from a saved task.
 export async function jobsDialog(prefill) {
   openWork("Scheduled jobs");
-  clearInterval(refresh);
+  clearInterval(refreshTimer);
   const status = textElement("p", "");
   status.setAttribute("role", "status");
   const listBox = document.createElement("div"), formBox = document.createElement("div");
@@ -138,7 +134,7 @@ export async function jobsDialog(prefill) {
     if (job.id) form.querySelector("input").focus();
   };
   const load = async () => {
-    clearInterval(refresh);
+    clearInterval(refreshTimer);
     let data;
     try { data = await api(""); }
     catch (err) { listBox.replaceChildren(textElement("p", err.message)); formBox.replaceChildren(); return false; }
@@ -149,11 +145,10 @@ export async function jobsDialog(prefill) {
       for (const job of data.jobs) list.append(jobRow(job, status, load, showForm));
       listBox.replaceChildren(list);
     }
-    // While a job runs, keep its row current. Only the list is redrawn, never a form being typed in.
-    if (data.jobs.some((job) => job.running)) refresh = setInterval(() => { if (workDialog.open) load(); else clearInterval(refresh); }, 3000);
+    if (data.jobs.some((job) => job.running)) refreshTimer = setInterval(() => { if (workDialog.open) load(); else clearInterval(refreshTimer); }, 3000);
     return true;
   };
   if (await load()) showForm(prefill || {});
 }
-workDialog.addEventListener("close", () => clearInterval(refresh));
+workDialog.addEventListener("close", () => clearInterval(refreshTimer));
 $("jobsBtn").onclick = () => jobsDialog();

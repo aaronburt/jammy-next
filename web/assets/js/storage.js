@@ -1,7 +1,5 @@
-// Browser storage: settings in localStorage, chats and attachments in IndexedDB, and the warning shown when saving fails.
 import { $ } from "./util.js";
 
-// Settings and other small values live in localStorage. Chats and attachments live in IndexedDB, which has far more room.
 let storageWarning = "";
 export function storageFailed(message) {
   if (storageWarning) return;
@@ -48,7 +46,6 @@ export async function idb(storeName, mode, useStore) {
     tx.oncomplete = () => resolve(requests.map((request) => request.result));
   });
 }
-// Chats are stored as one JSON string, so anything that isn't plain data is dropped exactly as before.
 export let chatStorage = "idb";
 export async function loadChats() {
   try {

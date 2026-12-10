@@ -121,7 +121,6 @@ def high(command=None):
 
 
 def answering(approvals, choice):
-    """Answers every approval request as it appears on the stream."""
     def respond(frame_list):
         for event, data in frame_list:
             if event == "approval":
@@ -145,7 +144,6 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
         self.work.cleanup()
 
     async def run_reply(self, steps, ask, ask_at="high", choice=None):
-        """Streams a reply, answering approval requests with `choice` (or never)."""
         model, seen = scripted(*steps)
         gate = lambda emit: ShellGate(self.approvals, ask_at, ask, emit)  # noqa: E731
         out = []
@@ -159,7 +157,7 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_dangerous_command_pauses_on_an_approval_and_a_denial_stops_it(self):
         marker = Path(self.work.name) / "marker"
-        command = f"rm -rf / ; touch {marker}"  # the rules rate it high, and it must not run
+        command = f"rm -rf / ; touch {marker}"
         out, seen = await self.run_reply([("shell", {"command": command}), "Understood."], None, choice="deny")
         events = [e for e, _ in out]
         self.assertEqual(events.count("approval"), 1)
@@ -328,8 +326,6 @@ class ServerTests(unittest.TestCase):
 
 
 class StreamingServerTests(unittest.IsolatedAsyncioTestCase):
-    """Drives the ASGI app directly, because TestClient only returns a streamed response once it has ended."""
-
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.work = tempfile.TemporaryDirectory()

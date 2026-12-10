@@ -1,4 +1,3 @@
-# Builds the browser images from source. Use it after docker-compose.build.yml and docker-compose.camofox.yml.
 services:
   workspace:
     build:

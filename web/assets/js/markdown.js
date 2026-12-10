@@ -1,4 +1,3 @@
-// Markdown rendering, code-block actions, and parsing tool lines and question cards out of a reply.
 import { QUESTION_FENCE } from "./config.js";
 import { esc } from "./util.js";
 
@@ -52,7 +51,6 @@ export function copyText(text, label) {
   try { navigator.clipboard.writeText(text).then(done, fallback); } catch { fallback(); }
 }
 
-// Tool progress arrives inline in the content, e.g.  `💻 terminal: "df -h"`  on its own line.
 const TOOL_LINE = /^\s*`?\s*(\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*)\s*([A-Za-z_][\w.\-]*)(?:\s*[:(]\s*(.*?)\)?)?\s*`?\s*$/u;
 const TOOL_PREFIX = /^\s*`?\s*\p{Extended_Pictographic}/u;
 export function parseContent(raw, live) {

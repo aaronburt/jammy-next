@@ -1,4 +1,3 @@
-# Weekly update PRs. Each ecosystem is grouped so a week's bumps arrive as one pull request.
 version: 2
 updates:
   - package-ecosystem: github-actions

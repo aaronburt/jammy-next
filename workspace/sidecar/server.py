@@ -1,14 +1,8 @@
-"""The workspace sidecar's HTTP side. Only the jammy container talks to it, with a shared bearer token.
-
-  POST /reply     Jammy's chat request -> server-sent events (the agent's reply, tool lines included)
-  POST /approval  the user's answer to an approval card (see approvals.py)
-  POST /complete  one-shot completion without tools, for greetings, follow-ups and summaries
-  GET  /healthz
-"""
 import asyncio
 import hmac
 import os
 from contextlib import asynccontextmanager
+from functools import wraps
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -50,20 +44,15 @@ def setting(name: str) -> str:
 
 
 class Backend:
-    """The model endpoint: an OpenAI-compatible URL, normally the LiteLLM proxy container, which is what lets any provider
-    be used (MODEL_BASE_URL, MODEL_API_KEY and MODEL_NAME)."""
-
     def __init__(self) -> None:
         self.token = setting("WORKSPACE_TOKEN")
         self.model_name = setting("MODEL_NAME")
-        # No automatic retries: a rate limit or other provider error is shown as it comes.
         client = AsyncOpenAI(base_url=setting("MODEL_BASE_URL"), api_key=setting("MODEL_API_KEY"), max_retries=0)
         self.provider = OpenAIProvider(openai_client=client)
         self.memory = Memory(Path(os.environ.get("MEMORY_DIR", "/memory")))
 
     @property
     def risk_model_name(self) -> str:
-        """The model that rates shell commands (RISK_MODEL_NAME), the chat model's name when not set."""
         return os.environ.get("RISK_MODEL_NAME", "").strip() or self.model_name
 
     def model(self, name: str | None) -> OpenAIChatModel:
@@ -74,7 +63,7 @@ def create_app(backend: Any = None) -> Starlette:
     backend = backend or Backend()
     jobs = ShellJobs()
     approvals = Approvals()
-    risk_level()  # refuse to start on a bad SHELL_RISK
+    risk_level()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -87,15 +76,23 @@ def create_app(backend: Any = None) -> Starlette:
         sent = request.headers.get("authorization", "")
         return hmac.compare_digest(sent.encode(), f"Bearer {backend.token}".encode())
 
+    def protected(handler):
+        @wraps(handler)
+        async def checked(request: Request):
+            if not authorised(request):
+                return PlainTextResponse("unauthorised", status_code=401)
+            return await handler(request)
+
+        return checked
+
     async def read(request: Request) -> dict[str, Any]:
         body = await request.json()
         if not isinstance(body, dict):
             raise BadRequest("the body must be a JSON object")
         return body
 
+    @protected
     async def reply(request: Request):
-        if not authorised(request):
-            return PlainTextResponse("unauthorised", status_code=401)
         try:
             body = await read(request)
             parse_request(body.get("messages"))
@@ -103,7 +100,6 @@ def create_app(backend: Any = None) -> Starlette:
             return PlainTextResponse(str(e), status_code=400)
         settings = model_settings(body.get("chat_id"))
         browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"))
-        # A scheduled job can't schedule more jobs.
         scheduler = None if body.get("job") is True else Scheduler.from_env()
         agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler)
 
@@ -115,8 +111,6 @@ def create_app(backend: Any = None) -> Starlette:
                              unattended=body.get("job") is True)
 
         async def events():
-            # A producer task feeds a queue so keepalives can go out while a long command runs. When the browser's
-            # reply is stopped, jammy closes this connection, this generator is cancelled, and so is the run.
             queue: asyncio.Queue[str | None] = asyncio.Queue()
 
             async def produce() -> None:
@@ -142,9 +136,8 @@ def create_app(backend: Any = None) -> Starlette:
 
         return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
+    @protected
     async def approval(request: Request):
-        if not authorised(request):
-            return PlainTextResponse("unauthorised", status_code=401)
         try:
             body = await read(request)
         except (BadRequest, ValueError) as e:
@@ -153,9 +146,8 @@ def create_app(backend: Any = None) -> Starlette:
             return PlainTextResponse("There is no open approval request with that ID. It may have been answered or expired.", status_code=404)
         return PlainTextResponse("", status_code=204)
 
+    @protected
     async def complete(request: Request):
-        if not authorised(request):
-            return PlainTextResponse("unauthorised", status_code=401)
         try:
             body = await read(request)
             system, history, prompt = parse_request(body.get("messages"))
@@ -174,9 +166,8 @@ def create_app(backend: Any = None) -> Starlette:
     async def healthz(_: Request):
         return PlainTextResponse("ok\n")
 
+    @protected
     async def shell_job(request: Request):
-        if not authorised(request):
-            return PlainTextResponse("unauthorised", status_code=401)
         job = jobs.jobs.get(request.path_params["job_id"])
         if job is None:
             return PlainTextResponse("unknown shell job", status_code=404)

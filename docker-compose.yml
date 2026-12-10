@@ -1,8 +1,3 @@
-# Three containers. Only `jammy` publishes a port.
-#   jammy      the page and the Rust server (Alpine)
-#   workspace  the agent and its shell, an Ubuntu box with sudo. Reachable only from jammy.
-#   llm        a LiteLLM proxy to the model provider. It holds the provider key; the workspace only has a proxy key.
-# Each service lists the variables it needs, so a secret reaches only the container that uses it.
 services:
   jammy:
     image: ghcr.io/aaronburt/jammy-next:${JAMMY_TAG:-latest}
@@ -53,7 +48,6 @@ services:
       - uploads:/uploads:ro
     depends_on:
       - llm
-    # The agent can run anything in here, so cap what a runaway command can take from the host.
     mem_limit: 4g
     pids_limit: 1024
 

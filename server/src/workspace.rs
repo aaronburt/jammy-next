@@ -1,6 +1,3 @@
-//! The workspace container's agent sidecar, as the server sees it. The server owns the page and the only public port;
-//! the sidecar (see ../workspace) runs the model and its tools inside the Ubuntu workspace and is reachable only from
-//! here, with a shared token. Two calls: `reply` streams a chat turn, `complete` is a one-shot helper completion.
 use reqwest::{Client, Response};
 use rocket::data::{Data, ToByteUnit};
 use rocket::http::Status;
@@ -10,7 +7,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::valid_token;
+use super::{env_var, valid_token};
 
 pub struct Workspace {
     url: String,
@@ -22,35 +19,29 @@ impl Workspace {
     pub fn new(url: &str, token: &str) -> Self {
         let client = Client::builder()
             .connect_timeout(Duration::from_secs(10))
-            // The sidecar sends a keepalive every 10 seconds, so a stream that goes quiet this long is stuck.
             .read_timeout(Duration::from_secs(120))
             .build()
             .expect("a plain HTTP client always builds");
         Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client }
     }
 
-    /// `WORKSPACE_URL` (e.g. http://workspace:9000) and `WORKSPACE_TOKEN`. Neither set means no backend.
     pub fn from_env() -> Result<Option<Self>, String> {
-        let var = |name| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-        match (var("WORKSPACE_URL"), var("WORKSPACE_TOKEN")) {
+        match (env_var("WORKSPACE_URL"), env_var("WORKSPACE_TOKEN")) {
             (None, _) => Ok(None),
             (Some(_), None) => Err("WORKSPACE_URL is set but WORKSPACE_TOKEN is not".into()),
             (Some(url), Some(token)) => Ok(Some(Self::new(&url, &token))),
         }
     }
 
-    /// Whether an `Authorization` header carries the workspace token (the agent's calls back into the server).
     pub fn accepts(&self, header: &str) -> bool {
         let expected = format!("Bearer {}", self.token);
         header.len() == expected.len() && header.bytes().zip(expected.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
     }
 
-    /// Starts a streamed reply.
     pub async fn reply(&self, body: Vec<u8>) -> reqwest::Result<Response> {
         self.post("/reply", body).send().await
     }
 
-    /// Passes the user's answer to an approval card on to the sidecar.
     pub async fn approval(&self, body: Vec<u8>) -> reqwest::Result<Response> {
         self.post("/approval", body).timeout(Duration::from_secs(10)).send().await
     }
@@ -62,6 +53,17 @@ impl Workspace {
             .header("Content-Type", "application/json")
             .body(body)
     }
+}
+
+pub fn take_event_block(buffer: &mut Vec<u8>) -> Option<String> {
+    let end = buffer.windows(2).position(|w| w == b"\n\n")?;
+    let block = String::from_utf8_lossy(&buffer[..end]).into_owned();
+    buffer.drain(..end + 2);
+    Some(block)
+}
+
+pub fn is_keepalive(block: &str) -> bool {
+    block.lines().all(|line| line.starts_with(':'))
 }
 
 async fn shell_job(
@@ -97,7 +99,6 @@ pub async fn cancel_shell_job(id: &str, workspace: &State<Option<Arc<Workspace>>
     shell_job(id, reqwest::Method::DELETE, workspace).await
 }
 
-/// One-shot completion for the page's helper calls (greetings, follow-ups, summaries): no tools, no memory.
 #[post("/", data = "<data>")]
 pub async fn complete(
     data: Data<'_>,

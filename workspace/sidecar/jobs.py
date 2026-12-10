@@ -1,5 +1,3 @@
-"""The agent's scheduling tools. Jobs belong to the Jammy server, which stores them and runs them on time; these tools
-only call its token-protected `/internal/jobs` routes. A reply that is itself a scheduled job gets no job tools."""
 import asyncio
 import json
 import os
@@ -17,7 +15,7 @@ def when(timestamp: int | None, zone: str) -> str:
         return "never"
     try:
         tz = ZoneInfo(zone)
-    except Exception:  # the container may lack tz data; UTC is still correct
+    except Exception:
         tz = timezone.utc
     return datetime.fromtimestamp(timestamp, tz).strftime("%a %Y-%m-%d %H:%M %Z")
 
@@ -57,7 +55,7 @@ class Scheduler:
     async def call(self, method: str, path: str = "", body: dict[str, Any] | None = None) -> Any:
         try:
             status, result = await asyncio.to_thread(self.send, method, path, body)
-        except (OSError, ValueError) as error:  # URLError is an OSError
+        except (OSError, ValueError) as error:
             raise ToolFailed("Jammy's scheduler can't be reached right now.") from error
         message = result.get("error", "") if isinstance(result, dict) else ""
         if status == 400:

@@ -1,12 +1,10 @@
-// Fixed text and settings: the persona, thinking profiles, starters, the jar logo, and the server's config block.
 export const DEFAULT_PERSONA = `You are Jammy, a warm, quick-witted assistant. You talk like a friendly collaborator: casual, upbeat and direct, never at the expense of being useful. Keep answers tight. Write in plain prose with light formatting: short paragraphs, and a list or code block only when it helps. Avoid emoji, headings and tables unless asked or the content is truly tabular. When you use tools, say briefly what you found. If something fails, say so plainly and suggest the next move.`;
 export const PROFILES = {
   quick: "Thinking profile: Quick. Answer directly and briefly. Skip preamble and caveats unless they change the answer.",
   deep: "Thinking profile: Balanced. Reason step by step before answering. Consider edge cases and say what you're unsure about.",
   critical: "Thinking profile: Smart. Think as hard as you can. Question assumptions and look for failure modes and counterarguments. Before you answer, check your work: re-verify every fact, calculation, command and line of code, test your conclusion against the strongest objection, and fix anything that doesn't hold up. Be honest about weak spots and anything you couldn't verify.",
 };
-export const EFFORT = { quick: "low", deep: "high", critical: "ultra" }; // reasoning effort per thinking profile; the backend maps these to its model
-// Reasoning is kept as one string. A line starting with this invisible mark is a tool call that ended a thinking step.
+export const EFFORT = { quick: "low", deep: "high", critical: "ultra" };
 export const STEP_MARK = "\u2063";
 export const LEVEL_LABELS = { quick: "Quick", deep: "Balanced", critical: "Smart" };
 export const QUESTION_FENCE = "\x60\x60\x60jammy-question";
@@ -17,7 +15,6 @@ export const STARTERS = [
   ["🧑‍💻", "Write some code", "Write a Python script that renames photos by the date they were taken."],
   ["🗓️", "Plan my day", "Help me plan a focused afternoon around three tasks I'll give you."],
 ];
-// Greetings: written by the model from the time of day and recent chats when a backend is connected, with a local fallback
 export const POOLS = {
   morning: [["Morning. What are we *cooking* first?", "Fresh pot, clear head. Point me at the first thing on your list."], ["Rise and *spread*.", "I'll handle the sticky bits while you get going."], ["A clean slate, ready for *jam*.", "Pick something small to warm up, or go big. Both work."]],
   afternoon: [["Got something *sticky* for me?", "The afternoon slump is my favourite time to take a task off your plate."], ["What's next on the *shelf*?", "Hand me a task, a bug or a half-formed idea."], ["Midday *refill*?", "Quick question or long project, I'm warmed up either way."]],
@@ -25,7 +22,6 @@ export const POOLS = {
   late: [["Up late? Let's *jam* quietly.", "Quiet hours are good for deep work. What's on your mind?"], ["Night shift, *Jammy* reporting.", "Whatever's keeping you up, we can chip away at it."], ["Still here. Still *sticky*.", "Tell me what you're chasing and I'll help."]],
 };
 
-// The original Jammy jar, drawn inline so its face can react
 export function jam(cls = "") {
   return `<svg class="jam ${cls}" viewBox="0 0 64 64" aria-hidden="true"><g class="jar">
     <g class="lids"><rect class="lid1" x="15" y="6" width="34" height="9" rx="3"/><rect class="lid2" x="13" y="13" width="38" height="5" rx="2.5"/></g>
@@ -39,9 +35,7 @@ export function jam(cls = "") {
     <ellipse class="cheek" cx="18" cy="45" rx="3" ry="2"/><ellipse class="cheek" cx="46" cy="45" rx="3" ry="2"/>
   </g></svg>`;
 }
-// Set by the Jammy server, which serves this page.
 const serverConfig = JSON.parse(document.getElementById("jammy-config")?.textContent || "{}");
-export const backend = serverConfig.backend === true; // whether the server has a model backend to answer with
+export const backend = serverConfig.backend === true;
 export const appUpdates = serverConfig.appUpdates === true;
-// Largest file the server saves into the workspace for the agent, in bytes. 0 means the server has no uploads folder.
 export const uploadLimit = Number.isSafeInteger(serverConfig.uploadLimit) && serverConfig.uploadLimit > 0 ? serverConfig.uploadLimit : 0;
