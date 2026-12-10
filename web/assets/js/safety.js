@@ -23,7 +23,7 @@ export function renderSafety() {
   chip.hidden = field.hidden = !info;
   if (!info) return;
   const auto = info.mode === "auto";
-  chip.textContent = auto ? "🛡 Auto" : "🛡 Off";
+  chip.textContent = auto ? "Auto" : "Off";
   chip.className = "safety-chip" + (auto ? " on" : "");
   chip.disabled = busy || !info.can_save;
   chip.title = `Shell command check: ${auto ? "Auto" : "Off"}. ${describe(info)}${info.can_save ? ` Press to turn it ${auto ? "off" : "on"}.` : ""}`;

@@ -378,7 +378,8 @@ button { cursor: pointer; }
 .composer.file-drop .inner { outline: 2px dashed var(--accent); outline-offset: -3px; }
 .file-status { color: var(--err); font-size: 13px; overflow-wrap: anywhere; }
 .file-status:empty { display: none; }
-.moods { display: flex; gap: 2px; background: var(--accent-soft); border-radius: 999px; padding: 3px; }
+.composer-controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.moods { display: flex; min-width: 0; gap: 2px; background: var(--accent-soft); border-radius: 999px; padding: 3px; }
 .mood { border: 0; background: none; border-radius: 999px; padding: 4px 9px; font-size: 12.5px; font-weight: 500; color: var(--muted); display: inline-flex; align-items: center; transition: background-color .2s, color .2s, box-shadow .2s; }
 .mood:hover { color: var(--fg); }
 .mood-label { display: inline-block; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width .22s ease, margin .22s ease, opacity .16s ease; }
@@ -386,7 +387,7 @@ button { cursor: pointer; }
 .mood[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px oklch(0.2 0.05 var(--h) / .15); }
 /* The model picker sits at the end of the same pill. Like the levels, it shows its label only when it holds a choice
    (a model other than the default, or an effort other than Auto). */
-.mood-model { border: 0; background: none; border-radius: 999px; padding: 4px 9px; font-size: 12.5px; font-weight: 500; color: var(--muted); display: inline-flex; align-items: center; margin-inline-start: 2px; position: relative; transition: color .2s, background-color .2s; }
+.mood-model { min-width: 0; border: 0; background: none; border-radius: 999px; padding: 4px 9px; font-size: 12.5px; font-weight: 500; color: var(--muted); display: inline-flex; align-items: center; margin-inline-start: 2px; position: relative; transition: color .2s, background-color .2s; }
 .mood-model::before { content: ""; position: absolute; inset-inline-start: -2px; top: 6px; bottom: 6px; border-inline-start: 1px solid color-mix(in oklch, var(--muted) 35%, transparent); }
 .mood-model:hover, .mood-model[aria-expanded="true"] { color: var(--fg); }
 .mood-model[aria-expanded="true"] { background: color-mix(in oklch, var(--surface) 60%, transparent); }
@@ -717,7 +718,7 @@ button { cursor: pointer; }
 .build-version { margin-right: auto; align-self: center; color: var(--muted); font-size: 11px; }
 
 /* Shell command check: the composer chip, and the rating on tool cards */
-.safety-chip { border: 1px solid var(--line); background: var(--bg); color: var(--muted); border-radius: 999px; padding: 0 11px; min-height: 36px; font: 600 12.5px var(--f-body); white-space: nowrap; cursor: pointer; }
+.safety-chip { flex: none; border: 1px solid var(--line); background: var(--bg); color: var(--muted); border-radius: 999px; padding: 0 11px; min-height: 36px; font: 600 12.5px var(--f-body); white-space: nowrap; cursor: pointer; }
 .safety-chip.on { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 45%, transparent); background: color-mix(in oklch, var(--ok) 10%, transparent); }
 .safety-chip:disabled { cursor: default; opacity: .75; }
 .safety-chip[hidden] { display: none; }
