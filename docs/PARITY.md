@@ -16,8 +16,8 @@ project is deliberately smaller than Hermes; see [Out of scope](#out-of-scope).
    the same job (read it, don't copy Hermes-specific parts), and **Done when** is the acceptance test.
 3. Make one pull request per item (small items in the same area can share one). In that PR, tick the item's box in the
    checklist below and update the user-facing docs (`README.md`, `docs/docker.md`) for what changed.
-4. If an item needs a decision listed under [Open decisions](#open-decisions), use the stated default unless the
-   decision has been recorded here as made, and say in the PR that you used the default.
+4. If an item needs a decision still in the Open table under [Open decisions](#open-decisions), use the stated
+   default and say in the PR that you used it. Decisions already in the Decided table are final.
 5. If you find work that isn't listed, add it as a new item at the end of the right section with the next free number,
    in the same format. Don't renumber existing items.
 
@@ -105,6 +105,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P16 Safety policy and reviewer in the sidecar](#p16-safety-policy-and-reviewer-in-the-sidecar) · M
 - [ ] [P17 Approval cards that pause and resume a reply](#p17-approval-cards-that-pause-and-resume-a-reply) · L · after P2, P16
 - [ ] [P18 Auto and Turbo permissions per reply](#p18-auto-and-turbo-permissions-per-reply) · S · after P17
+- [ ] [P33 Shell command risk classifier](#p33-shell-command-risk-classifier) · M · after P16, P17
 
 **Compaction and pinning**
 
@@ -138,12 +139,22 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 ## Open decisions
 
-An item that hits one of these uses the default. When the owner decides, replace "Default" with "Decided" here.
+### Decided
+
+The owner has settled these. Don't reopen them in an item's PR.
+
+| Question | Decision | Affects |
+| --- | --- | --- |
+| Does the browser keep an offline copy of server chats? | No. Chats are served and streamed by the server. The browser may cache them only to make the page faster, and the page never depends on that cache (no offline mode). Drafts stay in the browser. | P11 |
+| Which shell commands need approval? | None while they run in the workspace container. The container is the boundary, so shell runs without approval. The reviewer and approvals apply to tools that act outside the container (MCP). A risk classifier for shell commands comes later (P33). | P16, P33 |
+
+### Open
+
+An item that hits one of these uses the default. When the owner decides, move the row up to Decided and replace
+"Default" with "Decision".
 
 | Question | Default | Affects |
 | --- | --- | --- |
-| Does the browser keep an offline copy of server chats? | No. The server is the only store; the browser keeps drafts and a short-lived cache only. | P11 |
-| Which shell commands need approval? | None. The container is the boundary, so shell runs without approval; the reviewer and approvals apply to tools that act outside the container (MCP). A policy switch can make shell reviewed. | P16 |
 | Is a pinned objective enough in place of Hermes goals? | Yes, no goal loop. | P29 |
 | Model providers besides OpenCode Go? | Whatever LiteLLM supports, configured in `litellm/config.yaml`; nothing provider-specific in code. | P5, P6 |
 | Retention for generated files? | Keep until deleted by hand, as today. | P15 |
@@ -372,11 +383,13 @@ left with the browser closed, is in the database when it ends; the database surv
 browser as migrated (don't delete the IndexedDB copy in the same release). Drafts may stay in the browser. Continue on
 another device becomes much simpler: the chat is already on the server, so the link only has to open it and attach to
 any live reply; keep the one-time link, drop the chat copy in `server/src/handoff.rs`. Branch here creates a server chat.
-See the offline copy question in [Open decisions](#open-decisions).
+The browser keeps no offline copy of chats (see [Decided](#decided)): the server serves and streams them, and any
+browser-side cache exists only for speed and is never the source of truth. The IndexedDB copy kept for migration is
+removed in a later release.
 
 **Done when:** a chat started on one device appears in History on another without a handoff link; existing chats
-appear after the first load with their attachments; deleting a chat deletes it on the server; the page still works
-(read-only, with a clear banner) if the server's store is unavailable.
+appear after the first load with their attachments; deleting a chat deletes it on the server; if the server's store is
+unavailable the page shows a clear banner instead of serving chats from a local copy.
 
 ### P12 The server builds each model request
 
@@ -439,14 +452,16 @@ open; downloads keep the existing size and type limits in `server/src/outputs.rs
 
 **What:** Old Jammy's `jammy-safety` Hermes plugin checked each tool call against a JSON policy and a reviewer model.
 Its policy logic has no Hermes imports. Move it into the sidecar with a policy suited to the workspace: the container
-is the boundary, so shell runs freely by default, and tools that act outside the container are checked.
+is the boundary, so shell runs without approval (a decision, see [Decided](#decided)), and tools that act outside the
+container are checked.
 
 **Where:** new `workspace/sidecar/safety.py`; policy file `/home/agent/.jammy/safety.json` (path overridable with
 `JAMMY_SAFETY_POLICY`); `workspace/sidecar/agent.py` (consult the gate before each tool call); tests in
 `workspace/tests/test_safety.py` ported from the old `hermes/tests/test_safety.py`.
 
-**Policy shape:** `{"shell": "allow" | "review", "read_tools": [...], "review_actions": {tool: [exact args, ...]}}`.
-Built-in tools (`shell`, `remember`, `recall`, `forget`) are allowed, except `shell` when set to `review`. MCP tools in
+**Policy shape:** `{"read_tools": [...], "review_actions": {tool: [exact args, ...]}}`.
+Built-in tools (`shell`, `remember`, `recall`, `forget`) are always allowed; there is no per-command shell approval
+(P33 adds a risk classifier later). MCP tools in
 `read_tools` run after the reviewer clears them; tools in `review_actions` with matching arguments need approval;
 anything else is blocked with a message the model can read. The reviewer is one tool-less call through the same proxy
 (optional `SAFETY_MODEL_NAME`, default `MODEL_NAME`) using the old `REVIEW_INSTRUCTIONS`, answering ALLOW, BLOCK or ASK;
@@ -455,7 +470,8 @@ reviewer errors and ASK become "needs approval". Redact obvious secrets (keys, t
 **Reference:** old Jammy `hermes/jammy-safety/__init__.py` (`load_policy`, `Gate`, `REVIEW_INSTRUCTIONS`) and
 `docs/tool-safety.md`. Drop everything that reads Hermes internals (`check_internals`, `approval_check`).
 
-**Done when:** ported tests pass; an empty policy still lets shell and memory work; an unknown MCP tool is blocked with
+**Done when:** ported tests pass; an empty policy still lets shell and memory work, and no shell command ever produces
+an approval request; an unknown MCP tool is blocked with
 a clear message; until P17 lands, "needs approval" is treated as blocked.
 
 ### P17 Approval cards that pause and resume a reply
@@ -494,6 +510,31 @@ started with.
 
 **Done when:** a Turbo reply runs a `review_actions` tool without a card, the next reply in Auto asks again, and jobs
 and Discord always run as Auto (P25).
+
+### P33 Shell command risk classifier
+
+**What:** Shell runs without approval today (a decision, see [Decided](#decided)). Add a classifier that rates each
+shell command's risk before it runs, so risky commands can be held for approval while ordinary work stays frictionless.
+It is optional and off by default: with it off, behaviour is exactly as P16 leaves it.
+
+**Where:**
+- New `workspace/sidecar/risk.py`: `classify(command, cwd) -> {"level": "low" | "medium" | "high", "reason": str}`.
+  Start with fast local rules (recursive deletes outside `/workspace` and `/home/agent`, writes to system paths,
+  `curl | sh`, disk and network-config tools, fork bombs), then optionally one tool-less model call through the proxy
+  (reuse the P16 reviewer plumbing and `SAFETY_MODEL_NAME`) for commands the rules can't rate. Redact secrets from what
+  the model sees. A classifier error rates the command `medium`, never `low`.
+- `workspace/sidecar/agent.py` and `shell.py`: call it before running a command when enabled; `low` runs, `medium` and
+  `high` follow the policy.
+- Policy file (P16): add `"shell_risk": {"enabled": false, "ask_at": "high" | "medium"}`. Commands at or above
+  `ask_at` raise the approval request from P17 (card with the command and the reason); below it they run.
+- Show the level in the tool pill (P3) and the approval card; Turbo (P18) skips the classifier; jobs and Discord
+  follow P25.
+- `docs/tool-safety.md` (or `docs/docker.md`): what it rates, how to turn it on, that it is advice on top of the
+  container boundary and not a replacement for it.
+
+**Done when:** `workspace/tests/test_risk.py` covers rule hits, the model path with a mocked proxy, and the
+error-means-medium rule; with the classifier on and `ask_at` `high`, `rm -rf /` pauses on an approval card while `ls`
+and `pip install` run untouched; with it off, no classifier call is made and no shell command ever asks.
 
 ## Compaction and pinning
 
