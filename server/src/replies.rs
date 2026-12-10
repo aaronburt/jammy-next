@@ -47,6 +47,12 @@ impl Replies {
         Self { store, ..Self::default() }
     }
 
+    /// Replies that write themselves into their chat `grace` after they finish (tests).
+    #[cfg(test)]
+    pub fn with_grace(store: Option<Arc<Store>>, grace: Duration) -> Self {
+        Self { store, grace: Some(grace), ..Self::default() }
+    }
+
     fn grace(&self) -> Duration {
         self.grace.unwrap_or(SAVE_GRACE)
     }
@@ -61,6 +67,48 @@ pub struct Log {
 struct Reply {
     log: watch::Sender<Log>,
     stop: Notify,
+    waiting: Mutex<Waiting>,
+}
+
+/// The reply's open approval requests. Time spent waiting for an answer doesn't count towards the reply's time limit,
+/// so a scheduled job can wait hours for someone to approve a command.
+#[derive(Default)]
+struct Waiting {
+    open: Vec<String>,
+    since: Option<Instant>,
+    total: Duration,
+}
+
+impl Waiting {
+    fn paused(&self) -> Duration {
+        self.total + self.since.map_or(Duration::ZERO, |since| since.elapsed())
+    }
+
+    /// Follow an `approval` or `approval.resolved` event from the workspace.
+    fn note(&mut self, event: &str, payload: &str) {
+        let Some(id) = payload
+            .strip_prefix("data: ")
+            .and_then(|data| serde_json::from_str::<Value>(data).ok())
+            .and_then(|data| data["id"].as_str().map(str::to_owned))
+        else {
+            return;
+        };
+        match event {
+            "event: approval" if !self.open.contains(&id) => {
+                self.open.push(id);
+                self.since.get_or_insert_with(Instant::now);
+            }
+            "event: approval.resolved" => {
+                self.open.retain(|open| *open != id);
+                if self.open.is_empty() {
+                    if let Some(since) = self.since.take() {
+                        self.total += since.elapsed();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn frame(value: Value) -> Bytes {
@@ -117,6 +165,7 @@ async fn run_backend(
             let (event, payload) = block.split_once('\n').unwrap_or((&block, ""));
             match event {
                 "event: done" => return Ok(()),
+                "event: approval" | "event: approval.resolved" => reply.waiting.lock().unwrap().note(event, payload),
                 "event: error" => {
                     let message = payload
                         .strip_prefix("data: ")
@@ -214,6 +263,7 @@ pub fn launch(
         let reply = Arc::new(Reply {
             log: watch::Sender::new(Log::default()),
             stop: Notify::new(),
+            waiting: Mutex::default(),
         });
         entries.insert(id.clone(), reply.clone());
         reply
@@ -227,14 +277,24 @@ pub fn launch(
             output_id = Some(id);
             body = prepared.into();
         }
-        let mut terminal = tokio::select! {
-            biased;
-            _ = reply.stop.notified() => json!({ "type": "stopped" }),
-            result = timeout(REPLY_TIME_LIMIT, run_backend(workspace.as_deref(), &reply, body, started)) => {
-                match result {
-                    Ok(Ok(())) => json!({ "type": "done" }),
-                    Ok(Err(failure)) => json!({ "type": "error", "code": failure.code, "message": failure.message }),
-                    Err(_) => json!({ "type": "error", "code": "timeout", "message": "The reply reached Jammy's one-hour time limit." }),
+        let mut terminal = {
+            let run = run_backend(workspace.as_deref(), &reply, body, started);
+            tokio::pin!(run);
+            loop {
+                let limit = REPLY_TIME_LIMIT + reply.waiting.lock().unwrap().paused();
+                tokio::select! {
+                    biased;
+                    _ = reply.stop.notified() => break json!({ "type": "stopped" }),
+                    result = &mut run => break match result {
+                        Ok(()) => json!({ "type": "done" }),
+                        Err(failure) => json!({ "type": "error", "code": failure.code, "message": failure.message }),
+                    },
+                    // Time spent waiting for approvals may have grown meanwhile, so check the limit again before ending.
+                    _ = sleep(limit.saturating_sub(started.elapsed())) => {
+                        if started.elapsed() >= REPLY_TIME_LIMIT + reply.waiting.lock().unwrap().paused() {
+                            break json!({ "type": "error", "code": "timeout", "message": "The reply reached Jammy's one-hour time limit." });
+                        }
+                    }
                 }
             }
         };
@@ -282,6 +342,11 @@ impl Replies {
     /// The reply's log, to follow as it grows: each frame is one replay record (see docs/events.md).
     pub fn follow(&self, id: &str) -> Option<watch::Receiver<Log>> {
         self.entries.lock().unwrap().get(id).map(|reply| reply.log.subscribe())
+    }
+
+    /// Whether the reply is waiting for someone to answer an approval request.
+    pub fn waiting(&self, id: &str) -> bool {
+        self.entries.lock().unwrap().get(id).is_some_and(|reply| !reply.waiting.lock().unwrap().open.is_empty())
     }
 
     /// Ask a running reply to stop. False when there is no such reply.
@@ -591,6 +656,24 @@ mod tests {
         )
         .await
         .unwrap()
+    }
+
+    #[test]
+    fn time_spent_waiting_for_approvals_is_not_counted_against_the_reply() {
+        let mut waiting = Waiting::default();
+        assert_eq!(waiting.paused(), Duration::ZERO);
+        waiting.note("event: approval", r#"data: {"id":"a1"}"#);
+        waiting.note("event: approval", r#"data: {"id":"a2"}"#);
+        std::thread::sleep(Duration::from_millis(30));
+        waiting.note("event: approval.resolved", r#"data: {"id":"a1"}"#);
+        assert!(waiting.since.is_some(), "a2 is still open");
+        waiting.note("event: approval.resolved", r#"data: {"id":"a2"}"#);
+        let paused = waiting.paused();
+        assert!(paused >= Duration::from_millis(30) && waiting.open.is_empty() && waiting.since.is_none());
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(waiting.paused(), paused, "nothing is open, so the clock runs again");
+        waiting.note("event: approval", "data: not json");
+        assert!(waiting.open.is_empty());
     }
 
     #[test]

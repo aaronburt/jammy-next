@@ -2,6 +2,7 @@ use super::*;
 use rocket::http::{ContentType, Header};
 use rocket::local::asynchronous::Client;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::time::timeout;
 
 const DONE: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n\
     event: text\ndata: {\"delta\":\"Backups \"}\n\n: keepalive\n\n\
@@ -52,7 +53,12 @@ async fn mock(response: &'static str, hold: bool) -> (Arc<Workspace>, Arc<Mutex<
 }
 
 fn jobs_with(workspace: Option<Arc<Workspace>>) -> Arc<Jobs> {
-    Jobs::new(Store::memory(), workspace, None, Tz::UTC)
+    jobs_on(Store::memory(), workspace, Tz::UTC)
+}
+
+fn jobs_on(store: Store, workspace: Option<Arc<Workspace>>, zone: Tz) -> Arc<Jobs> {
+    let store = Arc::new(store);
+    Jobs::new(store.clone(), workspace, None, Replies::with_grace(Some(store), Duration::from_millis(20)), zone)
 }
 
 fn job_body() -> Value {
@@ -67,6 +73,8 @@ async fn finished(jobs: &Jobs, id: &str) {
     })
     .await
     .expect("the run should have ended");
+    // The run's reply writes itself into the job's chat a moment after it ends, when no page saved it.
+    tokio::time::sleep(Duration::from_millis(100)).await;
 }
 
 fn runs_of(jobs: &Jobs, id: &str) -> Vec<(String, String, String)> {
@@ -132,7 +140,7 @@ fn bad_schedules_zones_and_settings_are_refused_with_a_reason() {
 
 #[test]
 fn a_job_is_created_in_the_servers_zone_and_editing_keeps_what_isnt_changed() {
-    let jobs = Jobs::new(Store::memory(), None, None, "Europe/London".parse().unwrap());
+    let jobs = jobs_on(Store::memory(), None, "Europe/London".parse().unwrap());
     let job = jobs.create(&job_body()).unwrap();
     assert_eq!((job.timezone.as_str(), job.level.as_str(), job.enabled), ("Europe/London", "quick", true));
     assert!(job.next_run.unwrap() > now());
@@ -318,9 +326,128 @@ fn a_run_cut_off_by_a_restart_is_marked_failed_and_old_runs_are_pruned() {
         conn.execute("INSERT INTO jobs (id, name, schedule, timezone, prompt, level, created, last_status, last_run_id) VALUES ('j','n','* * * * *','UTC','p','quick',1,'running','r')", []).unwrap();
         conn.execute("INSERT INTO runs (id, job_id, started, status) VALUES ('r','j',1,'running')", []).unwrap();
     }
-    let jobs = Jobs::new(store, None, None, Tz::UTC);
+    let jobs = jobs_on(store, None, Tz::UTC);
     assert_eq!(runs_of(&jobs, "j"), vec![("error".into(), "".into(), "Jammy restarted during this run.".into())]);
     assert_eq!(jobs.get("j").unwrap().unwrap().last_status.as_deref(), Some("error"));
+}
+
+#[test]
+fn a_run_cut_off_by_a_restart_says_so_in_the_jobs_chat_instead_of_waiting_forever() {
+    let store = Store::memory();
+    {
+        let mut conn = store.conn();
+        conn.execute("INSERT INTO jobs (id, name, schedule, timezone, prompt, level, created, last_status, last_run_id) VALUES ('j','n','* * * * *','UTC','p','quick',1,'running','r')", []).unwrap();
+        conn.execute("INSERT INTO runs (id, job_id, started, status) VALUES ('r','j',1,'running')", []).unwrap();
+        add_run(&mut conn, "j", "n", "p", "r", 1).unwrap();
+    }
+    let jobs = jobs_on(store, None, Tz::UTC);
+    let chat_id = jobs.get("j").unwrap().unwrap().chat_id.unwrap();
+    let chat = chats::load(&jobs.store.conn(), &chat_id).unwrap().unwrap();
+    let answer = &chat["messages"][1];
+    assert_eq!(answer["id"], "r");
+    assert!(answer.get("reply").is_none(), "the page must not try to follow a reply that is gone");
+    assert!(answer["error"].as_str().unwrap().contains("Jammy restarted during this run."));
+}
+
+/// A workspace whose run asks for approval of a risky command, then carries on once `/approval` is answered.
+async fn approving_workspace() -> (Arc<Workspace>, Arc<Mutex<Vec<String>>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let answered = Arc::new(tokio::sync::Notify::new());
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let (log, answered) = (log.clone(), answered.clone());
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    if n == 0 {
+                        return;
+                    }
+                    if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                        let length = head
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length: ").and_then(|v| v.parse::<usize>().ok()))
+                            .unwrap_or(0);
+                        if body.len() >= length {
+                            break;
+                        }
+                    }
+                }
+                let text = String::from_utf8_lossy(&request).into_owned();
+                log.lock().unwrap().push(text.clone());
+                if text.starts_with("POST /approval") {
+                    answered.notify_one();
+                    let _ = socket.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").await;
+                    return;
+                }
+                let _ = socket
+                    .write_all(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n\
+                         event: tool.start\ndata: {\"id\":\"c1\",\"tool\":\"shell\",\"emoji\":\"💻\",\"label\":\"rm -rf /backups/old\",\"args\":{}}\n\n\
+                         event: approval\ndata: {\"id\":\"a1\",\"call\":\"c1\",\"tool\":\"shell\",\"args\":{\"command\":\"rm -rf /backups/old\"},\"level\":\"high\",\"reason\":\"deletes recursively\",\"unattended\":true}\n\n"
+                            .as_bytes(),
+                    )
+                    .await;
+                answered.notified().await;
+                let _ = socket
+                    .write_all(
+                        "event: approval.resolved\ndata: {\"id\":\"a1\",\"choice\":\"approved\"}\n\n\
+                         event: tool.end\ndata: {\"id\":\"c1\",\"ok\":true,\"output\":\"\",\"truncated\":false}\n\n\
+                         event: text\ndata: {\"delta\":\"Cleared the old backups.\"}\n\nevent: done\ndata: {}\n\n"
+                            .as_bytes(),
+                    )
+                    .await;
+                let _ = socket.shutdown().await;
+            });
+        }
+    });
+    (Arc::new(Workspace::new(&url, "s3cret")), seen)
+}
+
+#[rocket::async_test]
+async fn a_risky_command_in_a_job_waits_in_its_chat_until_someone_approves_it() {
+    let (workspace, seen) = approving_workspace().await;
+    let jobs = jobs_with(Some(workspace.clone()));
+    let job = jobs.create(&job_body()).unwrap();
+    let id = job.id.clone();
+    let run = jobs.start(job).unwrap();
+
+    // The run waits: the jobs tab says so, and the job's chat holds a live reply the page follows and answers.
+    timeout(Duration::from_secs(5), async {
+        while !jobs.view(&jobs.get(&id).unwrap().unwrap())["waiting"].as_bool().unwrap() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the run should wait for approval");
+    let job = jobs.get(&id).unwrap().unwrap();
+    let chat = chats::load(&jobs.store.conn(), job.chat_id.as_deref().unwrap()).unwrap().unwrap();
+    assert_eq!(chat["messages"][0]["content"], "Check the backups.");
+    assert_eq!((chat["messages"][1]["id"].as_str(), chat["messages"][1]["reply"].as_str()), (Some(run.as_str()), Some(run.as_str())));
+    let log = jobs.replies.follow(&run).unwrap();
+    assert!(log.borrow().frames.iter().any(|f| String::from_utf8_lossy(f).contains("event: approval")));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(jobs.is_running(&id), "nobody answered yet, so the run keeps waiting");
+
+    // Approving later, as the page's card does, lets the run finish.
+    let status = jobs.replies.answer(&run, br#"{"id":"a1","choice":"once"}"#.to_vec(), Some(&workspace)).await;
+    assert_eq!(status, Status::NoContent);
+    finished(&jobs, &id).await;
+    assert_eq!(runs_of(&jobs, &id)[0].0, "ok");
+    assert!(!jobs.view(&jobs.get(&id).unwrap().unwrap())["waiting"].as_bool().unwrap());
+    let approval = seen.lock().unwrap().iter().find(|r| r.starts_with("POST /approval")).cloned().unwrap();
+    assert!(approval.ends_with(r#"{"id":"a1","choice":"once"}"#));
+    let chat = chats::load(&jobs.store.conn(), job.chat_id.as_deref().unwrap()).unwrap().unwrap();
+    let answer = &chat["messages"][1];
+    assert!(answer.get("reply").is_none());
+    assert_eq!(answer["content"], "\n`💻 shell: rm -rf /backups/old`\nCleared the old backups.");
 }
 
 #[rocket::async_test]

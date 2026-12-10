@@ -77,11 +77,20 @@ not called, so it carries on without it.
 
 ## Scheduled jobs
 
-A scheduled job runs with no page open, so there is nowhere to show a card. It uses the same gate (the workspace
-checks every command, so a job can't skip the classifier), but a command that would need approval is **refused at once**
-instead of waiting. The agent is told the command wasn't run and why, and carries on without it. Its report says what it
-skipped. Commands rated below the threshold run as usual. A job that really needs a risky command needs the check turned Off (it applies to jobs too), or the command rephrased so it is
-ordinary.
+A scheduled job usually runs with nobody watching. It uses the same gate (the workspace checks every command, so a job
+can't skip the classifier), and a command or MCP call that needs approval **pauses the job** until you answer:
+
+- The job's run is a live reply in the job's chat, like a reply to a message from the page or Discord. The chat shows
+  **Needs approval** in History, and the Jobs tab says **Waiting for your approval** with a **Review and approve**
+  button. Open the chat on any device and answer the card there.
+- The card says until when the job waits: **12 hours** (10 minutes for a reply you are watching). Nobody answering
+  by then counts as Deny. The agent is told the command wasn't run, carries on without it, and says so in its report.
+- Time spent waiting doesn't count towards the run's one-hour limit, and the job's next run is skipped while this one
+  waits, as for any run still going.
+- **Stop** on the job, or on the chat's reply, ends the wait.
+- A restart of the workspace or of Jammy ends the run, and the job's chat says so.
+
+Commands rated below the threshold run as usual.
 
 ## Discord
 

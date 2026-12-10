@@ -1,8 +1,8 @@
 use super::chats;
+use super::replies::{self, build_reply, Log, Replies};
 use super::request::{self, profile};
-use super::replies::escape_html;
 use super::store::Store;
-use super::workspace::{is_keepalive, take_event_block, Workspace};
+use super::workspace::Workspace;
 use super::{env_var, outputs::Outputs, random_id, valid_token};
 use chrono::{DateTime, TimeZone, Utc};
 use chrono_tz::Tz;
@@ -13,12 +13,12 @@ use rocket::request::{FromRequest, Outcome, Request};
 use rocket::response::content::RawJson;
 use rocket::tokio::{
     self,
-    sync::Notify,
-    time::{interval, timeout, MissedTickBehavior},
+    sync::watch,
+    time::{interval, MissedTickBehavior},
 };
 use rocket::State;
 use rusqlite::{params, Connection, OptionalExtension, Row};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -26,7 +26,6 @@ use std::time::Duration;
 
 const KEEP_RUNS: i64 = 20;
 const MAX_CONTENT: usize = 200 * 1024;
-const RUN_LIMIT: Duration = Duration::from_secs(3600);
 const TICK: Duration = Duration::from_secs(10);
 
 pub struct Job {
@@ -143,33 +142,6 @@ fn read_fields(body: &Value, old: Option<&Job>, default_zone: &str) -> Result<Fi
     Ok(fields)
 }
 
-#[derive(Default)]
-struct Collected {
-    content: String,
-    error: Option<String>,
-}
-
-fn apply_event(block: &str, got: &mut Collected) -> bool {
-    let Some((event, data)) = block.split_once('\n') else { return false };
-    let data: Value = data.strip_prefix("data: ").and_then(|d| serde_json::from_str(d).ok()).unwrap_or(Value::Null);
-    match event {
-        "event: text" => got.content.push_str(data["delta"].as_str().unwrap_or_default()),
-        "event: tool.start" => {
-            let tool = data["tool"].as_str().unwrap_or("tool");
-            let label = data["label"].as_str().filter(|l| !l.is_empty()).map(|l| format!(": {l}")).unwrap_or_default();
-            let emoji = data["emoji"].as_str().unwrap_or("🔧");
-            got.content.push_str(&format!("\n`{emoji} {tool}{label}`\n"));
-        }
-        "event: error" => {
-            got.error = Some(data["message"].as_str().unwrap_or("The workspace returned an invalid error event.").to_owned());
-            return true;
-        }
-        "event: done" => return true,
-        _ => {}
-    }
-    false
-}
-
 fn cut_to_limit(mut content: String) -> String {
     if content.len() > MAX_CONTENT {
         let mut end = MAX_CONTENT;
@@ -182,46 +154,11 @@ fn cut_to_limit(mut content: String) -> String {
     content
 }
 
-async fn collect(workspace: &Workspace, body: Vec<u8>, got: &mut Collected) {
-    let mut response = match workspace.reply(body).await {
-        Ok(response) => response,
-        Err(e) => {
-            got.error = Some(format!("Jammy can't reach the workspace container: {e}"));
-            return;
-        }
-    };
-    if !response.status().is_success() {
-        let status = response.status().as_u16();
-        let text = response.text().await.unwrap_or_default();
-        got.error = Some(format!("The workspace returned {status}: {}", text.chars().take(400).collect::<String>()));
-        return;
-    }
-    let mut buffer: Vec<u8> = Vec::new();
-    loop {
-        match response.chunk().await {
-            Ok(Some(chunk)) => buffer.extend_from_slice(&chunk),
-            Ok(None) => {
-                got.error = Some("The workspace ended the run before it finished.".into());
-                return;
-            }
-            Err(e) => {
-                got.error = Some(format!("Jammy lost the workspace container: {e}"));
-                return;
-            }
-        }
-        while let Some(block) = take_event_block(&mut buffer) {
-            if !is_keepalive(&block) && apply_event(&block, got) {
-                return;
-            }
-        }
-    }
-}
-
 /// The run's request: the job's instructions, its earlier runs (from the job's chat) as history, then its prompt.
-fn request_body(conn: &Connection, job: &Job, run_id: &str) -> Vec<u8> {
+fn request_body(conn: &Connection, job: &Job, run_id: &str) -> Value {
     let (profile, effort) = profile(&job.level).unwrap_or_default();
     let system = format!(
-        "This is the scheduled job \"{}\", started by Jammy's scheduler, not by a person typing. It runs unattended: nobody can answer questions or approve anything, so don't ask any; make sensible choices and say which you made. Earlier runs of this job, if any, come before this one in the conversation: use them to notice what changed and don't repeat work that is already done. Finish with a short report of what you did and found, written for someone who reads it later.\n{profile}",
+        "This is the scheduled job \"{}\", started by Jammy's scheduler, not by a person typing. It runs unattended: nobody is there to answer questions, so don't ask any; make sensible choices and say which you made. A risky command or tool call may wait for the user to approve it later; if it is denied or nobody answers in time, carry on without it and say so. Earlier runs of this job, if any, come before this one in the conversation: use them to notice what changed and don't repeat work that is already done. Finish with a short report of what you did and found, written for someone who reads it later.\n{profile}",
         job.name
     );
     let chat_id: Option<String> = conn.query_row("SELECT chat_id FROM jobs WHERE id = ?1", [&job.id], |r| r.get(0)).optional().ok().flatten().flatten();
@@ -232,8 +169,57 @@ fn request_body(conn: &Connection, job: &Job, run_id: &str) -> Vec<u8> {
         "stream": true,
         "reasoning_effort": effort,
     })
-    .to_string()
-    .into_bytes()
+}
+
+/// Add a run to the end of its job's chat (making the chat on the first run, or if someone deleted it): the prompt,
+/// and an assistant message waiting for the run's reply. The message and the reply share the run's id.
+fn add_run(conn: &mut Connection, job_id: &str, name: &str, prompt: &str, run_id: &str, started: i64) -> Result<String, String> {
+    let at = started * 1000;
+    let question = json!({ "id": random_id(), "role": "user", "content": prompt, "t": at });
+    let answer = json!({ "id": run_id, "role": "assistant", "content": "", "t": at, "tt": [], "reply": run_id });
+    let current: Option<String> = conn.query_row("SELECT chat_id FROM jobs WHERE id = ?1", [job_id], |r| r.get(0)).optional().map_err(|e| e.to_string())?.flatten();
+    let chat_id = chats::append(conn, current.as_deref(), name, "scheduled", &[question, answer]).map_err(|e| format!("{e:?}"))?;
+    conn.execute("UPDATE jobs SET chat_id = ?2 WHERE id = ?1", params![job_id, chat_id]).map_err(|e| e.to_string())?;
+    conn.execute("UPDATE runs SET chat_id = ?2 WHERE id = ?1", params![run_id, chat_id]).map_err(|e| e.to_string())?;
+    Ok(chat_id)
+}
+
+/// Wait for a run's reply to end, then read its status, text, error and files from the reply's log.
+async fn outcome(mut log: watch::Receiver<Log>) -> (&'static str, String, Option<String>, Option<String>) {
+    while log.borrow_and_update().finished.is_none() {
+        if log.changed().await.is_err() {
+            break;
+        }
+    }
+    let frames = log.borrow().frames.clone();
+    let (content, meta) = build_reply(&frames, 0);
+    let last: Value = frames
+        .last()
+        .and_then(|f| std::str::from_utf8(f).ok())
+        .and_then(|f| f.strip_prefix("data: "))
+        .and_then(|f| serde_json::from_str(f.trim_end()).ok())
+        .unwrap_or(Value::Null);
+    match last["type"].as_str() {
+        Some("done") if meta.contains_key("error") => ("error", content, meta["error"].as_str().map(plain), None),
+        Some("done") => ("ok", content, None, meta.get("outputs").map(Value::to_string)),
+        Some("stopped") => ("stopped", content, None, None),
+        _ => ("error", content, Some(last["message"].as_str().unwrap_or("The run ended without finishing.").to_owned()), None),
+    }
+}
+
+/// An error message the reply log built for the page, without its markup.
+fn plain(html: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")].iter().fold(out, |text, (from, to)| text.replace(from, to))
 }
 
 #[derive(Debug, PartialEq)]
@@ -242,23 +228,36 @@ pub enum Refused {
     NoBackend,
 }
 
+const RESTARTED: &str = "Jammy restarted during this run.";
+
 pub struct Jobs {
     store: Arc<Store>,
     workspace: Option<Arc<Workspace>>,
     outputs: Option<Arc<Outputs>>,
+    replies: Replies,
     zone: Tz,
-    running: Mutex<HashMap<String, Arc<Notify>>>,
+    /// The running jobs, each with its run's id (which is also its reply's id).
+    running: Mutex<HashMap<String, String>>,
 }
 
 impl Jobs {
-    pub fn new(store: impl Into<Arc<Store>>, workspace: Option<Arc<Workspace>>, outputs: Option<Arc<Outputs>>, zone: Tz) -> Arc<Self> {
+    pub fn new(store: impl Into<Arc<Store>>, workspace: Option<Arc<Workspace>>, outputs: Option<Arc<Outputs>>, replies: Replies, zone: Tz) -> Arc<Self> {
         let store = store.into();
-        let conn = store.conn();
-        let cut = "UPDATE runs SET status = 'error', finished = ?1, error = 'Jammy restarted during this run.' WHERE status = 'running'";
-        conn.execute(cut, [now()]).expect("the runs table exists");
+        let mut conn = store.conn();
+        // A run cut off by a restart: its reply is gone, so its message in the job's chat says so.
+        let cut: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT id, chat_id FROM runs WHERE status = 'running'")
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .expect("the runs table exists");
+        for (run, chat) in cut.iter().filter_map(|(run, chat)| Some((run, chat.as_deref()?))) {
+            let error = json!(format!("<b>The scheduled run failed.</b> {RESTARTED}"));
+            let _ = chats::finish_reply(&mut conn, chat, run, run, |_| (String::new(), Map::from_iter([("error".into(), error)])));
+        }
+        conn.execute("UPDATE runs SET status = 'error', finished = ?1, error = ?2 WHERE status = 'running'", params![now(), RESTARTED])
+            .expect("the runs table exists");
         conn.execute("UPDATE jobs SET last_status = 'error' WHERE last_status = 'running'", []).expect("the jobs table exists");
         drop(conn);
-        Arc::new(Self { store, workspace, outputs, zone, running: Mutex::default() })
+        Arc::new(Self { store, workspace, outputs, replies, zone, running: Mutex::default() })
     }
 
     pub fn zone_from_env() -> Result<Tz, String> {
@@ -283,16 +282,19 @@ impl Jobs {
             .optional()
     }
 
+    #[cfg(test)]
     fn is_running(&self, id: &str) -> bool {
         self.running.lock().unwrap().contains_key(id)
     }
 
     fn view(&self, job: &Job) -> Value {
+        let run = self.running.lock().unwrap().get(&job.id).cloned();
         json!({
             "id": job.id, "name": job.name, "schedule": job.schedule, "timezone": job.timezone, "prompt": job.prompt,
             "level": job.level, "once": job.once, "enabled": job.enabled, "next_run": job.next_run, "created": job.created,
             "last_run": job.last_run, "last_status": job.last_status, "last_run_id": job.last_run_id, "chat_id": job.chat_id,
-            "running": self.is_running(&job.id),
+            "running": run.is_some(),
+            "waiting": run.is_some_and(|run| self.replies.waiting(&run)),
         })
     }
 
@@ -329,15 +331,14 @@ impl Jobs {
         if self.workspace.is_none() {
             return Err(Refused::NoBackend);
         }
-        let stop = Arc::new(Notify::new());
+        let run_id = random_id();
         {
             let mut running = self.running.lock().unwrap();
             if running.contains_key(&job.id) {
                 return Err(Refused::Busy);
             }
-            running.insert(job.id.clone(), stop.clone());
+            running.insert(job.id.clone(), run_id.clone());
         }
-        let run_id = random_id();
         let started = now();
         {
             let conn = self.store.conn();
@@ -347,54 +348,34 @@ impl Jobs {
                 params![job.id, started, run_id],
             );
         }
-        tokio::spawn(self.clone().execute(job, run_id.clone(), started, stop));
+        tokio::spawn(self.clone().execute(job, run_id.clone(), started));
         Ok(run_id)
     }
 
-    async fn execute(self: Arc<Self>, job: Job, run_id: String, started: i64, stop: Arc<Notify>) {
-        enum Ended {
-            Stopped,
-            Finished,
-            TimedOut,
-        }
-        let mut got = Collected::default();
-        let mut body = request_body(&self.store.conn(), &job, &run_id);
-        let mut output_id = None;
-        if let Some((id, prepared)) = self.outputs.as_ref().and_then(|files| files.prepare(&body)) {
-            output_id = Some(id);
-            body = prepared;
-        }
-        let workspace = self.workspace.clone().expect("start checks for a backend");
-        let ended = tokio::select! {
-            biased;
-            _ = stop.notified() => Ended::Stopped,
-            result = timeout(RUN_LIMIT, collect(&workspace, body, &mut got)) => if result.is_ok() { Ended::Finished } else { Ended::TimedOut },
+    /// Run the job as a reply, like the page's and Discord's, written into the job's chat. While it runs the page
+    /// shows it live, and a command that needs approval waits there, with a "Needs approval" badge in History.
+    async fn execute(self: Arc<Self>, job: Job, run_id: String, started: i64) {
+        let body = request_body(&self.store.conn(), &job, &run_id);
+        let (store, job_id, name, prompt, run) = (self.store.clone(), job.id.clone(), job.name.clone(), job.prompt.clone(), run_id.clone());
+        let added = tokio::task::spawn_blocking(move || add_run(&mut store.conn(), &job_id, &name, &prompt, &run, started))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+        let log = match added {
+            Ok(chat_id) => replies::launch(&self.replies, self.outputs.clone(), self.workspace.clone(), run_id.clone(), body, Some((chat_id, run_id.clone())))
+                .ok()
+                .and_then(|()| self.replies.follow(&run_id))
+                .ok_or_else(|| "Too many replies are running at once.".to_owned()),
+            Err(e) => Err(format!("Jammy couldn't add the run to the job's chat: {e}")),
         };
-        let status = match ended {
-            Ended::Stopped => "stopped",
-            Ended::TimedOut => {
-                got.error = Some("The run reached Jammy's one-hour time limit.".into());
-                "error"
-            }
-            Ended::Finished if got.error.is_some() => "error",
-            Ended::Finished => "ok",
+        let (status, content, error, outputs) = match log {
+            Ok(log) => outcome(log).await,
+            Err(e) => ("error", String::new(), Some(e), None),
         };
-        let mut outputs = None;
-        if status == "ok" {
-            if let (Some(files), Some(id)) = (self.outputs.clone(), output_id) {
-                outputs = tokio::task::spawn_blocking(move || files.manifest(&id)).await.ok().flatten().map(|m| m.to_string());
-            }
-        }
-        let content = cut_to_limit(got.content);
-        let finished = now();
-        if let Err(e) = self.write_chat(&job, &run_id, started, finished, status, &content, got.error.as_deref(), outputs.as_deref()) {
-            eprintln!("jammy: can't add the run of job {} to its chat: {e}", job.name);
-        }
         {
             let conn = self.store.conn();
             let _ = conn.execute(
                 "UPDATE runs SET finished = ?2, status = ?3, content = ?4, error = ?5, outputs = ?6 WHERE id = ?1",
-                params![run_id, finished, status, content, got.error, outputs],
+                params![run_id, now(), status, cut_to_limit(content), error, outputs],
             );
             let _ = conn.execute("UPDATE jobs SET last_status = ?3 WHERE id = ?1 AND last_run_id = ?2", params![job.id, run_id, status]);
             let _ = conn.execute(
@@ -403,43 +384,6 @@ impl Jobs {
             );
         }
         self.running.lock().unwrap().remove(&job.id);
-    }
-
-    /// Add the run (its prompt and what came back) to the end of the job's chat, so it shows in History. The chat is
-    /// made on the first run, and again if someone deleted it.
-    #[allow(clippy::too_many_arguments)]
-    fn write_chat(
-        &self,
-        job: &Job,
-        run_id: &str,
-        started: i64,
-        finished: i64,
-        status: &str,
-        content: &str,
-        error: Option<&str>,
-        outputs: Option<&str>,
-    ) -> Result<String, String> {
-        let at = started * 1000;
-        let mut answer = json!({ "id": random_id(), "role": "assistant", "content": content, "t": at, "tt": [], "ms": (finished - started) * 1000 });
-        match status {
-            "stopped" => answer["stopped"] = json!(true),
-            "error" => answer["error"] = json!(format!("<b>The scheduled run failed.</b> {}", escape_html(error.unwrap_or_default()))),
-            _ => {}
-        }
-        if let Some(outputs) = outputs.and_then(|o| serde_json::from_str::<Value>(o).ok()) {
-            answer["outputs"] = outputs;
-        }
-        let question = json!({ "id": random_id(), "role": "user", "content": job.prompt, "t": at });
-        let mut conn = self.store.conn();
-        let current: Option<String> = conn
-            .query_row("SELECT chat_id FROM jobs WHERE id = ?1", [&job.id], |r| r.get(0))
-            .optional()
-            .map_err(|e| e.to_string())?
-            .flatten();
-        let chat_id = chats::append(&mut conn, current.as_deref(), &job.name, "scheduled", &[question, answer]).map_err(|e| format!("{e:?}"))?;
-        conn.execute("UPDATE jobs SET chat_id = ?2 WHERE id = ?1", params![job.id, chat_id]).map_err(|e| e.to_string())?;
-        conn.execute("UPDATE runs SET chat_id = ?2 WHERE id = ?1", params![run_id, chat_id]).map_err(|e| e.to_string())?;
-        Ok(chat_id)
     }
 
     fn tick(self: &Arc<Self>, at: i64) {
@@ -464,13 +408,8 @@ impl Jobs {
     }
 
     fn stop(&self, id: &str) -> bool {
-        match self.running.lock().unwrap().get(id) {
-            Some(stop) => {
-                stop.notify_one();
-                true
-            }
-            None => false,
-        }
+        let run = self.running.lock().unwrap().get(id).cloned();
+        run.is_some_and(|run| self.replies.stop(&run))
     }
 }
 

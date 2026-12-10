@@ -34,7 +34,7 @@ function when(seconds, zone) {
 
 function summary(job) {
   const lines = [];
-  lines.push(job.running ? "Running now" : !job.enabled ? (job.once && job.last_run ? "Ran once" : "Paused") : "Next: " + when(job.next_run, job.timezone));
+  lines.push(job.waiting ? "Waiting for your approval" : job.running ? "Running now" : !job.enabled ? (job.once && job.last_run ? "Ran once" : "Paused") : "Next: " + when(job.next_run, job.timezone));
   if (job.last_status && !job.running) lines.push("Last run: " + { ok: "finished", error: "failed", stopped: "stopped" }[job.last_status] + " " + when(job.last_run, job.timezone));
   return lines;
 }
@@ -81,7 +81,8 @@ function jobRow(job, status, reload, edit) {
     actionButton("Edit", () => edit(job)),
     remove,
   );
-  if (job.last_run_id && !job.running) buttons.prepend(act(job.chat_id ? "Open chat" : "Open result", () => openResult(job)));
+  // A running job's chat shows it live, with any approval it is waiting for.
+  if (job.chat_id || (job.last_run_id && !job.running)) buttons.prepend(act(job.waiting ? "Review and approve" : job.chat_id ? "Open chat" : "Open result", () => openResult(job)));
   for (const b of buttons.children) b.setAttribute("aria-label", b.textContent + ": " + job.name);
   row.append(textElement("strong", job.name), details, state, buttons);
   return row;

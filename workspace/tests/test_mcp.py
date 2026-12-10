@@ -197,12 +197,14 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         out, _ = await self.run_reply([("mcp_demo_add", {"a": 1, "b": 2}), "Done."], [demo(approval="never")], ask_at="high", ask=broken)
         self.assertFalse({"risk", "approval"} & {e for e, _ in out})
 
-    async def test_an_unattended_job_is_refused_without_a_card(self):
+    async def test_an_unattended_job_asks_and_an_unanswered_call_is_left_out(self):
+        self.approvals = Approvals(timeout=5, unattended_timeout=0.05)
         out, _ = await self.run_reply([("mcp_demo_add", {"a": 1, "b": 2}), "Skipped."], [demo(approval="always")], unattended=True)
-        self.assertNotIn("approval", [e for e, _ in out])
+        self.assertTrue(next(d for e, d in out if e == "approval")["unattended"])
         end = next(d for e, d in out if e == "tool.end")
         self.assertFalse(end["ok"])
-        self.assertIn("unattended scheduled job", end["output"])
+        self.assertIn("Nobody answered", end["output"])
+        self.assertIn("say in your report", end["output"])
 
 
 class ClassifierTests(unittest.IsolatedAsyncioTestCase):
