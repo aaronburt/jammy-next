@@ -38,6 +38,7 @@ services:
       MODEL_NAME: ${MODEL_NAME:?set MODEL_NAME in .env}
       SHELL_RISK: ${SHELL_RISK:-off}
       RISK_MODEL_NAME: ${RISK_MODEL_NAME:-}
+      CONTEXT_WINDOW: ${CONTEXT_WINDOW:-}
       JAMMY_URL: http://jammy:8080
       TZ: ${JAMMY_TIMEZONE:-UTC}
     volumes:

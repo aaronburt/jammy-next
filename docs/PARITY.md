@@ -109,7 +109,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 **Compaction and pinning**
 
-- [ ] [P19 Auto-compact in the sidecar](#p19-auto-compact-in-the-sidecar) · M
+- [x] [P19 Auto-compact in the sidecar](#p19-auto-compact-in-the-sidecar) · M
 - [ ] [P20 Pin to context and Model context settings](#p20-pin-to-context-and-model-context-settings) · S · after P19
 
 **Memory**
