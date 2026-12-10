@@ -162,6 +162,21 @@ async function saveUpload(file, type, ref, d) {
   }
   ref.loading = false; draftRefsChanged(d);
 }
+// The server deletes an uploaded file no chat mentions after a while, so drafts say which of theirs they still hold each
+// time the page opens. A file that has gone already (deleted in the Files tab) is shown as failed.
+export function keepDraftFiles() {
+  for (const d of drafts.values()) {
+    for (const ref of d.refs) {
+      if (!isWorkspaceFile(ref) || !ref.path || ref.loading || ref.failed) continue;
+      fetch("/api/uploads/" + ref.key + "/keep", { method: "POST" }).then((res) => {
+        if (res.status !== 404 || !d.refs.includes(ref)) return;
+        ref.failed = "This file was deleted from the server. Remove it and add it again.";
+        draftRefsChanged(d);
+        if (d === draft()) showDraftFailure();
+      }).catch(() => {});
+    }
+  }
+}
 export function removeWorkspaceFile(ref) {
   if (isWorkspaceFile(ref) && ref.path) fetch("/api/uploads/" + ref.key, { method: "DELETE" }).catch(() => {});
 }

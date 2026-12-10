@@ -69,7 +69,7 @@ Settings come from `.env`, never the page. After editing `.env`, run
 `docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` (starts with `sk-`),
 `LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`, plus one way to [sign in](#sign-in) (`JAMMY_PASSWORD` for most). Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
 UTC), the zone the agent reports for the current time and scheduled jobs use; `SHELL_RISK` and `RISK_MODEL_NAME`
-([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` (see [Attached files](#attached-files)); and
+([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` and `JAMMY_UPLOAD_KEEP_DAYS` (see [Attached files](#attached-files)); and
 `CAMOFOX_ACCESS_KEY` for the [browser tools](#browser-tools). See `.env.example`.
 
 After changing anything in `web/`, rebuild with the two-file command above. To
@@ -258,9 +258,17 @@ else, such as a `.jar`, a PDF, a zip or a long log, is sent to Jammy, saved in t
 your message by its path, for example `/uploads/<id>/berkbrain-0.4.0.jar`. The agent opens it with its shell. The
 workspace mounts the volume read-only, so the agent copies a file before changing it. One file can be up to 512 MiB;
 change that with `JAMMY_UPLOAD_LIMIT_MIB` in `.env`. Without `JAMMY_UPLOADS_DIR` the old 64 KiB and 4 MiB limits
-apply. Files stay until you delete them: `docker compose exec workspace ls /uploads`, and the files of one
-attachment are in one folder, which you can remove from the Jammy container with
-`docker compose exec jammy rm -r /uploads/<id>`.
+apply.
+
+The **Uploaded files** tab (the folder in the side bar) lists what is in the volume, how much room it takes and which
+chats mention each file, and deletes files. Jammy also deletes a file no saved chat mentions once it is older than
+`JAMMY_UPLOAD_KEEP_DAYS` (default 7; `0` turns this off), checking every hour. A file a chat still mentions is never
+deleted on its own, so the agent can open it when you come back to that chat; after you delete a chat, its files go at
+the next check once they are that old. Files in a draft you haven't sent are kept while you open Jammy now and then.
+The first check after updating to this version waits one keep period, so browsers have time to move their older chats
+to the server first. Unfinished uploads are deleted after a day. Without `JAMMY_DATA_DIR` Jammy can't tell which chats
+mention a file, so it deletes them only when you do. Each attachment is one folder, so
+`docker compose exec jammy rm -r /uploads/<id>` works too.
 
 ## Sign-in
 
