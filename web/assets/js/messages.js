@@ -135,6 +135,15 @@ function pagesVisited(m, parts) {
   return box;
 }
 
+// A live reply is rebuilt on every paint, which can be many times a second while thinking streams in. A new
+// spinner starts its CSS animation from the beginning, so it would sit frozen at its first frame. Pinning every
+// looping animation to the start of the document timeline makes a rebuilt one pick up where the old one was.
+function keepLooping(el) {
+  for (const animation of el.getAnimations({ subtree: true })) {
+    if (animation.effect?.getComputedTiming().iterations === Infinity) animation.startTime = 0;
+  }
+}
+
 export function fillBot(d, m, isLast) {
   renderShellJobs(d.querySelector(".shell-jobs"), m);
   const reply = activeReply();
@@ -170,7 +179,7 @@ export function fillBot(d, m, isLast) {
       if (live && lastPart) { let tail = el.lastElementChild; while (tail && /^(UL|OL)$/.test(tail.tagName) && tail.lastElementChild) tail = tail.lastElementChild; if (tail && !tail.classList.contains("codeblock") && !tail.classList.contains("tbl")) tail.classList.add("caret"); mood = "write"; }
       partsEl.appendChild(el); return;
     }
-    const running = live && lastPart;
+    const running = live && lastPart && !m.out?.[p.items.at(-1).i];
     const n = p.items.length, cur = p.items[n - 1];
     const total = p.items.reduce((a, it) => a + (tt[it.i] && tt[it.i].e ? tt[it.i].e - tt[it.i].s : 0), 0);
     const icons = [...new Set(p.items.map((x) => x.emoji))].slice(0, 4);
@@ -198,6 +207,7 @@ export function fillBot(d, m, isLast) {
   if (live && !approvals.size && (parts.length ? parts[parts.length - 1].type === "tools" : !thoughtBody)) { const t = document.createElement("div"); t.className = "typing"; t.setAttribute("aria-label", "Jammy is working"); t.innerHTML = "<i></i><i></i><i></i>"; partsEl.appendChild(t); }
   if (m.stopped) { const s = document.createElement("div"); s.className = "stopped"; s.textContent = m.steered ? "↪ interrupted to take your new messages" : "■ stopped"; partsEl.appendChild(s); }
   if (m.error) { const e = document.createElement("div"); e.className = "err-card"; e.innerHTML = m.error; partsEl.appendChild(e); }
+  if (live) keepLooping(partsEl);
   setJam(d.querySelector(":scope > .jam"), mood);
   if (live) setPresence(mood);
 
