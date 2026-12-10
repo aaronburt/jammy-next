@@ -48,6 +48,7 @@ const MIGRATIONS: &[&str] = &[
         error TEXT,
         created INTEGER NOT NULL
     );",
+    "CREATE TABLE sessions (id TEXT PRIMARY KEY, created INTEGER NOT NULL, expires INTEGER NOT NULL);",
 ];
 
 pub struct Store(Mutex<Connection>);

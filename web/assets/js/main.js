@@ -1,6 +1,7 @@
 import "./util.js";
 import "./dom.js";
 import "./config.js";
+import "./auth.js";
 import "./backend.js";
 import "./storage.js";
 import "./state.js";
