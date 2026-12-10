@@ -38,6 +38,7 @@ services:
       MODEL_BASE_URL: http://llm:4000/v1
       MODEL_API_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
       MODEL_NAME: ${MODEL_NAME:?set MODEL_NAME in .env}
+      TZ: ${JAMMY_TIMEZONE:-UTC}
     volumes:
       - home:/home/agent
       - workspace:/workspace

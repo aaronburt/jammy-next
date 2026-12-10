@@ -10,7 +10,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     WORKSPACE_DIR=/workspace \
     MEMORY_DIR=/memory
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        sudo tini ca-certificates curl wget git jq ripgrep unzip zip less nano file procps poppler-utils \
+        sudo tini tzdata ca-certificates curl wget git jq ripgrep unzip zip less nano file procps poppler-utils \
         build-essential python3 python3-venv python3-pip \
     && rm -rf /var/lib/apt/lists/*
 # Node.js 22 and npm, from the same image that builds the Camofox adapter (Ubuntu's own nodejs is older). Global
