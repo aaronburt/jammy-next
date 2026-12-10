@@ -33,13 +33,16 @@ jammy-next/
 │   └── assets/               jammy.css, js/ (ES modules, no build step), vendor/, fonts/
 ├── server/                   the Rocket server (Cargo.toml, Cargo.lock, src/)
 ├── workspace/                the workspace image: Dockerfile, the agent sidecar (sidecar/) and its tests
+├── browser/                  the optional Camofox browser image
 ├── litellm/config.yaml       the LLM proxy's routes
+├── scripts/jammy-updater.py  the host-side updater behind Settings -> App updates
 ├── Dockerfile                multi-stage: Rust build -> alpine runtime
 ├── docker-compose.yml        runs the published images
 ├── docker-compose.build.yml  builds the images from source instead
+├── docker-compose.camofox.yml, docker-compose.camofox.build.yml   add the browser tools (published, built)
 ├── .env.example
-├── docs/docker.md            this file
-└── .github/workflows/docker.yml
+├── docs/                     docker.md (this file), events.md, tool-safety.md, PARITY.md
+└── .github/                  workflows/docker.yml (tests, builds, publishes) and dependabot.yml
 ```
 
 ## Run it
@@ -58,6 +61,20 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
 To update the published images: `docker compose pull && docker compose up -d`.
+
+Open http://localhost:8080.
+
+Settings come from `.env`, never the page. After editing `.env`, run
+`docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` (starts with `sk-`),
+`LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`. Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
+UTC), the zone the agent reports for the current time and scheduled jobs use; `SHELL_RISK` and `RISK_MODEL_NAME`
+([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` (see [Attached files](#attached-files)); and
+`CAMOFOX_ACCESS_KEY` for the [browser tools](#browser-tools). See `.env.example`.
+
+After changing anything in `web/`, rebuild with the two-file command above. To
+work on the page without rebuilding, run the server from `server/` with
+`JAMMY_WEB=../web cargo run` and reload the browser after each change. Without
+`WORKSPACE_URL` that server has no backend, so replies end with an error saying so.
 
 ### Update from Settings
 
@@ -78,18 +95,6 @@ It needs Python 3 and the same Docker access and Compose settings you use to dep
 only when the image changes. It leaves the workspace and proxy alone; update those with `docker compose pull && docker compose up -d`. It waits for the replacement to become healthy
 and tries to restore the previous image if startup fails. The button is available
 to users who can access Jammy, so use your reverse proxy's login for shared deployments.
-
-Open http://localhost:8080.
-
-Settings come from `.env`, never the page. After editing `.env`, run
-`docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` (starts with `sk-`),
-`LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`. Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
-UTC), the zone the agent reports for the current time and scheduled jobs use. See `.env.example`.
-
-After changing anything in `web/`, rebuild with the two-file command above. To
-work on the page without rebuilding, run the server from `server/` with
-`JAMMY_WEB=../web cargo run` and reload the browser after each change. Without
-`WORKSPACE_URL` that server has no backend, so replies end with an error saying so.
 
 ## Choose the model endpoint
 
@@ -153,8 +158,9 @@ Jobs use the time zone in `JAMMY_TIMEZONE` (an IANA name such as `Europe/London`
 the same zone the agent is told the time in. Create and manage jobs from Chat tools → Scheduled jobs in the page, or ask
 the agent, which has `schedule_job`, `list_jobs` and `cancel_job` tools. The workspace calls back into `jammy` at
 `JAMMY_URL` with `WORKSPACE_TOKEN` to use them. Jobs run in the same workspace as chats, with the same shell and
-memory. Nobody is there to answer questions during a run, so the agent is told not to ask. There are no approvals
-yet; see P25 in [PARITY.md](PARITY.md).
+memory. Nobody is there to answer questions during a run, so the agent is told not to ask. A run can't show an approval
+card, so with `SHELL_RISK` on, a command that would need approval is refused instead of held
+([details](tool-safety.md#scheduled-jobs)); P25 in [PARITY.md](PARITY.md) tracks the rest.
 
 For local work without Docker, set `JAMMY_DATA_DIR` to a folder (for example `JAMMY_DATA_DIR=/tmp/jammy-data cargo run`).
 Without it the server has no database and the Jobs panel says so.
