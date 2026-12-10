@@ -1,5 +1,5 @@
 import { stop } from "./composer.js";
-import { DEFAULT_PERSONA } from "./config.js";
+import { DEFAULT_PERSONA, version } from "./config.js";
 import { input } from "./dom.js";
 import { markReplyRead, open, renderHistory } from "./history.js";
 import { outputDialog } from "./outputs.js";
@@ -9,6 +9,7 @@ import { store } from "./storage.js";
 import { $, isPhone } from "./util.js";
 import { state } from "./state.js";
 
+$("buildVersion").textContent = version ? `Version ${version}` : "";
 export const drawer = $("drawer"), scrim = $("scrim"), app = $("app");
 function openSettings() {
   $("sModel").value = settings.model; $("sName").value = settings.name;

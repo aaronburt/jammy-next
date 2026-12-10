@@ -39,3 +39,4 @@ const serverConfig = JSON.parse(document.getElementById("jammy-config")?.textCon
 export const backend = serverConfig.backend === true;
 export const appUpdates = serverConfig.appUpdates === true;
 export const uploadLimit = Number.isSafeInteger(serverConfig.uploadLimit) && serverConfig.uploadLimit > 0 ? serverConfig.uploadLimit : 0;
+export const version = typeof serverConfig.version === "string" ? serverConfig.version.slice(0, 12) : "";

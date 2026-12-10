@@ -113,5 +113,6 @@ jobs:
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags || steps.meta_retry.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels || steps.meta_retry.outputs.labels }}
+          build-args: JAMMY_VERSION=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}

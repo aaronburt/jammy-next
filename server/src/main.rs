@@ -34,17 +34,21 @@ fn random_id() -> String {
     random.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+fn version() -> String {
+    std::env::var("JAMMY_VERSION").ok().map(|v| v.trim().chars().take(40).collect::<String>()).filter(|v| !v.is_empty()).unwrap_or_else(|| "dev".into())
+}
+
 fn valid_token(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 const CONFIG_SLOT: &str = r#"<script id="jammy-config" type="application/json">{}</script>"#;
 
-fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64) -> Result<String, String> {
+fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64, version: &str) -> Result<String, String> {
     if html.matches(CONFIG_SLOT).count() != 1 {
         return Err(format!("the page must contain {CONFIG_SLOT} exactly once"));
     }
-    let config = serde_json::json!({ "backend": backend, "appUpdates": app_updates, "uploadLimit": upload_limit })
+    let config = serde_json::json!({ "backend": backend, "appUpdates": app_updates, "uploadLimit": upload_limit, "version": version })
         .to_string()
         .replace('<', "\\u003c");
     let block = format!(r#"<script id="jammy-config" type="application/json">{config}</script>"#);
@@ -103,7 +107,7 @@ fn rocket() -> _ {
     let updater = or_exit(updates::Updater::from_env());
     let workspace = or_exit(workspace::Workspace::from_env()).map(Arc::new);
     let uploads = or_exit(uploads::Uploads::from_env()).map(Arc::new);
-    let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit)));
+    let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
     let store = or_exit(store::Store::from_env());
     let zone = or_exit(jobs::Jobs::zone_from_env());
@@ -154,12 +158,12 @@ mod tests {
     #[test]
     fn the_config_block_is_filled_in_once_and_cannot_break_out_of_its_script() {
         let page = format!("<head>{CONFIG_SLOT}</head>");
-        let rendered = render_page(&page, false, true, 0).unwrap();
+        let rendered = render_page(&page, false, true, 0, "abc123").unwrap();
         assert_eq!(
             rendered,
-            r#"<head><script id="jammy-config" type="application/json">{"appUpdates":true,"backend":false,"uploadLimit":0}</script></head>"#
+            r#"<head><script id="jammy-config" type="application/json">{"appUpdates":true,"backend":false,"uploadLimit":0,"version":"abc123"}</script></head>"#
         );
-        assert!(render_page("<head></head>", false, false, 0).is_err());
-        assert!(render_page(&format!("{CONFIG_SLOT}{CONFIG_SLOT}"), false, false, 0).is_err());
+        assert!(render_page("<head></head>", false, false, 0, "dev").is_err());
+        assert!(render_page(&format!("{CONFIG_SLOT}{CONFIG_SLOT}"), false, false, 0, "dev").is_err());
     }
 }
