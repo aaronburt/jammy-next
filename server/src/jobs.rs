@@ -1,4 +1,5 @@
 use super::chats;
+use super::request::{self, profile};
 use super::replies::escape_html;
 use super::store::Store;
 use super::workspace::{is_keepalive, take_event_block, Workspace};
@@ -16,7 +17,7 @@ use rocket::tokio::{
     time::{interval, timeout, MissedTickBehavior},
 };
 use rocket::State;
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::str::FromStr;
@@ -27,15 +28,6 @@ const KEEP_RUNS: i64 = 20;
 const MAX_CONTENT: usize = 200 * 1024;
 const RUN_LIMIT: Duration = Duration::from_secs(3600);
 const TICK: Duration = Duration::from_secs(10);
-
-fn thinking_profile(level: &str) -> Option<(&'static str, &'static str)> {
-    Some(match level {
-        "quick" => ("Thinking profile: Quick. Answer directly and briefly. Skip preamble and caveats unless they change the answer.", "low"),
-        "deep" => ("Thinking profile: Balanced. Reason step by step before answering. Consider edge cases and say what you're unsure about.", "high"),
-        "critical" => ("Thinking profile: Smart. Think as hard as you can. Question assumptions and look for failure modes and counterarguments. Before you answer, check your work and be honest about anything you couldn't verify.", "ultra"),
-        _ => return None,
-    })
-}
 
 pub struct Job {
     id: String,
@@ -144,7 +136,7 @@ fn read_fields(body: &Value, old: Option<&Job>, default_zone: &str) -> Result<Fi
         once: flag(body, "once", old.is_some_and(|j| j.once))?,
         enabled: flag(body, "enabled", old.is_none_or(|j| j.enabled))?,
     };
-    if thinking_profile(&fields.level).is_none() {
+    if profile(&fields.level).is_none() {
         return Err("level must be quick, deep or critical.".into());
     }
     next_after(&fields.schedule, &fields.timezone, 0).map(drop)?;
@@ -225,16 +217,18 @@ async fn collect(workspace: &Workspace, body: Vec<u8>, got: &mut Collected) {
     }
 }
 
-fn request_body(job: &Job, run_id: &str) -> Vec<u8> {
-    let (profile, effort) = thinking_profile(&job.level).unwrap_or_default();
+/// The run's request: the job's instructions, its earlier runs (from the job's chat) as history, then its prompt.
+fn request_body(conn: &Connection, job: &Job, run_id: &str) -> Vec<u8> {
+    let (profile, effort) = profile(&job.level).unwrap_or_default();
     let system = format!(
-        "This is the scheduled job \"{}\", started by Jammy's scheduler, not by a person typing. It runs unattended: nobody can answer questions or approve anything, so don't ask any; make sensible choices and say which you made. Finish with a short report of what you did and found, written for someone who reads it later.\n{profile}",
+        "This is the scheduled job \"{}\", started by Jammy's scheduler, not by a person typing. It runs unattended: nobody can answer questions or approve anything, so don't ask any; make sensible choices and say which you made. Earlier runs of this job, if any, come before this one in the conversation: use them to notice what changed and don't repeat work that is already done. Finish with a short report of what you did and found, written for someone who reads it later.\n{profile}",
         job.name
     );
+    let chat_id: Option<String> = conn.query_row("SELECT chat_id FROM jobs WHERE id = ?1", [&job.id], |r| r.get(0)).optional().ok().flatten().flatten();
     json!({
         "chat_id": run_id,
         "job": true,
-        "messages": [{ "role": "system", "content": system }, { "role": "user", "content": job.prompt }],
+        "messages": request::for_job(conn, chat_id.as_deref(), &system, &job.prompt),
         "stream": true,
         "reasoning_effort": effort,
     })
@@ -364,7 +358,7 @@ impl Jobs {
             TimedOut,
         }
         let mut got = Collected::default();
-        let mut body = request_body(&job, &run_id);
+        let mut body = request_body(&self.store.conn(), &job, &run_id);
         let mut output_id = None;
         if let Some((id, prepared)) = self.outputs.as_ref().and_then(|files| files.prepare(&body)) {
             output_id = Some(id);

@@ -379,7 +379,7 @@ impl Chats {
         Self(store)
     }
 
-    fn store(&self) -> Result<&Store, JsonResponse> {
+    pub fn store(&self) -> Result<&Store, JsonResponse> {
         self.0.as_deref().ok_or_else(|| {
             fail(Status::ServiceUnavailable, "This Jammy server has nowhere to keep chats. Set JAMMY_DATA_DIR to a folder it can write to (the Docker image does) and restart it.")
         })

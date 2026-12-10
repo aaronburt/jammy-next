@@ -1,0 +1,29 @@
+{
+  "level": "deep",
+  "settings": { "persona": true, "prompt": "  You are Jammy, testing.  ", "name": "Aaron" },
+  "files": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "line one\nline two",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "data:image/png;base64,iVBORw0KGgo=",
+    "cccccccccccccccccccccccccccccccc": "an older note"
+  },
+  "messages": [
+    { "id": "u1", "role": "user", "content": "Keep this for later.", "t": 1,
+      "refs": [{ "key": "cccccccccccccccccccccccccccccccc", "kind": "file", "title": "old.txt", "size": 13 }] },
+    { "id": "a1", "role": "assistant", "content": "`🗂️ shell: ls`\nNoted.\n\n```jammy-question\n{\"question\":\"Which  format?\",\"options\":[\"Markdown\",\"Plain text\",\"markdown\"],\"recommended\":\"plain text\"}\n```", "t": 2,
+      "shellJobs": ["0123456789abcdef0123456789abcdef", "not-a-key"], "shellUpdates": { "0123456789abcdef0123456789abcdef": "exit 0" } },
+    { "id": "u2", "role": "user", "content": "Look at these with my trip.", "t": 3,
+      "refs": [
+        { "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "kind": "file", "title": "notes \"v2\".txt", "size": 17 },
+        { "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "kind": "image", "title": "photo.png", "size": 8 },
+        { "key": "c:old", "kind": "chat", "title": "Trip plans", "ctx": "Me: where to?\n\nYou: Paris." }
+      ] },
+    { "id": "a2", "role": "assistant", "content": "`🔍 web_search: paris`\n", "t": 4, "stopped": true },
+    { "id": "u3", "role": "user", "content": "Also this file.", "t": 5, "steer": true,
+      "refs": [
+        { "key": "dddddddddddddddddddddddddddddddd", "kind": "upload", "title": "big.zip", "size": 3145728, "path": "/uploads/dddddddddddddddddddddddddddddddd/big.zip" },
+        { "key": "q1", "kind": "quote", "title": "Quote", "ctx": "Paris is lovely.", "cut": true }
+      ] },
+    { "id": "u4", "role": "user", "content": "And hurry.", "t": 6, "steer": true },
+    { "id": "a3", "role": "assistant", "content": "", "t": 7, "reply": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" }
+  ]
+}

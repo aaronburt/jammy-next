@@ -1,14 +1,13 @@
-import { EFFORT } from "./config.js";
 import { normalizeOutputs } from "./outputs.js";
 import { settings } from "./state.js";
 import { esc, isPrivateKey } from "./util.js";
 
-function chatRequest(messages, signal, mood, chatId, messageId) {
-  const effort = EFFORT[mood] || "low";
+// The server builds the model request from the stored chat; the page says which message to answer and how.
+function chatRequest(signal, mood, chatId, messageId) {
   return {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), chat_id: chatId, message_id: messageId, messages, stream: true, reasoning_effort: effort }),
+    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), chat_id: chatId, message_id: messageId, level: mood }),
   };
 }
 
@@ -16,7 +15,7 @@ const replyHttp = (status, message = "") => Object.assign(new Error(message), { 
 const jammyHttp = (status) => new Error("Jammy's reply service returned HTTP " + status + ".");
 const replyMissing = () => Object.assign(new Error("Jammy no longer has this live reply."), { kind: "reply-missing" });
 
-export async function replayReply(m, messages, info, push, sink) {
+export async function replayReply(m, start, info, push, sink) {
   const path = "/api/reply";
   const headers = { "X-Jammy-Reply": m.reply };
   let connection, offset = 0, delay = 500, missing = 0, cancelled = false;
@@ -28,15 +27,18 @@ export async function replayReply(m, messages, info, push, sink) {
   addEventListener("online", wake);
   addEventListener("pageshow", restored);
   try {
-    if (messages) {
-      const start = new AbortController();
-      const timer = setTimeout(() => start.abort(), 30000);
-      const init = chatRequest(messages, start.signal, info.mood, info.convId, info.msgId);
+    if (start) {
+      const starting = new AbortController();
+      const timer = setTimeout(() => starting.abort(), 30000);
+      const init = chatRequest(starting.signal, info.mood, info.convId, info.msgId);
       Object.assign(init.headers, headers);
       let response;
       try { response = await fetch(path, init).catch(() => null); }
       finally { clearTimeout(timer); }
-      if (response && !response.ok && response.status < 500) throw jammyHttp(response.status);
+      if (response && !response.ok && response.status < 500) {
+        const reason = (await response.json().catch(() => null))?.error;
+        throw reason ? new Error(reason) : jammyHttp(response.status);
+      }
     }
     for (;;) {
       connection = new AbortController();

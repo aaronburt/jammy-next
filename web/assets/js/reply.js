@@ -1,21 +1,20 @@
 import { autosize, interrupt, updateSend } from "./composer.js";
-import { PROFILES, QUESTION_PROMPT, STEP_MARK } from "./config.js";
+import { STEP_MARK } from "./config.js";
 import { input } from "./dom.js";
-import { chatFiles, draft, loadDraft, loadUploads, messageText, refEmoji, refsBlocked, saveDrafts } from "./drafts.js";
+import { draft, loadDraft, messageText, refEmoji, refsBlocked, saveDrafts } from "./drafts.js";
 import { abortFollow, startFollowups } from "./followups.js";
 import { renderHistory } from "./history.js";
-import { parseContent, stripTools } from "./markdown.js";
-import { refPrefix, takeRefs } from "./mentions.js";
+import { parseContent } from "./markdown.js";
+import { takeRefs } from "./mentions.js";
 import { setPresence } from "./presence.js";
 import { renderChat, updateLive } from "./render.js";
 import { column, scrollDown } from "./scroll.js";
-import { normalizeShellUpdates } from "./shell-jobs.js";
 import { activeReply, replies, save, settings } from "./state.js";
+import { saveChatNow } from "./sync.js";
 import { explainError, replayReply } from "./stream.js";
 import { privateKey, uid } from "./util.js";
 import { state } from "./state.js";
 
-const STEER_NOTE = "[I sent this while you were still working, so I interrupted you. Take it into account and carry on with the task.]\n\n";
 export function enqueue(text, refs) {
   const reply = activeReply();
   if (!reply) return;
@@ -63,55 +62,7 @@ function takeQueue(c, m, info) {
   return true;
 }
 
-export const partsOf = (content) => typeof content === "string" ? [{ type: "text", text: content }] : content;
 export const chatText = (content) => typeof content === "string" ? content : content.filter((p) => p.type === "text").map((p) => p.text).join("");
-export const mergeContent = (before, after) => typeof before === "string" && typeof after === "string" ? before + after : [...partsOf(before), ...partsOf(after)];
-
-async function buildMessages(c, mood) {
-  const lastUser = c.messages.findLastIndex((m) => m.role === "user");
-  const lastTurn = c.messages.slice(c.messages.slice(0, lastUser).findLastIndex((m) => m.role === "assistant" && stripTools(m.content || "")) + 1, lastUser + 1);
-  const recent = chatFiles(lastTurn);
-  const currentFiles = new Set(recent.map((r) => r.key));
-  const older = chatFiles(c.messages).filter((r) => !currentFiles.has(r.key)).reverse();
-  const selected = [];
-  let available = 12 * 1024 * 1024;
-  for (const r of [...recent, ...older]) {
-    const size = r.kind === "image" ? Math.ceil(r.size * 4 / 3) + 32 : r.size * 2;
-    if (size <= available) { selected.push(r); available -= size; }
-    else if (currentFiles.has(r.key)) throw new Error("These queued attachments are too large to send as one turn. Send them in smaller groups.");
-  }
-  const uploads = await loadUploads(selected);
-  for (const [key, data] of uploads) {
-    if (typeof data === "string") continue;
-    if (currentFiles.has(key)) throw new Error("An attachment is missing from the server. Edit the message and attach it again.");
-    uploads.delete(key);
-  }
-  const msgs = [];
-  let sys = settings.persona && settings.prompt.trim() ? settings.prompt.trim() : "";
-  if (sys && settings.name) sys += `\nThe person you're talking to is called ${settings.name}.`;
-  if (PROFILES[mood]) sys = (sys ? sys + "\n" : "") + PROFILES[mood];
-  sys = (sys ? sys + "\n\n" : "") + QUESTION_PROMPT;
-  if (sys) msgs.push({ role: "system", content: sys });
-  let inUser = false, noted = false;
-  c.messages.forEach((m) => {
-    if (m.role === "user") {
-      const note = m.steer && !noted ? STEER_NOTE : ""; if (m.steer) noted = true;
-      const text = (inUser ? "\n\n" : "") + note + refPrefix(m, uploads) + m.content;
-      const images = (m.refs || []).filter((r) => r.kind === "image" && uploads.has(r.key)).map((r) => ({ type: "image_url", image_url: { url: uploads.get(r.key) } }));
-      const content = images.length ? [...partsOf(text), ...images] : text;
-      if (inUser) {
-        const turn = msgs.at(-1);
-        turn.content = mergeContent(turn.content, content);
-      } else msgs.push({ role: "user", content });
-      inUser = true;
-    } else {
-      const updates = Object.entries(normalizeShellUpdates(m)).map(([id, text]) => `Background job ${id} update:\n${text}`);
-      const content = [stripTools(m.content || ""), ...updates].filter(Boolean).join("\n\n");
-      if (content) { msgs.push({ role: "assistant", content }); inUser = false; noted = false; }
-    }
-  });
-  return msgs;
-}
 
 export async function run(c, previous) {
   if (replies.has(c.id)) return;
@@ -167,12 +118,12 @@ export async function run(c, previous) {
     job: (id) => { (m.shellJobs ||= []).push(id); save(); paint(); },
   };
   try {
-    let history;
+    // The server builds the model request from the stored chat, so the chat (with this reply's message) goes first.
     if (!previous) {
-      history = await buildMessages(c, mood);
+      await saveChatNow(c);
       controller.signal.throwIfAborted();
     }
-    await replayReply(m, history, info, push, sink);
+    await replayReply(m, !previous, info, push, sink);
   } catch (err) {
     if (err.name === "AbortError") m.stopped = true;
     else m.error = explainError(err);

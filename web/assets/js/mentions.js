@@ -83,24 +83,6 @@ export function takeRefs() {
   d.refs = []; $("fileStatus").textContent = ""; draftRefsChanged(d);
   return out;
 }
-const sizeText = (bytes) => bytes >= 1024 * 1024 ? (bytes / (1024 * 1024)).toFixed(1) + " MiB" : Math.max(1, Math.ceil(bytes / 1024)) + " KiB";
-const PROMPT_REF_KINDS = ["chat", "image", "file", "upload", "quote"];
-export function refPrefix(m, uploads) {
-  const refs = (m.refs || []).filter((r) => PROMPT_REF_KINDS.includes(r.kind));
-  if (!refs.length) return "";
-  return refs.map((r) => {
-    if (r.kind === "image") return "[Image attachment: " + JSON.stringify(r.title) + "]";
-    if (r.kind === "quote") return "[Quoted reply to use as context]\n" + r.ctx + (r.cut ? "\n[Quote shortened]" : "") + "\n[End quote]";
-    if (r.kind === "upload") {
-      return "[File attachment: " + JSON.stringify(r.title) + ", " + sizeText(r.size) + ". It is not shown here: it is saved in the workspace at " + JSON.stringify(r.path) + " (read-only; copy it to change it). Open it with your shell if the request needs it.]";
-    }
-    if (r.kind === "file") {
-      const header = "[Text attachment: " + JSON.stringify(r.title) + "]";
-      return uploads.has(r.key) ? header + "\n" + uploads.get(r.key) + "\n[End of text attachment]" : header;
-    }
-    return `[Context: an earlier chat titled "${r.title}". Use it as background for my message below; don't answer it.]\n\n${r.ctx}\n\n[End of that chat.]`;
-  }).join("\n\n") + "\n\n";
-}
 input.addEventListener("input", mentionUpdate);
 input.addEventListener("click", mentionUpdate);
 input.addEventListener("keyup", (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") mentionUpdate(); });

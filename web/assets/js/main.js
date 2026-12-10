@@ -20,6 +20,7 @@ import "./drafts.js";
 import "./mentions.js";
 import "./reply.js";
 import "./stream.js";
+import "./persona.js";
 import "./settings.js";
 import "./handoff.js";
 import "./tools.js";
@@ -30,9 +31,10 @@ import "./safety.js";
 import { drafts, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts } from "./drafts.js";
 import { handoffToken, openFromLocation } from "./handoff.js";
 import { renderAll } from "./render.js";
+import { loadPersona } from "./persona.js";
 import { loadChats } from "./sync.js";
 
-await loadChats();
+await Promise.all([loadChats(), loadPersona()]);
 if (!savedDrafts) saveDrafts();
 drafts.forEach(restoreDraftRefs);
 if (handoffToken()) { loadDraft(); renderAll(); }
