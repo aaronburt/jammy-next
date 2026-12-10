@@ -1,7 +1,7 @@
 // Rendering a single message, its thinking and tools, and its reply actions.
 import { branchChat, editFrom } from "./chats.js";
 import { regenerate } from "./composer.js";
-import { jam } from "./config.js";
+import { STEP_MARK, jam } from "./config.js";
 import { input } from "./dom.js";
 import { draft, draftRefsChanged } from "./drafts.js";
 import { fillFollow } from "./followups.js";
@@ -40,6 +40,18 @@ const openState = new Map();
 const isOpen = (key, dflt) => (openState.has(key) ? openState.get(key) : dflt);
 function toggleOpen(key, el, btn) { const now = !el.classList.contains("open"); openState.set(key, now); el.classList.toggle("open", now); btn.setAttribute("aria-expanded", String(now)); }
 const CHEV = '<svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// Reasoning as steps: paragraphs of thought, with each tool call that ended a step shown on its own line.
+function thoughtSteps(reasoning) {
+  const blocks = [];
+  for (const line of String(reasoning || "").split("\n")) {
+    if (line.startsWith(STEP_MARK)) blocks.push({ tool: true, text: line.slice(STEP_MARK.length).trim() });
+    else if (!line.trim()) blocks.push(null);
+    else if (blocks.at(-1) && !blocks.at(-1).tool) blocks.at(-1).text += "\n" + line;
+    else blocks.push({ tool: false, text: line });
+  }
+  return blocks.filter(Boolean);
+}
+
 export function fillBot(d, m, isLast) {
   renderShellJobs(d.querySelector(".shell-jobs"), m);
   const reply = activeReply();
@@ -55,13 +67,15 @@ export function fillBot(d, m, isLast) {
   partsEl.innerHTML = "";
   let mood = live ? "think" : m.error ? "err" : "";
   let thoughtBody = null;
-  if ((m.reasoning || "").trim()) {
+  const steps = thoughtSteps(m.reasoning);
+  if (steps.some((step) => !step.tool)) {
     const thinking = live && !parts.length, key = "th:" + m.id, open = isOpen(key, settings.thinkView === "open" ? true : settings.thinkView === "closed" ? false : thinking);
     const box = document.createElement("div"); box.className = "thought" + (open ? " open" : "") + (thinking ? " live" : "");
     box.innerHTML = `<button type="button" aria-expanded="${open}">${CHEV}<span class="lbl"></span></button><div class="body"></div>`;
     const secsThought = m.tk && m.tk.e - m.tk.s >= 1500 ? secs(m.tk.e - m.tk.s) : "";
     box.querySelector(".lbl").textContent = thinking ? "Thinking…" : secsThought ? "Thought for " + secsThought : "Thoughts";
-    thoughtBody = box.querySelector(".body"); thoughtBody.textContent = m.reasoning.trim();
+    thoughtBody = box.querySelector(".body");
+    steps.forEach((step) => { const el = document.createElement("div"); el.className = step.tool ? "step-tool" : "step"; el.textContent = step.text.trim(); thoughtBody.appendChild(el); });
     box.firstElementChild.onclick = () => toggleOpen(key, box, box.firstElementChild);
     partsEl.appendChild(box);
   }

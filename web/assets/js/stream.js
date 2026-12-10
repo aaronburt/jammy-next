@@ -132,6 +132,7 @@ function handleEvent(block, push, sink) {
     case "event: tool.start": {
       const { id, tool, emoji, label, args } = JSON.parse(data.slice(6));
       sink.full(JSON.stringify({ id, tool, emoji, label, args }, null, 2));
+      sink.step(`${emoji} ${tool}${label ? ": " + label : ""}`);
       push(`\n\`${emoji} ${tool}${label ? ": " + label : ""}\`\n`);
       break;
     }

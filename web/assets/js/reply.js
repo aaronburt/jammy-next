@@ -1,6 +1,6 @@
 // Running a reply: queued and steering messages, building the request, and the reply's lifecycle.
 import { autosize, interrupt, updateSend } from "./composer.js";
-import { PROFILES, QUESTION_PROMPT } from "./config.js";
+import { PROFILES, QUESTION_PROMPT, STEP_MARK } from "./config.js";
 import { input } from "./dom.js";
 import { chatFiles, draft, loadDraft, loadUploads, messageText, refEmoji, refsBlocked, saveDrafts } from "./drafts.js";
 import { abortFollow, startFollowups } from "./followups.js";
@@ -159,6 +159,7 @@ export async function run(c, previous) {
   };
   const sink = {
     think: (s) => { const now = sink.now ?? Date.now(); m.reasoning = (m.reasoning || "") + s; m.tk = m.tk ? { s: m.tk.s, e: now } : { s: now, e: now }; paint(); },
+    step: (s) => { m.reasoning = (m.reasoning || "").replace(/\s+$/, "") + "\n" + STEP_MARK + s.replace(/\s+/g, " ") + "\n\n"; paint(); },
     full: (s) => { const k = parseContent(m.content, false).toolCount; (m.full || (m.full = {}))[k] = s; },
     ask: (request) => { info.approvals.set(request.id, request); renderHistory(); paint(); },
     answered: (id) => { info.approvals.delete(id); renderHistory(); paint(); },

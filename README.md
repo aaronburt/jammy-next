@@ -18,7 +18,7 @@ A chat window with a jam-jar personality. One small Rust (Rocket) container serv
 - **File attachments** accept UTF-8 text files and PNG, JPEG, WebP, or GIF images. Use the paperclip, paste a screenshot, or drop files on the composer.
 - **Generated files** appear below the reply, with downloads and previews for PDF, common images, and text files. [Set up the shared output folder](docs/docker.md#generated-files).
 - **Shell approvals** are optional. With `SHELL_RISK` set, a second model rates each shell command and risky ones wait for your **Approve once** or **Deny** in the reply. [How it works](docs/tool-safety.md).
-- **Browser tools** are available with the optional Camofox container. Jammy can read public pages, follow links, and attach screenshots. [Enable Camofox](docs/docker.md#browser-tools).
+- **Browser tools** are available with the optional Camofox container. Jammy can read public pages, follow links, and attach screenshots when asked. [Enable Camofox](docs/docker.md#browser-tools).
 - **Question cards** appear when Jammy offers distinct choices. Tap an option, including its recommendation when available, or write your own reply. If you already have a draft or attachments, tapping an answer adds the choice to your draft for review.
 - **Chat tools** include saved tasks, a preview of the next message's attachments, and an editable summary for starting a fresh chat. Saved tasks keep a prompt and thinking level in the browser.
 - **Reply actions** let you download replies as Markdown, save individual code blocks, or quote selected text into the composer.
@@ -50,9 +50,15 @@ The first time, GitHub keeps a new package private: on github.com open your prof
 
 ## Prebuilt image
 
-Every push to `main` builds both images in GitHub Actions and publishes them to
-`ghcr.io/aaronburt/jammy-next` and `ghcr.io/aaronburt/jammy-next-workspace` (`latest`, plus a tag per commit
-and per `v*` release). `docker-compose.yml` uses them.
+GitHub Actions builds and publishes the images to `ghcr.io/aaronburt/jammy-next` and
+`ghcr.io/aaronburt/jammy-next-workspace`, plus `-workspace-camofox` and `-camofox` for the optional
+[browser tools](docs/docker.md#browser-tools). Every push to `main` publishes `latest` and a tag per commit, a `v*`
+release publishes its version, and a pull request from this repository publishes `pr-<number>`. `docker-compose.yml`
+uses them. To try a pull request without building anything:
+
+```sh
+JAMMY_TAG=pr-10 docker compose pull && JAMMY_TAG=pr-10 docker compose up -d
+```
 
 Never commit `.env`.
 

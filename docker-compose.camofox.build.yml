@@ -1,0 +1,12 @@
+# Builds the browser images from source. Use it after docker-compose.build.yml and docker-compose.camofox.yml.
+services:
+  workspace:
+    build:
+      context: workspace
+      target: workspace-camofox
+    image: jammy-workspace:camofox
+    pull_policy: never
+  camofox:
+    build: browser
+    image: jammy-camofox:local
+    pull_policy: never

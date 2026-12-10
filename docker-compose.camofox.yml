@@ -1,10 +1,7 @@
 services:
   workspace:
-    image: jammy-workspace:camofox
-    pull_policy: never
-    build:
-      context: workspace
-      target: workspace-camofox
+    image: ghcr.io/aaronburt/jammy-next-workspace-camofox:${JAMMY_TAG:-latest}
+    pull_policy: always
     environment:
       CAMOFOX_BASE_URL: http://camofox:9377
       CAMOFOX_ACCESS_KEY: ${CAMOFOX_ACCESS_KEY:?set CAMOFOX_ACCESS_KEY in .env}
@@ -15,9 +12,8 @@ services:
       - camofox
 
   camofox:
-    build: browser
-    image: jammy-camofox:local
-    pull_policy: never
+    image: ghcr.io/aaronburt/jammy-next-camofox:${JAMMY_TAG:-latest}
+    pull_policy: always
     init: true
     restart: unless-stopped
     environment:

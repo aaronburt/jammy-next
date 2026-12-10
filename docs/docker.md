@@ -82,7 +82,8 @@ Open http://localhost:8080.
 
 Settings come from `.env`, never the page. After editing `.env`, run
 `docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` (starts with `sk-`),
-`LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`. See `.env.example`.
+`LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`. Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
+UTC), the zone the agent reports for the current time. See `.env.example`.
 
 After changing anything in `web/`, rebuild with the two-file command above. To
 work on the page without rebuilding, run the server from `server/` with
@@ -121,16 +122,22 @@ when overriding the model in the browser.
 
 Camofox runs in a separate container when you include `docker-compose.camofox.yml`. Its MCP adapter runs in
 the workspace and reaches Camofox over a dedicated Docker network. Each chat gets its own browser session. Jammy can navigate public HTTP
-and HTTPS pages, read their accessibility snapshots, click links and buttons, and attach screenshots to a reply.
+and HTTPS pages, read their accessibility snapshots, click links and buttons, and attach a screenshot to a reply when asked.
 
 Generate a random `CAMOFOX_ACCESS_KEY` in `.env` and then start the browser-enabled configuration:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.camofox.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
+```
+
+This pulls the published `jammy-next-workspace-camofox` and `jammy-next-camofox` images. To build them from source:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.camofox.yml -f docker-compose.camofox.build.yml up -d --build
 ```
 
 The Camofox API is reachable by the workspace on the Docker network. Cookies and tabs are temporary. Restarting
-the Camofox service closes its tabs. Screenshots use Jammy's shared generated-file volume.
+the Camofox service closes its tabs. Only screenshots the agent chooses to deliver use Jammy's shared generated-file volume.
 
 The browser image pins Playwright to 1.64.1 for compatibility with the Camoufox engine bundled by Camofox 1.19.0.
 

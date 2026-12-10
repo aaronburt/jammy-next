@@ -466,6 +466,8 @@ button { cursor: pointer; }
 @keyframes shimmer { to { background-position: -220% 0; } }
 .thought .body { display: none; margin: 4px 0 2px 5px; padding: 2px 0 2px 14px; border-left: 2px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.6; color: var(--muted); max-height: 240px; overflow-y: auto; }
 .thought.open .body { display: block; }
+.thought .step + .step, .thought .step-tool + .step { margin-top: 10px; }
+.thought .step-tool { margin: 8px 0 0; padding: 3px 8px; width: fit-content; max-width: 100%; border-radius: 6px; background: var(--line); color: var(--fg); font: 500 12px var(--f-mono, ui-monospace, monospace); white-space: pre-wrap; }
 .tools .chev { color: var(--muted); margin-left: -2px; }
 .calls { display: none; flex-direction: column; gap: 8px; margin: -2px 0 0 4px; min-width: 0; }
 .tools.open + .calls { display: flex; }
