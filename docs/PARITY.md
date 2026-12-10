@@ -49,7 +49,7 @@ These come from decisions the owner has already made. Don't reverse them in an i
 - **Tests stay green**, and new behaviour gets tests:
   - `cd server && cargo test && cargo clippy --all-targets -- -D warnings`
   - `cd workspace && pip install -r requirements.txt && python3 -B -m unittest discover -s tests -t .`
-  - Page changes: run `cd server && JAMMY_WEB=../web cargo run` (optionally with `WORKSPACE_URL` pointing at a mock
+  - Page changes: run `cd server && JAMMY_WEB=../web JAMMY_AUTH=off cargo run` (optionally with `WORKSPACE_URL` pointing at a mock
     sidecar) and check the page in a browser or with Playwright.
 - **Pydantic AI moves fast.** Before using an API named in this file, check the installed version
   (`python -c "import pydantic_ai; print(pydantic_ai.__version__)"`) and the guide bundled with it at
@@ -82,6 +82,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P4 Thinking levels set the model's reasoning effort](#p4-thinking-levels-set-the-models-reasoning-effort) · S
 - [ ] [P5 Model list and connection test in Settings](#p5-model-list-and-connection-test-in-settings) · S
 - [x] [P6 OpenCode Go compatibility](#p6-opencode-go-compatibility) · S
+- [x] [P34 Sign-in](#p34-sign-in) · S
 
 **Workspace**
 
@@ -272,6 +273,19 @@ verified base URL.
 **Done when:** with a Go key, a reply with a tool call works end to end; the provider receives the user agent and a
 session header that is the same for every turn of a chat and different between chats; the verified base URL is in
 the Docker setup instructions.
+
+### P34 Sign-in
+
+**What:** Old Jammy left sign-in to whatever sat in front of it. jammy-next is reachable on the web and the agent has
+`sudo`, so the server signs people in itself: one password, or a trusted header from a sign-in proxy.
+
+**Where:** `server/src/auth.rs` (a request fairing, so routes need no guards), `web/login.html` and
+`web/assets/js/login.js`, `web/assets/js/auth.js` (Sign out, and back to sign-in on a 401), `docs/docker.md#sign-in`.
+
+**Done when:** with `JAMMY_PASSWORD` set, the page and every `/api` route refuse a browser that hasn't signed in, the
+right password gives a 30-day `HttpOnly` cookie, wrong ones are rate limited, Sign out ends the session and changing
+the password ends all of them; `/internal/*` still answers only `WORKSPACE_TOKEN`; with nothing set Jammy stays
+locked and says how to set a password.
 
 ## Workspace
 
