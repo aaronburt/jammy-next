@@ -171,6 +171,7 @@ export function fillBot(d, m, isLast) {
 
   renderApprovals(d.querySelector(".approvals"), m, approvals || new Map());
   const foot = d.querySelector(".foot"); foot.innerHTML = "";
+  d.querySelectorAll(".mbody > .outputs").forEach((el) => el.remove());
   if (live) return;
   const files = serveOutputs(m.outputs);
   if (files) foot.before(files);

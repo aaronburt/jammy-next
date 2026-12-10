@@ -10,19 +10,30 @@ export function normalizeOutputs(value) {
     && f.name.length <= 255 && !/[ .]$/.test(f.name) && Number.isSafeInteger(f.size) && f.size >= 0 && f.size <= maxOutputSize);
   if (files.length) return { id: value.id, files: files.map(({ name, size }) => ({ name, size })) };
 }
+const imageTypes = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+const galleryLimit = 20 * 1024 * 1024;
 export function serveOutputs(outputs) {
   const manifest = normalizeOutputs(outputs);
   if (!manifest) return;
+  const box = document.createElement("div"); box.className = "outputs";
+  const urlOf = (file) => "/api/outputs/" + manifest.id + "/" + encodeURIComponent(file.name);
+  const images = manifest.files.filter((f) => imageTypes.has(f.name.split(".").at(-1).toLowerCase()) && f.size <= galleryLimit);
+  if (images.length) box.appendChild(gallery(images.map((f) => ({ name: f.name, url: urlOf(f) }))));
+  const rest = manifest.files.filter((f) => !images.includes(f));
+  if (!rest.length) return box;
   const list = document.createElement("ul"); list.className = "output-list"; list.setAttribute("aria-label", "Generated files");
-  for (const file of manifest.files) {
+  box.appendChild(list);
+  for (const file of rest) {
     const item = document.createElement("li"); item.className = "output-file";
+    const extension = file.name.includes(".") ? file.name.split(".").at(-1).toLowerCase() : "";
+    const badge = textElement("span", extension.slice(0, 4) || "file"); badge.className = "output-file-type"; badge.setAttribute("aria-hidden", "true");
+    item.appendChild(badge);
     const label = textElement("span", file.name); label.className = "output-file-name";
     const size = file.size >= 1024 * 1024 ? (file.size / (1024 * 1024)).toFixed(1) + " MiB" : file.size >= 1024 ? (file.size / 1024).toFixed(1) + " KiB" : file.size + " B";
     label.appendChild(textElement("small", size));
     const url = "/api/outputs/" + manifest.id + "/" + encodeURIComponent(file.name);
     const download = textElement("a", "Download"); download.className = "btn"; download.href = url; download.download = file.name;
     download.setAttribute("aria-label", "Download " + file.name);
-    const extension = file.name.split(".").at(-1).toLowerCase();
     const mime = Object.hasOwn(outputMimes, extension) ? outputMimes[extension] : textOutputTypes.has(extension) ? "text/plain" : "";
     const limit = (mime === "text/plain" ? 1 : 20) * 1024 * 1024;
     item.appendChild(label);
@@ -33,7 +44,49 @@ export function serveOutputs(outputs) {
     }
     item.appendChild(download); list.appendChild(item);
   }
-  return list;
+  return box;
+}
+
+// Images the reply delivered, as a grid of thumbnails that open in a lightbox.
+function gallery(images) {
+  const grid = document.createElement("div"); grid.className = "gallery" + (images.length === 1 ? " single" : "");
+  grid.setAttribute("aria-label", images.length === 1 ? "Image" : images.length + " images");
+  images.forEach((image, index) => {
+    const button = document.createElement("button"); button.type = "button"; button.className = "thumb";
+    button.setAttribute("aria-label", "Open " + image.name);
+    const img = document.createElement("img"); img.loading = "lazy"; img.decoding = "async"; img.alt = image.name; img.src = image.url;
+    img.onerror = () => { button.classList.add("gone"); button.replaceChildren(textElement("span", image.name + " is no longer available")); button.disabled = true; };
+    const name = textElement("span", image.name); name.className = "thumb-name";
+    button.append(img, name);
+    button.onclick = () => openLightbox(images, index);
+    grid.appendChild(button);
+  });
+  return grid;
+}
+let lightbox;
+function openLightbox(images, start) {
+  if (!lightbox) {
+    lightbox = document.createElement("dialog"); lightbox.className = "lightbox"; lightbox.setAttribute("aria-label", "Image viewer");
+    lightbox.innerHTML = `<figure><img alt=""><figcaption><span class="lb-name"></span><span class="lb-count"></span><a class="btn" download>Download</a><button type="button" class="btn lb-close">Close</button></figcaption></figure><button type="button" class="lb-nav lb-prev" aria-label="Previous image">‹</button><button type="button" class="lb-nav lb-next" aria-label="Next image">›</button>`;
+    document.body.appendChild(lightbox);
+    lightbox.querySelector(".lb-close").onclick = () => lightbox.close();
+    lightbox.addEventListener("click", (event) => { if (event.target === lightbox) lightbox.close(); });
+    lightbox.addEventListener("keydown", (event) => { if (event.key === "ArrowLeft") lightbox.step(-1); if (event.key === "ArrowRight") lightbox.step(1); });
+    lightbox.querySelector(".lb-prev").onclick = () => lightbox.step(-1);
+    lightbox.querySelector(".lb-next").onclick = () => lightbox.step(1);
+  }
+  let index = start;
+  const show = () => {
+    const image = images[index];
+    const img = lightbox.querySelector("img"); img.src = image.url; img.alt = image.name;
+    lightbox.querySelector(".lb-name").textContent = image.name;
+    lightbox.querySelector(".lb-count").textContent = images.length > 1 ? `${index + 1} of ${images.length}` : "";
+    const link = lightbox.querySelector("a"); link.href = image.url; link.download = image.name;
+    lightbox.querySelectorAll(".lb-nav").forEach((b) => { b.hidden = images.length < 2; });
+  };
+  lightbox.step = (delta) => { index = (index + delta + images.length) % images.length; show(); };
+  show();
+  if (!lightbox.open) lightbox.showModal();
 }
 export const outputDialog = $("outputDialog");
 let previewRequest, previewUrl;
