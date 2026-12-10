@@ -8,10 +8,11 @@ on:
   workflow_dispatch:
 
 # Every build is pushed to ghcr.io so it can be pulled instead of built: `latest` and a tag per commit from main, `pr-<n>`
-# from pull requests, a version tag from releases. Pull requests from forks only build, since they get no write token.
+# from pull requests, a version tag from releases. Pull requests from forks and from Dependabot only build, since they get
+# no write token.
 env:
   IMAGE: ghcr.io/${{ github.repository }}
-  PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+  PUBLISH: ${{ github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
 
 concurrency:
   group: docker-${{ github.ref }}
@@ -20,10 +21,12 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: jammy
@@ -48,7 +51,7 @@ jobs:
             target: ""
             suffix: "-camofox"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Test and lint the server
         if: matrix.name == 'jammy'
@@ -57,10 +60,12 @@ jobs:
           cargo test --locked
           cargo clippy --locked --all-targets -- -D warnings
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: matrix.name == 'workspace'
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: workspace/requirements.txt
 
       - name: Test the workspace agent
         if: matrix.name == 'workspace'
@@ -69,17 +74,20 @@ jobs:
           pip install -r requirements.txt
           python -B -m unittest discover -s tests -t .
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         if: env.PUBLISH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # metadata-action asks the GitHub API for the repository and sometimes gets a transient error, so try once more
+      # after a short wait before failing the build.
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
+        continue-on-error: true
         with:
           images: ${{ env.IMAGE }}${{ matrix.suffix }}
           tags: |
@@ -88,13 +96,28 @@ jobs:
             type=sha
             type=semver,pattern={{version}}
 
-      - uses: docker/build-push-action@v6
+      - name: Wait before retrying the image metadata
+        if: steps.meta.outcome == 'failure'
+        run: sleep 20
+
+      - id: meta_retry
+        if: steps.meta.outcome == 'failure'
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}${{ matrix.suffix }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=pr
+            type=sha
+            type=semver,pattern={{version}}
+
+      - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           target: ${{ matrix.target }}
           push: ${{ env.PUBLISH == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ steps.meta.outputs.tags || steps.meta_retry.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels || steps.meta_retry.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}

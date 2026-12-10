@@ -191,7 +191,3 @@ def create_app(backend: Any = None) -> Starlette:
         Route("/shell-jobs/{job_id}", shell_job, methods=["GET", "DELETE"]),
         Route("/healthz", healthz),
     ], lifespan=lifespan)
-
-
-def app_from_env() -> Starlette:
-    return create_app()
