@@ -11,7 +11,9 @@ RUN adduser -D -H jammy && mkdir /uploads /data && chown jammy /uploads /data
 WORKDIR /app
 COPY --from=build /src/target/release/jammy-server /app/jammy-server
 COPY web /app/web
-ENV JAMMY_WEB=/app/web \
+ARG JAMMY_VERSION=dev
+ENV JAMMY_VERSION=$JAMMY_VERSION \
+    JAMMY_WEB=/app/web \
     JAMMY_DATA_DIR=/data \
     ROCKET_PORT=8080
 USER jammy

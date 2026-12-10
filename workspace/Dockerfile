@@ -8,7 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     WORKSPACE_DIR=/workspace \
     MEMORY_DIR=/memory
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        sudo tini tzdata ca-certificates curl wget git jq ripgrep unzip zip 7zip less nano vim-tiny file tree procps htop \
+        sudo tini tzdata ca-certificates curl wget git jq ripgrep unzip zip 7zip less nano vim-tiny xxd file tree procps htop \
         poppler-utils pandoc ffmpeg imagemagick sqlite3 rsync openssh-client dnsutils iputils-ping \
         build-essential python3 python3-venv python3-pip \
     && rm -rf /var/lib/apt/lists/*
