@@ -1,6 +1,7 @@
 import "./util.js";
 import "./dom.js";
 import "./config.js";
+import "./auth.js";
 import "./backend.js";
 import "./storage.js";
 import "./sync.js";
@@ -26,16 +27,19 @@ import "./handoff.js";
 import "./tools.js";
 import "./jobs.js";
 import "./mcp.js";
+import "./files.js";
 import "./updates.js";
 import "./safety.js";
-import { drafts, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts } from "./drafts.js";
+import { drafts, keepDraftFiles, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts } from "./drafts.js";
 import { handoffToken, openFromLocation } from "./handoff.js";
 import { renderAll } from "./render.js";
 import { loadPersona } from "./persona.js";
 import { loadChats } from "./sync.js";
+import { uploadLimit } from "./config.js";
 
 await Promise.all([loadChats(), loadPersona()]);
 if (!savedDrafts) saveDrafts();
 drafts.forEach(restoreDraftRefs);
+if (uploadLimit) keepDraftFiles();
 if (handoffToken()) { loadDraft(); renderAll(); }
 openFromLocation();

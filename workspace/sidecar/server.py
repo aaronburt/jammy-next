@@ -21,6 +21,7 @@ from . import agent as agent_module, mcp
 from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, stream_reply
 from .approvals import Approvals, ChannelGuard, ShellGate, ToolGate, ask_at, default_mode, risk_level
 from .browser import Camofox
+from .compaction import Settings as CompactionSettings
 from .errors import explain
 from .jobs import Scheduler
 from .memory import Memory
@@ -99,6 +100,7 @@ def create_app(backend: Any = None) -> Starlette:
             body = await read(request)
             parse_request(body.get("messages"))
             servers = mcp.parse_servers(body.get("mcp_servers"))
+            compaction = CompactionSettings.parse(body.get("compaction"))
         except (BadRequest, ValueError) as e:
             return PlainTextResponse(str(e), status_code=400)
         settings = model_settings(body.get("chat_id"))
@@ -136,7 +138,7 @@ def create_app(backend: Any = None) -> Starlette:
                 try:
                     async for frame in stream_reply(
                         agent, backend.memory, body["messages"], settings, scheduler is not None, make_gate, servers, make_tool_gate,
-                        "discord" if discord else None, make_guard,
+                        compaction, channel="discord" if discord else None, make_guard=make_guard,
                     ):
                         await queue.put(frame)
                 finally:

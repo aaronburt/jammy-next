@@ -20,6 +20,7 @@ from pydantic_ai.usage import UsageLimits
 from . import shell as shell_runner
 from .approvals import ChannelGuard, Emit, ShellGate, ToolGate, ToolRefused, guarded
 from .browser import Camofox
+from .compaction import Compaction, Settings as CompactionSettings
 from .errors import explain
 from .jobs import Scheduler
 from .mcp import McpServer, connect as connect_mcp, describe_error, gated
@@ -31,7 +32,7 @@ MAX_MODEL_REQUESTS = 60
 TOOL_OUTPUT_LIMIT = 16 * 1024
 
 WORKSPACE_PROMPT = """You work inside a long-lived Ubuntu workspace container, as the user `agent` with passwordless sudo.
-- Use the `shell` tool to run bash commands. Your working directory is {workspace}. Already installed: git, curl, wget, jq, ripgrep, sqlite3, rsync, ssh, tree, zip, 7z, xxd, less, nano, htop, dig, ping, ffmpeg, ImageMagick, pandoc, poppler (pdftotext), build tools, Node 22 with npm, and a Python venv with pip, uv, requests, beautifulsoup4, pandas, numpy, matplotlib, openpyxl, pillow and pypdf. Install anything else with apt, pip or npm (use sudo for apt; pip installs go to that venv, so there is no --user). The only things your shell can reach are this container and the internet.
+- Use the `shell` tool to run bash commands. Your working directory is {workspace}. Already installed: git, curl, wget, jq, ripgrep, sqlite3, rsync, ssh, tree, zip, 7z, xxd, less, nano, htop, dig, ping, ffmpeg, ImageMagick, pandoc, poppler (pdftotext), build tools, Node 22 with npm, and a Python venv with pip, uv, requests, beautifulsoup4, pandas, numpy, matplotlib, openpyxl, pillow and pypdf. Install anything else with apt, pip or npm (use sudo for apt; pip installs go to that venv, so there is no --user). Packages you install with `apt`/`apt-get` or `pip`/`pip3` by name are listed in ~/.jammy/apt-packages.txt and ~/.jammy/pip-packages.txt and reinstalled when the container is recreated; `python -m pip`, `uv pip` and requirements files are not recorded, so add those names to the list yourself when they should last. Remove a line to stop reinstalling it. The only things your shell can reach are this container and the internet.
 - Run short commands in the foreground when you need their output to answer. Use shell with background=true for long commands or when requested so the chat can continue, and give the user the job ID. Jammy's completion callback handles requests to report the result later. Use shell_status when the user asks for progress on a job already running. Never run sleep, wait, or a polling loop to wait for a job you just launched in the same reply. Set timeout_seconds for long commands. Commands cannot ask questions: pass -y and similar flags.
 - Say briefly what you are doing. If a command fails, say so plainly and try the next sensible thing.
 - Fit the shape of a reply to its content, and make longer replies easy to scan. A quick question or a bit of chat gets a sentence or two of plain prose. For anything longer, put the answer or verdict first in one sentence, in bold, then back it up:
@@ -347,7 +348,8 @@ GuardFactory = Callable[[Emit], ChannelGuard | None]
 async def stream_reply(
     agent: Agent[Deps, str], memory: Memory, messages: Any, model_settings: ModelSettings | None = None,
     scheduling: bool = False, make_gate: GateFactory | None = None, mcp_servers: list[McpServer] | None = None,
-    make_tool_gate: ToolGateFactory | None = None, channel: str | None = None, make_guard: GuardFactory | None = None,
+    make_tool_gate: ToolGateFactory | None = None, compaction: CompactionSettings | None = None,
+    channel: str | None = None, make_guard: GuardFactory | None = None,
 ) -> AsyncIterator[str]:
     """`channel` is where the conversation is happening when it isn't Jammy's page (`discord`): its rules change the
     prompt, and `make_guard` makes the gate that asks before the tools those rules cover."""
@@ -397,6 +399,7 @@ async def stream_reply(
                               make_guard(emit) if make_guard else None),
                     model_settings=model_settings, toolsets=toolsets or None,
                     usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
+                    capabilities=[Compaction(compaction or CompactionSettings())],
                 ) as events:
                     async for event in events:
                         for frame in frames_for(event):
