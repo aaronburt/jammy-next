@@ -98,11 +98,17 @@ function transferChat(raw) {
     }
     if (m.tk) out.tk = timing(m.tk);
     if (m.full && typeof m.full === "object") out.full = Object.fromEntries(Object.entries(m.full).filter(([key, value]) => /^\d+$/.test(key) && typeof value === "string"));
+    if (m.out && typeof m.out === "object") out.out = toolOutputs(m.out);
     if (Array.isArray(m.follow)) out.follow = m.follow.filter((item) => typeof item === "string").slice(0, 3);
     return { ...out, ms: number(m.ms), reasoning: text(m.reasoning), stopped: m.stopped === true, steered: m.steered === true,
       tt: Array.isArray(m.tt) ? m.tt.map(timing) : [] };
   });
   return { id: raw.id, title: text(raw.title).slice(0, 255) || "New chat", messages, created: number(raw.created), updated: number(raw.updated) };
+}
+
+export function toolOutputs(value) {
+  return Object.fromEntries(Object.entries(value).filter(([key, result]) => /^\d+$/.test(key) && result && typeof result.text === "string")
+    .map(([key, result]) => [key, { ok: result.ok !== false, text: result.text.slice(0, 16 * 1024), cut: result.cut === true }]));
 }
 
 async function restoreChat(snapshot, attempt) {

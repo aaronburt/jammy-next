@@ -78,7 +78,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 - [ ] [P1 Smoke-test the whole stack on real Docker](#p1-smoke-test-the-whole-stack-on-real-docker) · S
 - [x] [P2 One event contract between sidecar, server and page](#p2-one-event-contract-between-sidecar-server-and-page) · M
-- [ ] [P3 Tool output in the tool pill](#p3-tool-output-in-the-tool-pill) · S · after P2
+- [x] [P3 Tool output in the tool pill](#p3-tool-output-in-the-tool-pill) · S · after P2
 - [ ] [P4 Thinking levels set the model's reasoning effort](#p4-thinking-levels-set-the-models-reasoning-effort) · S
 - [ ] [P5 Model list and connection test in Settings](#p5-model-list-and-connection-test-in-settings) · S
 - [x] [P6 OpenCode Go compatibility](#p6-opencode-go-compatibility) · S

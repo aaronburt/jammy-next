@@ -10,7 +10,7 @@ import { serveOutputs } from "./outputs.js";
 import { setJam, setPresence } from "./presence.js";
 import { renderApprovals } from "./approvals.js";
 import { renderShellJobs } from "./shell-jobs.js";
-import { active, activeReply, replies, settings } from "./state.js";
+import { active, activeReply, replies, settings, state } from "./state.js";
 import { esc, secs, uid } from "./util.js";
 
 export function msgEl(m, idx, conv) {
@@ -48,10 +48,98 @@ function thoughtSteps(reasoning) {
   return blocks.filter(Boolean);
 }
 
+// Long, sectioned answers fold down to their opening summary. A reply that streamed in this tab stays open.
+const streamed = new Set();
+function foldLong(md, m) {
+  const blocks = [...md.children];
+  const first = blocks.findIndex((b) => /^H[1-3]$/.test(b.tagName));
+  if (first < 1 || first > 2 || blocks.slice(0, first).some((b) => !/^(P|BLOCKQUOTE)$/.test(b.tagName))) return;
+  const total = md.textContent.length, lead = blocks.slice(0, first).reduce((n, b) => n + b.textContent.length, 0);
+  if (total < 1400 || blocks.length - first < 3 || lead > total * 0.4) return;
+  const key = "more:" + m.id;
+  const rest = document.createElement("div"); rest.className = "more";
+  rest.append(...blocks.slice(first));
+  const titles = [...rest.querySelectorAll(":scope > h1, :scope > h2, :scope > h3")].map((h) => h.textContent.trim()).slice(0, 4);
+  const button = document.createElement("button"); button.type = "button"; button.className = "more-toggle";
+  const set = (open) => {
+    md.classList.toggle("folded", !open); button.setAttribute("aria-expanded", String(open));
+    button.innerHTML = `${CHEV}<b></b><span></span>`;
+    button.querySelector("b").textContent = open ? "Show less" : "Show the full answer";
+    button.querySelector("span").textContent = open ? "" : titles.join(" · ");
+  };
+  button.onclick = () => { const open = md.classList.contains("folded"); openState.set(key, open); set(open); if (!open) md.scrollIntoView({ block: "nearest" }); };
+  md.append(rest, button);
+  set(isOpen(key, streamed.has(m.id) || state.searchHit === m.id));
+}
+
+// One tool call: what was asked (the shell command, or the arguments) and what came back.
+function toolCard(it, full, out, dur, running) {
+  let call = null;
+  try { call = full ? JSON.parse(full) : null; } catch {}
+  const args = call && typeof call.args === "object" && call.args ? call.args : null;
+  const failed = out && !out.ok;
+  const el = document.createElement("div"); el.className = "call" + (failed ? " failed" : "");
+  el.innerHTML = `<header><span class="ico"></span><b></b><span class="what"></span><span class="state"></span><span class="t"></span></header>`;
+  el.querySelector(".ico").textContent = it.emoji; el.querySelector("b").textContent = it.name; el.querySelector(".t").textContent = dur;
+  el.querySelector(".what").textContent = typeof args?.command === "string" ? "" : it.detail;
+  const state = el.querySelector(".state");
+  if (running) { state.className = "state chip-run"; state.textContent = "running"; }
+  else if (out) { state.className = "state " + (failed ? "chip-fail" : "chip-ok"); state.textContent = failed ? "failed" : "done"; }
+  else state.remove();
+  const section = (label, text, cls) => {
+    const box = document.createElement("div"); box.className = "io " + cls;
+    box.innerHTML = `<div class="io-head"><span></span><button type="button">Copy</button></div><pre></pre>`;
+    box.querySelector("span").textContent = label; box.querySelector("pre").textContent = text;
+    const copy = box.querySelector("button"); copy.onclick = () => copyText(text, copy);
+    el.appendChild(box); return box;
+  };
+  if (typeof args?.command === "string") section("Command", args.command, "cmd");
+  else if (args && Object.keys(args).length) section("Input", JSON.stringify(args, null, 2), "args");
+  else if (!call && full) section("Input", full, "args");
+  if (out) {
+    const box = section(failed ? "Error" : "Output", out.text || "(no output)", "out");
+    if (out.cut) { const note = document.createElement("small"); note.textContent = "Cut to the first 16 KB."; box.querySelector(".io-head span").after(note); }
+  }
+  return el;
+}
+
+// Pages the browser tools opened, as cards with the page title and site.
+const PAGE_TOOLS = new Set(["browser_open", "browser_navigate"]);
+function pageTitle(text) {
+  try { const value = JSON.parse(text); const title = value?.title ?? value?.tab?.title; return typeof title === "string" ? title : ""; } catch {}
+  return /^title:\s*(.+)$/im.exec(text || "")?.[1] || "";
+}
+function pagesVisited(m, parts) {
+  const pages = new Map();
+  parts.filter((p) => p.type === "tools").flatMap((p) => p.items).forEach((it) => {
+    if (!PAGE_TOOLS.has(it.name) || m.out?.[it.i]?.ok === false) return;
+    let url;
+    try { url = new URL(JSON.parse(m.full?.[it.i] || "{}").args?.url); } catch { return; }
+    if (!/^https?:$/.test(url.protocol)) return;
+    pages.set(url.href, { url, title: pageTitle(m.out?.[it.i]?.text).trim().slice(0, 140) });
+  });
+  if (!pages.size) return null;
+  const box = document.createElement("div"); box.className = "pages";
+  box.innerHTML = `<div class="pages-label">Pages visited</div><div class="pages-row"></div>`;
+  [...pages.values()].slice(0, 8).forEach(({ url, title }) => {
+    const host = url.hostname.replace(/^www\./, "");
+    const a = document.createElement("a"); a.className = "page-card"; a.href = url.href; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.innerHTML = `<span class="mono" aria-hidden="true"></span><span class="txt"><b></b><small></small></span>`;
+    a.querySelector(".mono").textContent = host[0]?.toUpperCase() || "?";
+    a.querySelector(".mono").dataset.hue = String([...host].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 6, 0));
+    a.querySelector("b").textContent = title || decodeURIComponent(url.pathname.replace(/\/$/, "")) || host;
+    a.querySelector("small").textContent = host;
+    a.title = url.href;
+    box.querySelector(".pages-row").appendChild(a);
+  });
+  return box;
+}
+
 export function fillBot(d, m, isLast) {
   renderShellJobs(d.querySelector(".shell-jobs"), m);
   const reply = activeReply();
   const live = reply?.msgId === m.id;
+  if (live) streamed.add(m.id);
   const partsEl = d.querySelector(".parts");
   const raw = m.content || "";
   const pendingReply = live || !!m.reply;
@@ -97,15 +185,14 @@ export function fillBot(d, m, isLast) {
     const list = document.createElement("div"); list.className = "calls";
     p.items.forEach((it) => {
       const t = tt[it.i]; const dur = t && t.e ? secs(t.e - t.s) : running && it === cur ? "running…" : "";
-      const el = document.createElement("div"); el.className = "call";
-      el.innerHTML = `<header><span></span><b></b><span class="t"></span></header>`;
-      el.querySelector("span").textContent = it.emoji; el.querySelector("b").textContent = it.name; el.querySelector(".t").textContent = dur;
-      const full = (m.full && m.full[it.i]) || it.detail;
-      if (full) { const pre = document.createElement("pre"); pre.textContent = full; el.appendChild(pre); }
-      list.appendChild(el);
+      list.appendChild(toolCard(it, m.full?.[it.i], m.out?.[it.i], dur, running && it === cur));
     });
     partsEl.appendChild(list);
   });
+  if (!live) {
+    const kids = [...partsEl.children], answer = kids.filter((k) => k.classList.contains("md")).pop();
+    if (answer && !kids.slice(kids.indexOf(answer) + 1).some((k) => k.classList.contains("tools"))) foldLong(answer, m);
+  }
   if (thoughtBody && live && thoughtBody.clientHeight) thoughtBody.scrollTop = !kept || kept.end ? thoughtBody.scrollHeight : kept.top;
   const approvals = live ? reply.approvals : null;
   if (live && !approvals.size && (parts.length ? parts[parts.length - 1].type === "tools" : !thoughtBody)) { const t = document.createElement("div"); t.className = "typing"; t.setAttribute("aria-label", "Jammy is working"); t.innerHTML = "<i></i><i></i><i></i>"; partsEl.appendChild(t); }
@@ -116,7 +203,10 @@ export function fillBot(d, m, isLast) {
 
   renderApprovals(d.querySelector(".approvals"), m, approvals || new Map());
   const foot = d.querySelector(".foot"); foot.innerHTML = "";
+  d.querySelectorAll(".mbody > .pages, .mbody > .outputs").forEach((el) => el.remove());
   if (live) return;
+  const pages = pagesVisited(m, parts);
+  if (pages) foot.before(pages);
   const files = serveOutputs(m.outputs);
   if (files) foot.before(files);
   if (m.ms) { const s = document.createElement("span"); s.className = "stats"; s.textContent = secs(m.ms) + (parts.toolCount ? ` · ${parts.toolCount} tool${parts.toolCount > 1 ? "s" : ""}` : ""); foot.appendChild(s); }

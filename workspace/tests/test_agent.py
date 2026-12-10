@@ -144,7 +144,7 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         await collect(build_agent(model), self.memory, [{"role": "user", "content": "hi"}])
         instructions = seen[0][1].instructions
         self.assertIn("use a table when comparing", instructions.lower())
-        for block in ("> [!TIP]", "> [!WARNING]", "<details><summary>"):
+        for block in ("> [!TIP]", "> [!WARNING]", "<details><summary>", "```chart", '{"type": "bar"', "```mermaid"):
             self.assertIn(block, instructions)
         self.assertNotIn("Do not use headings or tables", instructions)
 

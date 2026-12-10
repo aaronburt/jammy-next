@@ -1,8 +1,34 @@
 import { QUESTION_FENCE } from "./config.js";
+import { richBlocks } from "./blocks.js";
 import { esc } from "./util.js";
 
 const hasMarked = typeof window.marked !== "undefined";
-if (hasMarked) marked.setOptions({ gfm: true, breaks: true });
+// A fence's info string is "lang", "lang title=\"path\"", "lang:path" or "lang path"; marked keeps only the language.
+export function fenceInfo(info) {
+  const text = String(info || "").trim();
+  const titled = /\b(?:title|file|filename)=(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(text);
+  const [head = "", ...rest] = text.replace(titled?.[0] || "", "").trim().split(/\s+/);
+  const colon = head.indexOf(":");
+  const lang = (colon > 0 ? head.slice(0, colon) : head).toLowerCase();
+  const loose = rest.find((word) => /[./]/.test(word) && word.length <= 120);
+  const file = titled ? titled[1] || titled[2] || titled[3] : colon > 0 ? head.slice(colon + 1) : loose || "";
+  return { lang, file };
+}
+if (hasMarked) marked.use({
+  gfm: true, breaks: true,
+  renderer: {
+    code(code, info) {
+      const { lang, file } = fenceInfo(info);
+      return `<pre><code${lang ? ` class="language-${esc(lang)}"` : ""}${file ? ` data-file="${esc(file)}"` : ""}>${esc(code.replace(/\n$/, ""))}</code></pre>\n`;
+    },
+  },
+});
+const HIGHLIGHT_LIMIT = 40000;
+function highlight(code, lang) {
+  const hljs = window.hljs;
+  if (!hljs || !lang || !hljs.getLanguage(lang) || code.textContent.length > HIGHLIGHT_LIMIT) return;
+  try { code.innerHTML = hljs.highlight(code.textContent, { language: lang, ignoreIllegals: true }).value; code.classList.add("hljs"); } catch {}
+}
 export function renderMd(text) {
   if (!hasMarked || !window.DOMPurify) return miniMd(text);
   const fences = (text.match(/^```/gm) || []).length;
@@ -41,26 +67,50 @@ function callout(quote) {
   const title = document.createElement("div"); title.className = "callout-title"; title.textContent = CALLOUTS[kind];
   quote.prepend(title);
 }
+const STATUS_WORDS = {
+  ok: "ok|up to date|up-to-date|running|active|healthy|passed|pass|passing|success|succeeded|done|enabled|online|yes|installed|connected|complete|completed|ready|synced",
+  warn: "warning|warn|degraded|pending|outdated|update available|partial|skipped|paused|restarting|starting|waiting|queued|slow|stale",
+  err: "failed|fail|failing|error|errored|down|stopped|offline|missing|crashed|unhealthy|exited|no|not installed|critical|broken|dead|expired|blocked",
+  idle: "unknown|n/a|idle|inactive|disabled|none|not run",
+};
+const STATUS = new Map(Object.entries(STATUS_WORDS).flatMap(([kind, words]) => words.split("|").map((word) => [word, kind])));
+// A table cell that holds only a status word, such as "running" or "failed", is shown as a coloured chip.
+function statusChip(cell) {
+  if (cell.children.length > 1 || (cell.firstElementChild && !/^(STRONG|EM|CODE)$/.test(cell.firstElementChild.tagName))) return;
+  const text = cell.textContent.trim();
+  const kind = text.length <= 24 && STATUS.get(text.toLowerCase().replace(/[.!]$/, ""));
+  if (!kind) return;
+  const chip = document.createElement("span"); chip.className = "chip chip-" + kind; chip.textContent = text;
+  cell.replaceChildren(chip);
+}
 export function decorate(el, finished) {
   el.querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
   el.querySelectorAll("blockquote").forEach(callout);
   el.querySelectorAll("ol[start]").forEach((ol) => { const n = parseInt(ol.getAttribute("start"), 10); if (Number.isFinite(n)) ol.style.counterReset = "step " + (n - 1); });
+  el.querySelectorAll("td").forEach(statusChip);
   el.querySelectorAll("table").forEach((t) => { const w = document.createElement("div"); w.className = "tbl"; t.replaceWith(w); w.appendChild(t); });
+  if (finished) richBlocks(el);
   el.querySelectorAll("pre").forEach((pre, index) => {
     const code = pre.querySelector("code");
     const m = code && /language-([\w+#-]+)/.exec(code.className || "");
+    const lang = m?.[1].toLowerCase() || "";
+    const file = code?.dataset.file || "";
     const wrap = document.createElement("div"); wrap.className = "codeblock";
     wrap.innerHTML = `<div class="bar"><i></i><i></i><span></span><button type="button">Copy</button></div>`;
-    wrap.querySelector("span").textContent = m ? m[1] : "code";
+    const label = wrap.querySelector("span");
+    label.textContent = file || lang || "code";
+    if (file) { label.className = "file"; label.title = file; if (lang) { const tag = document.createElement("em"); tag.textContent = lang; label.after(tag); } }
+    if (code) highlight(code, lang);
     const btn = wrap.querySelector("button"); btn.onclick = () => copyText(code ? code.innerText : pre.innerText, btn);
     if (finished) {
-      const lang = m?.[1].toLowerCase() || "";
       const extension = Object.hasOwn(fileExtensions, lang) ? fileExtensions[lang] : /^[a-z0-9]{1,12}$/.test(lang) ? lang : "txt";
+      const base = file.split(/[\\/]/).pop().replace(/[^\w.+-]/g, "_");
       const save = document.createElement("button"); save.type = "button"; save.textContent = "Download";
-      save.onclick = () => downloadText(code?.textContent ?? pre.textContent, "jammy-snippet-" + (index + 1) + "." + extension);
+      save.onclick = () => downloadText(code?.textContent ?? pre.textContent, base || "jammy-snippet-" + (index + 1) + "." + extension);
       wrap.firstChild.appendChild(save);
     }
     pre.replaceWith(wrap); wrap.appendChild(pre);
+    if (pre.hidden) { pre.hidden = false; wrap.hidden = true; }
   });
 }
 export function copyText(text, label) {
