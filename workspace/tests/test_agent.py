@@ -148,6 +148,15 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(block, instructions)
         self.assertNotIn("Do not use headings or tables", instructions)
 
+    async def test_the_style_rules_keep_simple_answers_short_and_on_the_question(self):
+        model, seen = scripted("ok")
+        await collect(build_agent(model), self.memory, [{"role": "user", "content": "hi"}])
+        instructions = seen[0][1].instructions
+        self.assertIn("Answer the question that was asked, at the depth it was asked.", instructions)
+        self.assertIn("A simple question", instructions)
+        self.assertIn("never add sections just to fill one out", instructions)
+        self.assertLess(instructions.index("Answer the question that was asked"), instructions.index("in bold"))
+
     def test_run_context_formats_the_time_and_zone(self):
         from datetime import datetime, timezone
         with mock.patch.dict(os.environ, {"TZ": "Europe/London"}):
