@@ -1,4 +1,4 @@
-// The model picker and reasoning effort. 🎛️ in the composer opens a menu with the models the LiteLLM proxy lists
+// The model picker and reasoning effort. The model button in the composer opens a menu with the models the LiteLLM proxy lists
 // (GET /api/models) and the effort. With effort on Auto the router names one for the chat, and without a router (or
 // an answer from it) the server uses medium. The choices are kept per device in `settings.model` ("" is the server default,
 // MODEL_NAME in .env) and `settings.effort`, and the server sends them with each reply. Starred models (favourites) are
