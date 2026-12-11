@@ -191,3 +191,34 @@ fn each_channel_is_one_discord_chat_until_new_is_sent() {
     let (other, _) = add_turn(&mut conn, "200", "Hi", "aaron", "r4", None).unwrap();
     assert_ne!(other["chat_id"], third["chat_id"]);
 }
+
+#[test]
+fn the_bot_answers_its_own_slash_commands_and_leaves_the_rest_to_the_agent() {
+    assert_eq!(own_command("!new"), Some(Command::New));
+    assert_eq!(own_command("/new"), Some(Command::New));
+    assert_eq!(own_command("/WHY"), Some(Command::Why));
+    assert_eq!(own_command("/help"), Some(Command::Help));
+    assert_eq!(own_command("/model glm"), Some(Command::PageOnly("model".into())));
+    assert_eq!(own_command("/sh ls"), None, "the agent runs /sh, under the safety rules");
+    assert_eq!(own_command("/etc/hosts"), None);
+    let help = help_text();
+    assert!(help.contains("`/why`") && help.contains("`/remember <what to save>`"), "{help}");
+}
+
+#[test]
+fn why_says_the_route_and_any_raised_effort_of_the_latest_reply() {
+    assert!(why_text(None).starts_with("There's no reply"));
+    let chat = json!({ "messages": [
+        { "role": "user", "content": "fix the build" },
+        { "role": "assistant", "content": "ok", "by": { "model": "go/glm-5.3", "effort": "medium" },
+          "routed": { "model": "go/glm-5.3", "route": "code", "effort": "medium", "reason": "a build error" },
+          "raised": [{ "from": "medium", "to": "high", "reason": "tricky linker issue" }] },
+        { "role": "assistant", "content": "" },
+    ]});
+    let text = why_text(Some(&chat));
+    assert!(text.contains("**Model** go/glm-5.3"), "{text}");
+    assert!(text.contains("**Route** code, picked from the first message. “a build error”"), "{text}");
+    assert!(text.contains("**Effort** medium → high, raised by Jammy. “tricky linker issue”"), "{text}");
+    let picked = json!({ "messages": [{ "role": "assistant", "content": "hi", "by": { "model": "m", "effort": "low" } }] });
+    assert!(why_text(Some(&picked)).contains("not routed"));
+}

@@ -22,6 +22,7 @@ export const state = {
   searchHit: "",
   safety: null, // the shell command check from /api/safety: { mode, setting, default, ask_at, model, can_save }
   mention: null,
+  slash: null, // the slash command popup (commands.js): { items, key, sel }
 };
 export const replies = new Map();
 export const activeReply = () => replies.get(state.activeId);
