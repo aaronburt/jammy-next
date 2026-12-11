@@ -2,6 +2,7 @@
   "plugins": {
     "persistence": { "enabled": false },
     "youtube": { "enabled": false },
-    "vnc": { "enabled": false }
+    "vnc": { "enabled": false },
+    "jammy": { "enabled": true }
   }
 }

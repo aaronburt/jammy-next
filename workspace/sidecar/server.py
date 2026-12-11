@@ -20,7 +20,7 @@ from starlette.routing import Route
 from . import agent as agent_module, mcp
 from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, stream_reply
 from .approvals import Approvals, ChannelGuard, ShellGate, ToolGate, ask_at, default_mode, risk_level
-from .browser import Camofox
+from .browser import BrowserMonitor, Camofox
 from .compaction import Settings as CompactionSettings
 from .errors import explain
 from .jobs import Scheduler
@@ -84,13 +84,17 @@ def create_app(backend: Any = None) -> Starlette:
     backend = backend or Backend()
     jobs = ShellJobs()
     approvals = Approvals()
+    monitor = BrowserMonitor.from_env()
     default_mode()
 
     @asynccontextmanager
     async def lifespan(app):
+        watcher = asyncio.create_task(monitor.run()) if monitor else None
         try:
             yield
         finally:
+            if watcher:
+                watcher.cancel()
             await jobs.close()
 
     def authorised(request: Request) -> bool:
@@ -123,7 +127,7 @@ def create_app(backend: Any = None) -> Starlette:
             return PlainTextResponse(str(e), status_code=400)
         settings = model_settings(body.get("chat_id"), body.get("reasoning_effort"))
         helper_settings = without_effort(settings)
-        browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"))
+        browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"), monitor)
         scheduler = None if body.get("job") is True else Scheduler.from_env()
         agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler)
 
@@ -206,6 +210,11 @@ def create_app(backend: Any = None) -> Starlette:
             return JSONResponse({"error": explain(e)}, status_code=502)
         return JSONResponse({"text": result.output})
 
+    @protected
+    async def browser(request: Request):
+        """Whether Camofox is answering and its recent restarts, for the page's notice."""
+        return JSONResponse(monitor.view() if monitor else {"enabled": False})
+
     async def healthz(_: Request):
         return PlainTextResponse("ok\n")
 
@@ -253,5 +262,6 @@ def create_app(backend: Any = None) -> Starlette:
         Route("/safety", safety),
         Route("/models", models),
         Route("/mcp/test", mcp_test, methods=["POST"]),
+        Route("/browser", browser),
         Route("/healthz", healthz),
     ], lifespan=lifespan)

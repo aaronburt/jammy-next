@@ -29,6 +29,7 @@ import "./jobs.js";
 import "./mcp.js";
 import "./files.js";
 import "./updates.js";
+import "./camofox.js";
 import "./safety.js";
 import { loadModels } from "./models.js";
 import { drafts, keepDraftFiles, loadDraft, restoreDraftRefs, saveDrafts, savedDrafts } from "./drafts.js";
