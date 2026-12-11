@@ -68,14 +68,13 @@ export const chatText = (content) => typeof content === "string" ? content : con
 export async function run(c, previous) {
   if (replies.has(c.id)) return;
   abortFollow(c.id);
-  const { mood } = settings;
   const m = previous || { id: uid(), role: "assistant", content: "", t: Date.now(), tt: [] };
   if (!previous) {
     m.reply = privateKey();
     c.messages.push(m); c.updated = Date.now();
   }
   const controller = new AbortController();
-  const info = { convId: c.id, msgId: m.id, controller, mood, steer: false, userStop: false, pending: [], approvals: new Map() };
+  const info = { convId: c.id, msgId: m.id, controller, steer: false, userStop: false, pending: [], approvals: new Map() };
   replies.set(c.id, info);
   save(); renderHistory();
   if (state.activeId === c.id) { renderChat(); updateSend(); }

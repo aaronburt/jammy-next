@@ -3,11 +3,11 @@ import { settings } from "./state.js";
 import { esc, isPrivateKey } from "./util.js";
 
 // The server builds the model request from the stored chat; the page says which message to answer and how.
-function chatRequest(signal, mood, chatId, messageId) {
+function chatRequest(signal, chatId, messageId) {
   return {
     method: "POST", signal,
     headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
-    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), ...(settings.effort ? { effort: settings.effort } : {}), chat_id: chatId, message_id: messageId, level: mood }),
+    body: JSON.stringify({ ...(settings.model ? { model: settings.model } : {}), ...(settings.effort ? { effort: settings.effort } : {}), chat_id: chatId, message_id: messageId }),
   };
 }
 
@@ -30,7 +30,7 @@ export async function replayReply(m, start, info, push, sink) {
     if (start) {
       const starting = new AbortController();
       const timer = setTimeout(() => starting.abort(), 30000);
-      const init = chatRequest(starting.signal, info.mood, info.convId, info.msgId);
+      const init = chatRequest(starting.signal, info.convId, info.msgId);
       Object.assign(init.headers, headers);
       let response;
       try { response = await fetch(path, init).catch(() => null); }

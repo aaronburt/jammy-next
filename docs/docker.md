@@ -284,7 +284,7 @@ open port (it connects out to Discord's gateway).
    # Optional:
    DISCORD_APPROVERS=<user ids that may press Approve; default: everyone allowed>
    DISCORD_CHANNELS=<channel ids where every message is answered>
-   DISCORD_LEVEL=quick            # or deep, critical
+   DISCORD_EFFORT=auto            # or low, medium, high
    JAMMY_PUBLIC_URL=https://...   # only to link files too big to post
    ```
 

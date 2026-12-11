@@ -1,5 +1,5 @@
 import { newConv } from "./chats.js";
-import { LEVEL_LABELS } from "./config.js";
+import { EFFORT_LABELS } from "./config.js";
 import { open } from "./history.js";
 import { normalizeOutputs } from "./outputs.js";
 import { renderAll } from "./render.js";
@@ -106,20 +106,20 @@ function jobForm(zone, job, done, status, cancel) {
   const scheduleField = workField("jobSchedule", "Cron schedule", schedule);
   scheduleField.append(help);
   const timezone = document.createElement("input"); timezone.type = "text"; timezone.required = true; timezone.maxLength = 64; timezone.value = job.timezone || zone;
-  const level = document.createElement("select");
-  for (const [key, label] of Object.entries(LEVEL_LABELS)) level.add(new Option(label, key));
-  level.value = Object.hasOwn(LEVEL_LABELS, job.level) ? job.level : "quick";
+  const effort = document.createElement("select");
+  for (const [key, label] of Object.entries(EFFORT_LABELS)) effort.add(new Option(label, key));
+  effort.value = Object.hasOwn(EFFORT_LABELS, job.effort) ? job.effort : "auto";
   const once = document.createElement("input"); once.type = "checkbox"; once.checked = !!job.once;
   const onceLabel = document.createElement("label"); onceLabel.className = "job-once"; onceLabel.append(once, " Run once, then switch off");
   const submit = actionButton(job.id ? "Save changes" : "Add job", null, true); submit.type = "submit";
   form.append(workField("jobName", "Name", name), workField("jobPrompt", "Prompt", prompt), workField("jobPreset", "Schedule", preset),
     scheduleField, workField("jobZone", "Time zone", timezone),
-    workField("jobLevel", "Thinking level", level), onceLabel, submit);
+    workField("jobEffort", "Reasoning effort", effort), onceLabel, submit);
   if (job.id) form.append(actionButton("Cancel", cancel));
   form.onsubmit = async (e) => {
     e.preventDefault();
     status.textContent = "";
-    const body = { name: name.value, prompt: prompt.value, schedule: schedule.value, timezone: timezone.value, level: level.value, once: once.checked };
+    const body = { name: name.value, prompt: prompt.value, schedule: schedule.value, timezone: timezone.value, effort: effort.value, once: once.checked };
     try {
       if (job.id) await send("/" + job.id, "PATCH", body); else await send("", "POST", body);
       await done();

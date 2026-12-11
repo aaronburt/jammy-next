@@ -112,7 +112,6 @@
             <button class="effort" type="button" role="radio" data-e="medium">Medium</button>
             <button class="effort" type="button" role="radio" data-e="high">High</button>
           </div>
-          <p class="model-note" id="effortNote"></p>
         </div>
         <div class="model-menu safety-menu" id="safetyMenu" role="dialog" aria-labelledby="safetyMenuHead" hidden>
           <div class="eyebrow" id="safetyMenuHead">Shell safety</div>
@@ -131,10 +130,7 @@
             <button class="icon-btn attach-file" id="attachFiles" type="button" aria-label="Attach files" title="Attach files"><svg width="20" height="20" aria-hidden="true"><use href="#i-attach"/></svg></button>
             <input id="filePicker" type="file" aria-label="Files to attach" multiple hidden>
             <div class="composer-controls">
-              <div class="moods" id="moods" role="group" aria-label="Thinking profile">
-                <button class="mood" type="button" data-m="quick" aria-label="Quick" title="Quick"><span class="mood-icon" aria-hidden="true">⚡</span><span class="mood-label">Quick</span></button>
-                <button class="mood" type="button" data-m="deep" aria-label="Balanced" title="Balanced"><span class="mood-icon" aria-hidden="true">🧠</span><span class="mood-label">Balanced</span></button>
-                <button class="mood" type="button" data-m="critical" aria-label="Smart" title="Smart"><span class="mood-icon" aria-hidden="true">⚖️</span><span class="mood-label">Smart</span></button>
+              <div class="moods" id="moods">
                 <button class="mood-model" id="modelBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelMenu"><span class="mood-icon" aria-hidden="true">🎛️</span><span class="mood-label" id="modelLabel"></span></button>
               </div>
               <button class="safety-chip" id="safetyChip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="safetyMenu" hidden></button>
