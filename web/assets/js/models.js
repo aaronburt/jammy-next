@@ -1,8 +1,8 @@
 // The model picker and reasoning effort. Both live at the end of the Quick / Balanced / Smart pill: 🎛️ opens a menu
 // with the models the LiteLLM proxy lists (GET /api/models) and the effort. Auto effort follows the level (Quick low,
-// Balanced medium, Smart high). The choices are kept per device in `settings.model` and `settings.effort`, and the
-// server sends them with each reply. Starred models (favourites) are kept on the server, so every device shares them. Settings → Model edits the same model name and can test it.
-import { complete } from "./backend.js";
+// Balanced medium, Smart high). The choices are kept per device in `settings.model` ("" is the server default,
+// MODEL_NAME in .env) and `settings.effort`, and the server sends them with each reply. Starred models (favourites) are
+// kept on the server, so every device shares them.
 import { backend } from "./config.js";
 import { input } from "./dom.js";
 import { persist, settings } from "./state.js";
@@ -20,8 +20,8 @@ let info = null, loading = null, problem = "";
 const shortName = (name) => name.split("/").pop();
 const chosenEffort = () => (EFFORTS.includes(settings.effort) ? settings.effort : "");
 
-// The models from the proxy, fetched once a page load (and again after a failure). The page can still send any
-// name typed in Settings, so a failure only leaves the list empty.
+// The models from the proxy, fetched once a page load (and again after a failure). A saved model the proxy no longer
+// lists (such as a name typed in the old Settings → Model field) goes back to the server default.
 export function loadModels(force = false) {
   if (!backend) return Promise.resolve(null);
   if (loading && !force) return loading;
@@ -32,10 +32,11 @@ export function loadModels(force = false) {
       const body = await res.json();
       info = { default: String(body.default || ""), models: Array.isArray(body.models) ? body.models.filter((m) => typeof m === "string") : [] };
       if (body.error) problem = String(body.error);
+      else if (settings.model && info.models.length && settings.model !== info.default && !info.models.includes(settings.model)) { settings.model = ""; persist(); }
       return info;
     })
     .catch((err) => { problem = err.name === "TimeoutError" ? "The model list took too long to load." : err.message; loading = null; return info; })
-    .finally(() => { renderModelPicker(); fillDatalist(); });
+    .finally(() => { renderModelPicker(); });
   return loading;
 }
 
@@ -144,23 +145,20 @@ function renderList(focusStar) {
   filter.placeholder = `Search ${models.length} models`;
   const words = filter.hidden ? [] : filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (m) => words.every((w) => m.toLowerCase().includes(w));
-  const custom = settings.model && !models.includes(settings.model) && settings.model !== def ? settings.model : "";
   const starred = favs();
   const others = models.filter((m) => m !== def);
   const short = !words.length && !showAll && (starred.size > 0 || unstarred.size > 0) && models.length >= FILTER_FROM;
   const rows = [];
   if (words.length) {
     if (def && matches(def)) rows.push(option(def, "", "default", { star: false }));
-    if (custom && matches(custom)) rows.push(option(custom, custom, "typed in Settings"));
     rows.push(...grouped(others.filter(matches)));
   } else {
     rows.push(option(def || "Server default", "", "default", { star: false }));
-    if (custom) rows.push(option(custom, custom, "typed in Settings"));
     if (short) {
-      const picked = settings.model && settings.model !== custom && settings.model !== def && !starred.has(settings.model) && !unstarred.has(settings.model) ? [settings.model] : [];
+      const picked = settings.model && settings.model !== def && !starred.has(settings.model) && !unstarred.has(settings.model) ? [settings.model] : [];
       const shown = [...picked, ...others.filter((m) => starred.has(m) || unstarred.has(m)).sort((a, b) => byName(withinProvider(a), withinProvider(b)))];
       for (const m of shown) rows.push(option(m, m, providerOf(m), { short: true }));
-      for (const m of favourites) if (!models.includes(m) && m !== custom && m !== def) rows.push(option(m, m, "not listed now"));
+      for (const m of favourites) if (!models.includes(m) && m !== def) rows.push(option(m, m, "not listed now"));
     } else rows.push(...grouped(others));
   }
   list.replaceChildren(...rows);
@@ -172,7 +170,7 @@ function renderList(focusStar) {
   note.classList.toggle("err", !!problem);
   if (loading && !info) note.textContent = "Loading models from the proxy…";
   else if (problem) note.textContent = problem;
-  else if (!models.length) note.textContent = "The proxy listed no models. Type a name in Settings to use another one.";
+  else if (!models.length) note.textContent = "The proxy listed no models, so replies use the server default.";
   else if (words.length && !list.querySelector(".model-opt")) note.textContent = "No model matches.";
   else if (!starred.size && !unstarred.size && models.length >= FILTER_FROM) note.textContent = "Star ☆ the models you use and the menu will show just those.";
   else note.textContent = "";
@@ -234,24 +232,3 @@ efforts.addEventListener("keydown", (e) => {
 menu.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeModelMenu(); } });
 document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) closeModelMenu(false); });
 document.addEventListener("focusin", (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== button) closeModelMenu(false); });
-
-// Settings → Model: suggestions from the proxy, and a one-word request to check the chosen model answers.
-function fillDatalist() {
-  const options = [...new Set([info?.default, ...(info?.models || [])].filter(Boolean))].map((m) => { const o = document.createElement("option"); o.value = m; return o; });
-  $("sModelList").replaceChildren(...options);
-}
-const help = $("sModelHelp"), test = $("sModelTest");
-const HELP = help.textContent;
-test.addEventListener("click", async () => {
-  const model = $("sModel").value.trim();
-  const name = model || info?.default || "the default model";
-  test.disabled = true; help.classList.remove("err"); help.textContent = `Asking ${name}…`;
-  try {
-    const text = await complete([{ role: "user", content: "Reply with the single word OK." }], { model, signal: AbortSignal.timeout(60000) });
-    help.textContent = `OK, ${name} answered${text.trim() ? `: “${text.trim().slice(0, 80)}”` : "."}`;
-  } catch (err) {
-    help.textContent = err.name === "TimeoutError" ? `${name} didn't answer within a minute.` : err.message;
-    help.classList.add("err");
-  } finally { test.disabled = false; }
-});
-export function resetModelHelp() { help.textContent = HELP; help.classList.remove("err"); }
