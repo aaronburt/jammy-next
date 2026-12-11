@@ -6,7 +6,8 @@
 //
 // With auto routing on (ROUTER_MODEL and ROUTES in .env), the default is "Auto": the workspace's router picks a model
 // on a chat's first reply and the chat keeps it (`routed` on its replies). The button shows the pick for the open chat.
-// A model chosen here always wins over the router.
+// A model chosen here always wins over the router. The button always names the model that will answer (short name, as
+// on the reply label): the picked one, the router's pick, "Auto" before the router has picked, or the server default.
 import { backend } from "./config.js";
 import { input } from "./dom.js";
 import { active, persist, settings } from "./state.js";
@@ -58,9 +59,10 @@ function chatRoute() {
 // How the button and the menu's default row describe what answers when no model is picked.
 function automatic() {
   const def = info?.default ? `the server default (${info.default})` : "the server default";
-  if (!info?.router) return { label: "", detail: "default", title: def };
+  const defLabel = info?.default ? shortName(info.default) : "";
+  if (!info?.router) return { label: defLabel, detail: "default", title: def };
   const routed = chatRoute();
-  if (routed === "started") return { label: "", detail: "router picks for new chats", title: `${def}, because this chat started before auto routing picked one` };
+  if (routed === "started") return { label: defLabel, detail: "router picks for new chats", title: `${def}, because this chat started before auto routing picked one` };
   if (!routed) return { label: "Auto", detail: "router picks for this chat", title: `picked by the router (${info.router.model}) from your first message; a later message can move the chat up to a stronger or private model, never down` };
   if (!routed.route) return { label: shortName(routed.model), detail: `this chat: ${shortName(routed.model)}`, title: `${routed.model}, because the router failed${routed.error ? ` (${routed.error})` : ""}` };
   return { label: shortName(routed.model), detail: `this chat: ${shortName(routed.model)} (${routed.route})`, title: `${routed.model}, picked by the router as ${routed.route} for this chat${routed.route === "private" ? "" : "; a later message can still move it up"}` };
@@ -90,7 +92,7 @@ export function renderModelPicker() {
   const auto = automatic();
   const parts = [model ? shortName(model) : auto.label, effort ? effort[0].toUpperCase() + effort.slice(1) : ""].filter(Boolean);
   label.textContent = parts.join(" · ");
-  button.classList.toggle("custom", parts.length > 0);
+  button.classList.toggle("named", parts.length > 0);
   const title = `Model: ${model || auto.title}. Reasoning effort: ${effort || autoEffort(routed)}.`;
   button.title = title;
   button.setAttribute("aria-label", "Choose model and reasoning effort. " + title);
