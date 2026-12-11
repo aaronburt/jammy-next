@@ -91,6 +91,17 @@ const MIGRATIONS: &[&str] = &[
         reason TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX route_log_by_at ON route_log (at);",
+    // How far each quiet chat has been read for auto-saved memories (see memory.rs).
+    "CREATE TABLE memory_digests (
+        chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL DEFAULT 0,
+        updated INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        saved TEXT NOT NULL DEFAULT '[]',
+        note TEXT NOT NULL DEFAULT '',
+        model TEXT,
+        error TEXT
+    );",
 ];
 
 pub struct Store(Mutex<Connection>);

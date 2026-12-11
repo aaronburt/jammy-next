@@ -117,7 +117,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 
 **Memory**
 
-- [ ] [P21 Memory panel](#p21-memory-panel) · S
+- [x] [P21 Memory panel](#p21-memory-panel) · S
 
 **Scheduled jobs (cron)**
 
@@ -678,6 +678,9 @@ The agent's saves already show as 🧠 tool lines.
 
 **Done when:** the panel lists memories with descriptions, edits one and the agent sees the change on the next turn,
 deletes one and the index updates; names and sizes follow the limits in `memory.py`.
+
+**Done:** built as the Memory tab, together with auto-saved memories from quiet chats (`server/src/memory.rs`,
+`workspace/sidecar/digest.py`) and relevant memories opened in each reply's prompt; see docs/docker.md#memory.
 
 ## Scheduled jobs (cron)
 

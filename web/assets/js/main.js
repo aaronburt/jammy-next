@@ -29,6 +29,7 @@ import "./tools.js";
 import "./jobs.js";
 import "./mcp.js";
 import "./files.js";
+import "./memory.js";
 import "./updates.js";
 import "./camofox.js";
 import "./safety.js";

@@ -8,6 +8,7 @@ mod discord;
 mod handoff;
 mod jobs;
 mod mcp;
+mod memory;
 mod outputs;
 mod replies;
 mod request;
@@ -129,6 +130,11 @@ fn rocket() -> _ {
     let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version(), auth.sign_out()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
     let zone = or_exit(jobs::Jobs::zone_from_env());
+    let idle = or_exit(memory::idle_from_env());
+    let digester = match (store.clone(), workspace.clone(), idle) {
+        (Some(store), Some(workspace), Some(idle)) => Some((store, workspace, idle)),
+        _ => None,
+    };
     let replies = replies::Replies::new(store.clone());
     let jobs = store.clone().map(|store| jobs::Jobs::new(store, workspace.clone(), outputs.clone(), replies.clone(), zone));
     if jobs.is_none() {
@@ -169,6 +175,8 @@ fn rocket() -> _ {
         .manage(mcp)
         .mount("/api/mcp", routes![mcp::list, mcp::create, mcp::update, mcp::remove, mcp::test])
         .mount("/api/browser", routes![workspace::browser])
+        .manage(memory::MemoryTab::new(store.clone(), idle))
+        .mount("/api/memory", routes![memory::list, memory::read, memory::write, memory::remove])
         .mount("/api/shell-jobs", routes![workspace::read_shell_job, workspace::cancel_shell_job])
         .manage(chats::Chats::new(store.clone()))
         .manage(routing::Log::new(store.clone()))
@@ -187,13 +195,16 @@ fn rocket() -> _ {
         .manage(jobs.clone())
         .mount("/api/jobs", job_routes())
         .mount("/internal/jobs", job_routes())
-        .attach(AdHoc::on_liftoff("Job scheduler and upload sweeper", move |_| {
+        .attach(AdHoc::on_liftoff("Job scheduler, upload sweeper and memory digester", move |_| {
             Box::pin(async move {
                 if let Some(jobs) = jobs {
                     jobs::run_scheduler(jobs);
                 }
                 if let Some(uploads) = sweeper {
                     uploads::run_sweeper(uploads);
+                }
+                if let Some((store, workspace, idle)) = digester {
+                    memory::run_digester(store, workspace, idle);
                 }
                 if let Some((settings, store)) = discord {
                     discord::start(settings, store, bot_replies, bot_workspace, bot_outputs);

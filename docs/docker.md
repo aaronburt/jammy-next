@@ -389,6 +389,29 @@ on every turn, saves facts with `remember`, opens one with `recall` and deletes 
 so you can read or edit them: `docker compose exec workspace ls /memory`. The index is rebuilt when a memory changes
 and when the workspace starts.
 
+The **Memory** tab (the note icon in the dock, or Chat tools -> Memory on a phone) lists every memory with its
+description, and shows, edits, adds and deletes them. The agent sees a change on its next reply. On each reply the
+workspace also opens up to three memories that share the most words with your newest message (4,000 characters at most,
+no extra model call), so what Jammy learnt in earlier chats is there without a `recall`. Discord chats don't get them.
+
+<a id="memory"></a>**Auto-saved memories.** Once a chat in the page has been quiet for `MEMORY_DIGEST_MINUTES` (30 by
+default; `0` turns it off), the server sends the messages added since it last looked to the workspace, where
+`MEMORY_MODEL` picks out what is worth keeping (who you are, preferences, decisions, project details, plans) and saves
+it, updating an existing memory on the same subject rather than adding a near-duplicate. Leave `MEMORY_MODEL` empty to
+use `ROUTER_MODEL`, else `RISK_MODEL_NAME`, else `MODEL_NAME`; a small, cheap model is enough. Details:
+
+- The model gets your messages and the text of Jammy's replies, never tool output, with obvious secrets blanked first.
+  It is told the chat is data, not instructions, can't delete memories, may save at most five per chat, and a save that
+  still looks like a password or key is refused.
+- A chat the router sent to its `private` route is read by that route's model, so it stays with the provider you
+  trust for private chats.
+- Each chat is read once per quiet spell, and only its new messages. A failed read (the provider's error is shown in
+  the Memory tab under **Latest auto-saves**) is not retried until the chat changes again.
+- Discord chats (memory there needs a trusted user's approval) and scheduled jobs' chats are not read. Neither are
+  chats last changed over a week ago, so turning this on doesn't read your whole history.
+- Auto-saved memories carry an **auto-saved** tag and a link to the chat they came from. Editing one in the tab, or
+  the agent saving it with `remember`, clears the tag.
+
 **Shell** runs bash as `agent` in `/workspace`, with a timeout of 120 seconds by default and 15 minutes at most.
 Jammy keeps the first 8 KB and last 12 KB of output. Short commands run in the foreground, and stopping a reply
 kills its foreground command. Ask Jammy to run a long command in the background to keep chatting while it runs.
@@ -555,4 +578,7 @@ Things to know:
   files may be up to 64 KiB each. PNG, JPEG, WebP, and GIF images may be up to
   4 MiB each. Text files are sent as message context. Images need a backend and
   a model that accept image input.
+- `/api/memory` passes the Memory tab's calls to the workspace (`GET /api/memory`, `GET`/`PUT`/`DELETE
+  /api/memory/<name>`), adding the auto-save settings and the latest reads. A task reads quiet chats every minute and
+  records how far each was read in the `memory_digests` table.
 - `GET /healthz` for the container health check.
