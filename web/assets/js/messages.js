@@ -259,12 +259,21 @@ export function fillBot(d, m, isLast) {
   const files = serveOutputs(m.outputs);
   if (files) foot.before(files);
   if (m.ms) { const s = document.createElement("span"); s.className = "stats"; s.textContent = secs(m.ms) + (parts.toolCount ? ` · ${parts.toolCount} tool${parts.toolCount > 1 ? "s" : ""}` : ""); foot.appendChild(s); }
-  // Which model wrote the reply (older replies don't know): the name after the provider prefix, full name on hover.
+  // Which model wrote the reply (older replies don't know): the name after the provider prefix. Clicking it says why:
+  // the route, the router's reason, and any effort Jammy raised itself to.
   if (typeof m.by?.model === "string" && m.by.model) {
-    const by = document.createElement("span"); by.className = "by";
-    by.textContent = m.by.model.split("/").pop() + (m.by.effort ? ` · ${m.by.effort}` : "");
-    by.title = `Written by ${m.by.model}${m.by.effort ? ` with ${m.by.effort} reasoning effort` : ""}`;
+    const raised = Array.isArray(m.raised) ? m.raised.filter((r) => typeof r?.to === "string") : [];
+    const effort = raised.length ? `${m.by.effort || raised[0].from || "medium"} → ${raised.at(-1).to}` : m.by.effort;
+    const by = document.createElement("button"); by.type = "button"; by.className = "by";
+    by.textContent = (m.routed?.change === "up" ? "↑ " : "") + m.by.model.split("/").pop() + (effort ? ` · ${effort}` : "");
+    by.title = `Written by ${m.by.model}${effort ? ` with ${effort} reasoning effort` : ""}. Click for why.`;
+    const why = whyPanel(m, raised);
+    // Kept open across re-renders (a follow-up suggestion arriving repaints the reply).
+    const show = (open) => { why.hidden = !open; by.setAttribute("aria-expanded", String(open)); if (open) openWhy.add(m.id); else openWhy.delete(m.id); };
+    show(openWhy.has(m.id));
+    by.onclick = () => show(why.hidden);
     foot.appendChild(by);
+    foot.appendChild(why);
   }
   const copy = document.createElement("button"); copy.type = "button"; copy.innerHTML = `<svg width="14" height="14"><use href="#i-copy"/></svg><span>Copy</span>`;
   copy.onclick = () => copyText(stripTools(m.content || ""), copy.querySelector("span")); foot.appendChild(copy);
@@ -280,6 +289,31 @@ export function fillBot(d, m, isLast) {
   const branch = branchAction(active(), m);
   if (branch) foot.appendChild(branch);
   if (isLast) { const re = document.createElement("button"); re.type = "button"; re.innerHTML = `<svg width="14" height="14"><use href="#i-redo"/></svg>Regenerate`; re.onclick = regenerate; foot.appendChild(re); }
+}
+
+const openWhy = new Set();
+
+// The explanation under a reply's model label: model, route and the router's reason, and effort with any raises.
+function whyPanel(m, raised) {
+  const panel = document.createElement("dl"); panel.className = "why"; panel.hidden = true;
+  const row = (term, text, note) => {
+    const dt = document.createElement("dt"); dt.textContent = term;
+    const dd = document.createElement("dd"); dd.textContent = text;
+    if (note) { const small = document.createElement("small"); small.textContent = note; dd.append(document.createElement("br"), small); }
+    panel.append(dt, dd);
+  };
+  row("Model", m.by.model);
+  const r = m.routed;
+  if (r && typeof r.model === "string") {
+    const reason = r.reason ? `“${r.reason}”` : "";
+    if (!r.route) row("Route", "none, the server default", r.error ? `The router failed: ${r.error}` : "The router didn't name a route.");
+    else if (r.change === "up") row("Route", `${r.route}, moved up from ${r.from || "the default"} by this message`, reason || "The router asked for a stronger or private model.");
+    else if (r.change === "stay") row("Route", `${r.route ?? "the server default"}, kept`, r.error ? `The check failed, so the chat stayed: ${r.error}` : `The router read this message as ${r.said || "the same"}${reason ? `: ${reason}` : ""}. A chat only moves up.`);
+    else row("Route", `${r.route}, picked from the first message`, reason);
+  } else row("Route", "not routed", "Picked in the model menu, or auto routing was off for this chat.");
+  if (raised.length) for (const x of raised) row("Effort", `${x.from || "medium"} → ${x.to}, raised by Jammy`, x.reason ? `“${x.reason}”` : "");
+  else if (m.by.effort) row("Effort", m.by.effort, r?.effort ? "Picked by the router." : "");
+  return panel;
 }
 
 function replyAction(icon, label, click) {

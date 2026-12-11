@@ -187,7 +187,25 @@ fn a_chat_is_routed_on_its_first_reply_and_keeps_the_route() {
     save("c2", vec![user("u1"), reply("a1", routed), user("u2"), reply("a2", json!({}))]);
     let body = build(&store.conn(), "c2", "a2", None, None).unwrap();
     assert_eq!((body.get("route"), body["model"].clone()), (None, json!("opencode-go/glm-5.3")));
-    assert_eq!(build(&store.conn(), "c2", "a2", Some("kimi-k2"), None).unwrap()["model"], "kimi-k2");
+    // With the chat's route, so the router can move it up.
+    assert_eq!(body["reroute"], json!({ "route": "private" }));
+    let picked = build(&store.conn(), "c2", "a2", Some("kimi-k2"), None).unwrap();
+    assert_eq!((picked["model"].clone(), picked.get("reroute")), (json!("kimi-k2"), None));
+
+    // A chat moved up keeps its newest route; one that fell back to MODEL_NAME is sent with no route.
+    let first = json!({ "routed": { "model": "ds", "route": "general", "change": "first" } });
+    let up = json!({ "routed": { "model": "glm", "route": "private", "change": "up", "from": "general" } });
+    save("c5", vec![user("u1"), reply("a1", first), user("u2"), reply("a2", up), user("u3"), reply("a3", json!({}))]);
+    let body = build(&store.conn(), "c5", "a3", None, None).unwrap();
+    assert_eq!((body["model"].clone(), body["reroute"].clone()), (json!("glm"), json!({ "route": "private" })));
+    save("c6", vec![user("u1"), reply("a1", json!({ "routed": { "model": "default", "route": null } })), user("u2"), reply("a2", json!({}))]);
+    assert_eq!(build(&store.conn(), "c6", "a2", None, None).unwrap()["reroute"], json!({ "route": null }));
+
+    // On Auto the chat keeps the highest effort the router or the agent chose, even when a later reply says lower.
+    let raised = json!({ "routed": { "model": "m", "route": "code", "effort": "low" }, "raised": [{ "from": "low", "to": "high", "reason": "r" }] });
+    let later = json!({ "routed": { "model": "m", "route": "code", "change": "stay", "effort": "medium" } });
+    save("c7", vec![user("u1"), reply("a1", raised), user("u2"), reply("a2", later), user("u3"), reply("a3", json!({}))]);
+    assert_eq!(build(&store.conn(), "c7", "a3", None, None).unwrap()["reasoning_effort"], "high");
 
     // On Auto the router's effort for the chat is used; a picked effort wins, and the workspace is told which it is.
     let routed = json!({ "routed": { "model": "m", "route": "hard", "effort": "high" } });

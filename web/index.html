@@ -205,6 +205,11 @@
       <select id="sShellRisk"><option value="auto">Auto: allow or block by itself</option><option value="approval">Approval: ask before risky ones</option><option value="off">Off</option></select>
       <span class="help" id="safetyHelp" role="status"></span>
     </div>
+    <div class="group">Auto routing</div>
+    <div class="field">
+      <span class="help">How often the router picked a model, checked a later message and moved a chat up, and how often Jammy raised its own reasoning effort. Each move is also written to the server log.</span>
+      <div class="routing-stats" id="routingStats" role="status">Loading…</div>
+    </div>
     <div class="group">Personality</div>
     <div class="field">
       <label for="sName">What should Jammy call you?</label>

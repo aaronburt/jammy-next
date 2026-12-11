@@ -80,6 +80,17 @@ const MIGRATIONS: &[&str] = &[
     // The shell check's old Auto (rate and ask before risky commands) is now called Approval, and Auto decides by itself.
     // A saved Auto keeps asking.
     "UPDATE settings SET value = 'approval' WHERE key = 'shell_risk' AND value = 'auto';",
+    // Routing decisions and effort raises (see routing.rs).
+    "CREATE TABLE route_log (
+        id INTEGER PRIMARY KEY,
+        at INTEGER NOT NULL,
+        chat_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        from_value TEXT,
+        to_value TEXT,
+        reason TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX route_log_by_at ON route_log (at);",
 ];
 
 pub struct Store(Mutex<Connection>);
@@ -137,7 +148,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         {
             let conn = Connection::open(&path).unwrap();
-            let before = MIGRATIONS.len() - 1;
+            let before = MIGRATIONS.iter().position(|m| m.contains("key = 'shell_risk'")).unwrap();
             for sql in &MIGRATIONS[..before] {
                 conn.execute_batch(sql).unwrap();
             }

@@ -5,7 +5,8 @@ The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has on
 
 | Event | JSON fields | Meaning |
 | --- | --- | --- |
-| `route` | `route`, `model`, optional `error` and `effort` | Sent first when the server asked for auto routing (`route: true` on the chat's first reply) and the router is on. `model` answers this chat from now on; `route` is the route's name, or null when the router failed and `MODEL_NAME` answers (then `error` says why). The server keeps it on the reply as `routed` and sends that model for the chat's later replies. `effort` (low, medium or high) is the router's pick, sent only when the request had `effort_auto`; the server keeps it and uses it while effort stays on Auto. |
+| `route` | `route`, `model`, `change`, optional `error`, `effort`, `reason`, `from` and `said` | Sent first when the router is on and the server asked for it: `route: true` on the chat's first reply (`change: first`), or `reroute: {route}` with the routed `model` on a later one. `model` answers this reply and the chat's later ones; `route` is the route's name, or null when the router failed and `MODEL_NAME` answers (then `error` says why). On a later reply `change` is `up` when the newest message moved the chat to a higher route (`from` is the route it left) or `stay` when it stays (`said` is the route the router named, or `error` says why the check failed). No event when the chat is already on the top route. `reason` is the router's short reason. The server keeps it on the reply as `routed`. `effort` (low, medium or high) is the router's pick, sent only when the request had `effort_auto` (on `up`, only when higher than before); the server keeps it while effort stays on Auto. |
+| `effort` | `from`, `to`, `reason` | The agent raised its own reasoning effort with `raise_effort` (only with `effort_auto`, up only, at most `EFFORT_MAX`). It applies from the agent's next model request. The server keeps it on the reply as `raised` (a list) and later replies on Auto use the chat's highest effort. |
 | `model` | `model`, optional `effort` | Sent before the reply's text: the model that answers it, after any routing (or the router's fallback to `MODEL_NAME`), and the reasoning effort it was sent with. The server keeps it on the reply as `by` and the page shows it as a small label under the reply. Replies from before this event have no `by` and no label. |
 | `text` | `delta` | Text to append to the reply. |
 | `reasoning` | `delta` | Text to append to the thinking panel. |
@@ -32,7 +33,7 @@ The page starts a reply with `POST /api/reply` (header `X-Jammy-Reply`, a fresh 
 `{chat_id, message_id, model?, effort?}`: the stored chat, the assistant message that waits for the reply (the
 message carries the same id in `reply`), an optional model and an optional reasoning `effort` (`low`, `medium` or
 `high`; without it effort is Auto). Older pages send `level` (`quick`, `deep` or `critical`), read as low, medium and
-high. On Auto the server sends `effort_auto: true` and the router's effort for the chat (`routed.effort`), or medium.
+high. On Auto the server sends `effort_auto: true` and the chat's highest effort from the router (`routed.effort`) or the agent (`raised[].to`), or medium.
 The server sends the effort to the workspace as `reasoning_effort`, and the workspace sends it to the proxy as is. The page saves the chat first; the server
 builds the model request from it (`server/src/request.rs`) and answers 409 with an `error` if the chat or message
 isn't stored or an attachment of the last turn is missing. When the reply ends, the server waits 15 seconds for the page to save the finished
@@ -70,6 +71,11 @@ result. The server adds the enabled servers, secrets included, to every reply it
 `GET /api/models` returns what the model picker offers: `default` (`MODEL_NAME`) and `models`, the names the LiteLLM
 proxy lists at `GET /v1/models` (wildcard routes such as `*` left out, and only those matching `MODELS_ALLOW` when it is set). When the proxy fails, `models` is empty and
 `error` carries its message as it came. With auto routing on it also has `router`: `{"model", "routes": [{"name", "model"}]}`.
+
+`GET /api/routing` counts the routing log (`server/src/routing.rs`): `day`, `week` and `all` each hold `replies` and
+the number of `route` (a chat's first route), `fallback` (the router failed), `check` (a later check kept the route),
+`reroute` (moved up) and `effort` (the agent raised its effort) entries; `recent` lists the latest 30 as
+`{at, chat, kind, from, to, reason}`. 503 without `JAMMY_DATA_DIR`.
 
 `GET /api/models/favourites` returns `{"favourites": [...]}`, the models starred in the picker. `PUT` the same shape
 to replace the list. It is kept in the server's database, so every device shows the same short list.

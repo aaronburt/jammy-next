@@ -4,6 +4,7 @@ use super::workspace::{is_keepalive, take_event_block, Workspace};
 use super::jobs::{fail, JsonResponse};
 use super::outputs::Outputs;
 use super::request;
+use super::routing;
 use super::{valid_token, Config};
 use rocket::data::{Data, ToByteUnit};
 use rocket::http::hyper::body::Bytes;
@@ -311,6 +312,14 @@ pub fn launch(
             log.finished = Some(Instant::now());
         });
         let mut waited = Duration::ZERO;
+        if let (Some(store), Some((chat_id, _))) = (replies.store.clone(), target.as_ref()) {
+            // Every routing decision and effort raise goes to the log at once, so it's easy to see how often chats move.
+            let (frames, chat_id) = (reply.log.borrow().frames.clone(), chat_id.clone());
+            let logged = tokio::task::spawn_blocking(move || routing::record(&store.conn(), &chat_id, &build_reply(&frames, 0).1)).await;
+            if let Ok(Err(e)) = logged {
+                eprintln!("jammy: can't log a routing decision: {e}");
+            }
+        }
         if let (Some(store), Some((chat_id, message_id))) = (replies.store.clone(), target) {
             waited = replies.grace();
             sleep(waited).await;
@@ -436,6 +445,7 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
         shell_jobs: Vec<Value>,
         routed: Option<Value>,
         by: Option<Value>,
+        raised: Vec<Value>,
     }
     let close = |timings: &mut Vec<(i64, Option<i64>)>, at: i64| timings.iter_mut().filter(|t| t.1.is_none()).for_each(|t| t.1 = Some(at));
     let mut b = Built::default();
@@ -534,6 +544,16 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
                             if let Some(effort) = data["effort"].as_str().filter(|e| request::EFFORTS.contains(e)) {
                                 routed["effort"] = json!(effort);
                             }
+                            // How the router got here (first, up or stay), from which route, its reason, and on a
+                            // stay what it made of the message.
+                            if let Some(change) = data["change"].as_str().filter(|c| ["first", "up", "stay"].contains(c)) {
+                                routed["change"] = json!(change);
+                            }
+                            for (key, max) in [("from", 32), ("said", 32), ("reason", 200)] {
+                                if let Some(value) = data[key].as_str().filter(|v| !v.is_empty()) {
+                                    routed[key] = json!(cut(value, max));
+                                }
+                            }
                             b.routed = Some(routed);
                         }
                     }
@@ -546,6 +566,14 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
                                 by["effort"] = json!(effort);
                             }
                             b.by = Some(by);
+                        }
+                    }
+                    "event: effort" => {
+                        // The agent raised its own reasoning effort; the chat keeps the higher one.
+                        let (from, to) = (text_of("from"), text_of("to"));
+                        if request::EFFORTS.contains(&to.as_str()) && b.raised.len() < 3 {
+                            let from = if request::EFFORTS.contains(&from.as_str()) { json!(from) } else { Value::Null };
+                            b.raised.push(json!({ "from": from, "to": to, "reason": cut(&text_of("reason"), 200) }));
                         }
                     }
                     "event: tool.end" => {
@@ -604,6 +632,9 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
     }
     if let Some(by) = b.by {
         meta.insert("by".into(), by);
+    }
+    if !b.raised.is_empty() {
+        meta.insert("raised".into(), json!(b.raised));
     }
     (b.content, meta)
 }
@@ -1073,6 +1104,22 @@ mod tests {
             Some(json!({ "model": "glm-5", "route": null, "error": "the router failed" }))
         );
         assert_eq!(routed(r#"{"route":"general"}"#), None, "a route without a model is left out");
+        assert_eq!(
+            routed(r#"{"route":"private","model":"glm","change":"up","from":"general","reason":"medical records","said":"","junk":1}"#),
+            Some(json!({ "model": "glm", "route": "private", "change": "up", "from": "general", "reason": "medical records" }))
+        );
+        assert_eq!(routed(r#"{"route":"code","model":"k","change":"sideways"}"#), Some(json!({ "model": "k", "route": "code" })));
+    }
+
+    #[test]
+    fn the_agents_effort_raises_are_kept_with_the_reply() {
+        let frames = [
+            frame(json!({ "type": "start", "status": 200, "ms": 0 })),
+            frame(json!({ "type": "data", "text": "event: effort\ndata: {\"from\":\"low\",\"to\":\"high\",\"reason\":\"a subtle bug\"}\n\n", "ms": 2 })),
+            frame(json!({ "type": "data", "text": "event: effort\ndata: {\"from\":\"high\",\"to\":\"ultra\"}\n\n", "ms": 3 })),
+            frame(json!({ "type": "done", "ms": 4 })),
+        ];
+        assert_eq!(build_reply(&frames, 0).1["raised"], json!([{ "from": "low", "to": "high", "reason": "a subtle bug" }]));
     }
 
     #[test]

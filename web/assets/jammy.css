@@ -225,7 +225,15 @@ button { cursor: pointer; }
 .parts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; }
 .foot .stats { font: 400 11.5px var(--f-mono); color: var(--muted); margin-right: 6px; }
-.foot .by { font: 400 11.5px var(--f-mono); color: var(--muted); margin-right: 6px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot .by { font: 400 11.5px var(--f-mono); color: var(--muted); margin-right: 6px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.foot button.by { opacity: 1; display: inline-block; cursor: pointer; }
+.foot button.by:hover, .foot button.by[aria-expanded="true"] { color: var(--fg); background: var(--accent-soft); border-color: var(--accent); }
+.foot .why { order: 99; flex-basis: 100%; display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; margin: 4px 0 6px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 12.5px; }
+.foot .why[hidden] { display: none; }
+.foot .why dt { color: var(--muted); font-weight: 600; }
+.foot .why dd { margin: 0; overflow-wrap: anywhere; }
+.foot .why dd:first-of-type { font-family: var(--f-mono); font-size: 12px; }
+.foot .why small { color: var(--muted); font-size: 12px; }
 .foot button { border: 0; background: none; color: var(--muted); padding: 5px 8px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; opacity: 0; transition: opacity .15s; }
 .msg.bot:hover .foot button, .msg.bot.last .foot button, .foot button:focus-visible { opacity: 1; }
 @media (hover: none) { .msg .branch-action { min-height: 44px; opacity: 1; } }
@@ -442,6 +450,14 @@ button { cursor: pointer; }
 .field .help { font-size: 12.5px; color: var(--muted); } .field .help code { font: 12px var(--f-mono); }
 .field select, .field input[type=text], .field input[type=password], .field input[type=url], .field input[type=number], .field textarea { border: 1px solid var(--line); background: var(--bg); border-radius: 12px; padding: 10px 13px; width: 100%; outline: 0; }
 .field input:focus, .field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.routing-stats { font-size: 13px; }
+.routing-stats table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.routing-stats th, .routing-stats td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+.routing-stats th:first-child, .routing-stats td:first-child { text-align: left; padding-left: 0; }
+.routing-stats th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.routing-stats p { margin: 8px 0 0; }
+.routing-stats details { margin-top: 8px; } .routing-stats summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.routing-stats ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
 .field textarea { resize: vertical; min-height: 130px; font-size: 13.5px; line-height: 1.5; }
 .mono { font-family: var(--f-mono) !important; font-size: 13px !important; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

@@ -57,6 +57,8 @@ services:
       RISK_MODEL_NAME: ${RISK_MODEL_NAME:-}
       ROUTER_MODEL: ${ROUTER_MODEL:-}
       ROUTES: ${ROUTES:-}
+      REROUTE: ${REROUTE:-}
+      EFFORT_MAX: ${EFFORT_MAX:-}
       CONTEXT_WINDOW: ${CONTEXT_WINDOW:-}
       JAMMY_URL: http://jammy:8080
       SEARXNG_URL: http://searxng:8080

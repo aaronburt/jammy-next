@@ -1,4 +1,5 @@
 """Auto model routing: the router reads a chat's first message and picks a route from ROUTES."""
+import asyncio
 import os
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from starlette.testclient import TestClient
 
 from sidecar.memory import Memory
-from sidecar.router import Route, Router, first_message, instructions, parse_routes, pick, pick_effort
+from sidecar.router import Route, Router, first_message, instructions, parse_routes, pick, pick_effort, pick_reason, rank
 from sidecar.server import create_app
 
 from .test_agent import TOKEN, frames, scripted
@@ -86,6 +87,34 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(len(first_message([{"role": "user", "content": "x" * 5000}])), 2001)
 
 
+    def test_the_reason_follows_the_colon_and_doesnt_change_the_route(self):
+        routes = parse_routes(ENV["ROUTES"])
+        decision = lambda answer: asyncio.run(Router("r", routes).choose([{"role": "user", "content": "hi"}], self.answering(answer)))
+        said = decision("general low: asks how to write code for a private diary")
+        self.assertEqual((said.route.name, said.effort, said.reason), ("general", "low", "asks how to write code for a private diary"))
+        said = decision("code")
+        self.assertEqual((said.route.name, said.effort, said.reason), ("code", None, ""))
+        self.assertEqual(pick_reason("private high: \"medical records.\"\nmore"), "medical records")
+        self.assertEqual(len(pick_reason("general low: " + "x" * 400)), 161)
+
+    @staticmethod
+    def answering(answer):
+        async def ask(text):
+            return answer
+        return ask
+
+    def test_routes_rank_general_then_own_then_code_and_hard_then_private(self):
+        self.assertEqual([rank(n) for n in (None, "general", "my_work", "code", "hard", "private")], [0, 0, 1, 2, 2, 3])
+        router = Router("r", parse_routes(ENV["ROUTES"]))
+        self.assertTrue(router.settled("private"))
+        self.assertFalse(router.settled("code"))
+        self.assertTrue(Router("r", parse_routes("code=a, general=b")).settled("code"))
+
+    def test_a_later_check_reads_the_newest_user_message(self):
+        messages = [{"role": "user", "content": "first"}, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "newest"}]
+        self.assertEqual(first_message(messages, last=True), "newest")
+
+
 class ReplyTests(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
@@ -106,7 +135,7 @@ class ReplyTests(unittest.TestCase):
     def test_the_first_reply_is_routed_and_says_where(self):
         backend = RoutingBackend(self.memory, "private")
         events = self.reply(backend, route=True)
-        self.assertEqual(events[0], ("route", {"route": "private", "model": "opencode-go/glm-5.3"}))
+        self.assertEqual(events[0], ("route", {"route": "private", "model": "opencode-go/glm-5.3", "change": "first"}))
         self.assertEqual(events[-1], ("done", {}))
         self.assertIn("opencode-go/glm-5.3", backend.names)
         # The router runs without the reply's reasoning effort (Hy4 flash takes only off or high), and with its own instructions.
@@ -119,7 +148,7 @@ class ReplyTests(unittest.TestCase):
     def test_on_auto_effort_the_router_picks_the_effort(self):
         backend = RoutingBackend(self.memory, "private high")
         events = self.reply(backend, route=True, effort_auto=True, reasoning_effort="medium")
-        self.assertEqual(events[0], ("route", {"route": "private", "model": "opencode-go/glm-5.3", "effort": "high"}))
+        self.assertEqual(events[0], ("route", {"route": "private", "model": "opencode-go/glm-5.3", "change": "first", "effort": "high"}))
         self.assertEqual(backend.seen[0][1].model_settings["openai_reasoning_effort"], "high")
         # Without an effort from the router, or when the person picked one, the request's effort stays.
         for answer, extra in (("private", {"effort_auto": True}), ("private low", {})):
@@ -152,6 +181,45 @@ class ReplyTests(unittest.TestCase):
         self.assertEqual(backend.asked, [])
         self.assertEqual(events[0], ("model", {"model": "glm-5", "effort": "high"}))
         self.assertEqual(events[1][0], "text")
+
+    def later(self, backend, current, **extra):
+        """A later reply of a routed chat: the server sends the routed model and the chat's route."""
+        messages = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "Hello"}, {"role": "user", "content": "my blood test results"}]
+        return self.reply(backend, messages=messages, model=extra.pop("model", "opencode-go/deepseek-v4.1-flash"), reroute={"route": current}, **extra)
+
+    def test_a_later_message_moves_the_chat_up_but_never_down(self):
+        backend = RoutingBackend(self.memory, "private high: blood test results")
+        events = self.later(backend, "general", effort_auto=True, reasoning_effort="low")
+        self.assertEqual(events[0], ("route", {"route": "private", "model": "opencode-go/glm-5.3", "change": "up", "from": "general",
+                                               "reason": "blood test results", "effort": "high"}))
+        self.assertIn("my blood test results", str(backend.asked[0][0]))
+        self.assertEqual(backend.names[-1], "opencode-go/glm-5.3")
+        self.assertEqual(backend.seen[0][1].model_settings["openai_reasoning_effort"], "high")
+        # Down (or sideways) stays put, and says what the router made of the message.
+        backend = RoutingBackend(self.memory, "general low: a thank-you")
+        events = self.later(backend, "code", model="opencode-go/kimi-k3.1-pro", effort_auto=True, reasoning_effort="medium")
+        self.assertEqual(events[0], ("route", {"route": "code", "model": "opencode-go/kimi-k3.1-pro", "change": "stay", "reason": "a thank-you", "said": "general"}))
+        self.assertEqual(backend.names[-1], "opencode-go/kimi-k3.1-pro")
+        self.assertEqual(backend.seen[0][1].model_settings["openai_reasoning_effort"], "medium", "effort never drops")
+
+    def test_a_failed_check_keeps_the_chat_on_its_model(self):
+        backend = RoutingBackend(self.memory, RuntimeError("provider down"))
+        events = self.later(backend, "general")
+        kind, data = events[0]
+        self.assertEqual((kind, data["change"], data["route"], data["model"]), ("route", "stay", "general", "opencode-go/deepseek-v4.1-flash"))
+        self.assertIn("provider down", data["error"])
+        self.assertEqual(events[-1], ("done", {}))
+
+    def test_no_check_on_private_for_a_picked_model_a_job_or_with_reroute_off(self):
+        for current, extra in (("private", {}), ("general", {"job": True})):
+            backend = RoutingBackend(self.memory, "private")
+            events = self.later(backend, current, **extra)
+            self.assertEqual(backend.asked, [], extra)
+            self.assertNotIn("route", [kind for kind, _ in events])
+        with mock.patch.dict(os.environ, {"REROUTE": "off"}):
+            backend = RoutingBackend(self.memory, "private")
+            self.later(backend, "general")
+            self.assertEqual(backend.asked, [])
 
     def test_every_reply_names_the_model_and_effort_that_answer_it(self):
         # Routed (with the router's effort), the router's fallback to MODEL_NAME, a picked model, a job, and no effort.

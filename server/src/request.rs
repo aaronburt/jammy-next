@@ -145,16 +145,19 @@ pub fn build(conn: &Connection, chat_id: &str, message_id: &str, model: Option<&
         "message_id": message_id,
         "messages": out,
         "stream": true,
-        "reasoning_effort": self::effort(effort.or_else(|| routed_effort(&messages[..at]))).0,
+        "reasoning_effort": self::effort(effort.or_else(|| chat_effort(&messages[..at]))).0,
     });
     if effort.is_none() {
-        // Auto: on a routed first reply the router names the effort, and later replies keep it (see `routed_effort`).
+        // Auto: on a routed first reply the router names the effort, and later replies keep the highest one the
+        // router or the agent chose (see `chat_effort`).
         body["effort_auto"] = json!(true);
     }
     if let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) {
         body["model"] = json!(model);
-    } else if let Some(routed) = routed_model(&messages[..at]) {
+    } else if let Some((routed, route)) = routed_model(&messages[..at]) {
         body["model"] = json!(routed);
+        // The router may move the chat up from its route (never down); see ../workspace/sidecar/router.py.
+        body["reroute"] = json!({ "route": route });
     } else if !messages[..at].iter().any(|m| m["role"] == "assistant") {
         body["route"] = json!(true);
     }
@@ -164,22 +167,28 @@ pub fn build(conn: &Connection, chat_id: &str, message_id: &str, model: Option<&
 /// The model the workspace's router picked for this chat (`routed.model` on its latest reply that has one), so a chat
 /// stays on one model and keeps the provider's prompt cache. A chat with no route yet is routed on its first reply
 /// only (`route: true`); later replies of a chat that started without one keep MODEL_NAME. A model the person picked
-/// in the page always wins.
-fn routed_model(earlier: &[Value]) -> Option<&str> {
-    earlier
-        .iter()
-        .rev()
-        .filter(|m| m["role"] == "assistant")
-        .find_map(|m| m["routed"]["model"].as_str().map(str::trim).filter(|m| !m.is_empty() && m.len() <= 200))
+/// in the page always wins. With it comes the chat's route (`None` when the router fell back to MODEL_NAME), which a
+/// later check may move up.
+fn routed_model(earlier: &[Value]) -> Option<(&str, Option<&str>)> {
+    earlier.iter().rev().filter(|m| m["role"] == "assistant").find_map(|m| {
+        let model = m["routed"]["model"].as_str().map(str::trim).filter(|m| !m.is_empty() && m.len() <= 200)?;
+        Some((model, m["routed"]["route"].as_str()))
+    })
 }
 
-/// The effort the router named for this chat (`routed.effort`), used while the person leaves effort on Auto.
-fn routed_effort(earlier: &[Value]) -> Option<&'static str> {
+/// The chat's effort while the person leaves effort on Auto: the highest the router named (`routed.effort`) or the
+/// agent raised itself to (`raised[].to`) on any earlier reply. Both only go up, so the highest is the latest.
+fn chat_effort(earlier: &[Value]) -> Option<&'static str> {
+    let known = |v: &Value| v.as_str().and_then(|e| EFFORTS.iter().position(|x| *x == e));
     earlier
         .iter()
-        .rev()
         .filter(|m| m["role"] == "assistant")
-        .find_map(|m| m["routed"]["effort"].as_str().and_then(|e| EFFORTS.iter().find(|x| **x == e).copied()))
+        .flat_map(|m| {
+            let raised = m["raised"].as_array().into_iter().flatten().filter_map(|r| known(&r["to"]));
+            known(&m["routed"]["effort"]).into_iter().chain(raised)
+        })
+        .max()
+        .map(|i| EFFORTS[i])
 }
 
 /// How many earlier messages of a job's chat (two per run) go with the next run.
