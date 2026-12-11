@@ -32,3 +32,8 @@ litellm_settings:
 
 router_settings:
   num_retries: 0
+
+general_settings:
+  # The workspace calls the proxy with its own key (LITELLM_WORKSPACE_KEY), which can only list and call models. The
+  # master key stays in this container. See workspace_auth.py.
+  custom_auth: workspace_auth.user_api_key_auth

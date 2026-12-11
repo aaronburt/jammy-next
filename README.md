@@ -18,7 +18,7 @@
 
 Jammy is a chat window with a jam-jar personality. Behind it, a Pydantic AI agent has a real shell in an Ubuntu container, keeps file-based memory, and can run prompts on a cron schedule. Replies are kept on the server, so closing the tab doesn't lose them, and you can pick a chat up on another device.
 
-It runs as three small containers, talks to any OpenAI-compatible endpoint (or Anthropic, Gemini, a local model and so on, through [LiteLLM](https://docs.litellm.ai/)), and needs no build step: pull the images, fill in `.env`, start it.
+It runs as a handful of small containers, talks to any OpenAI-compatible endpoint (or Anthropic, Gemini, a local model and so on, through [LiteLLM](https://docs.litellm.ai/)), and needs no build step: pull the images, fill in `.env`, start it.
 
 > **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals, MCP servers, web search and optional browser tools. Discord works too ([setup](docs/docker.md#discord)). Not built yet: compaction. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
@@ -120,17 +120,18 @@ You need Docker with Compose, and an API key for a model endpoint.
 
 ```sh
 git clone https://github.com/aaronburt/jammy-next && cd jammy-next
-cp .env.example .env     # then fill it in: the model endpoint and two secrets
+cp .env.example .env     # then fill it in: the model endpoint and three secrets
 docker compose pull && docker compose up -d
 ```
 
 Open <http://localhost:8080>.
 
-In `.env`, generate the two secrets and point Jammy at your model:
+In `.env`, generate the three secrets and point Jammy at your model:
 
 ```sh
 python3 -c "import secrets; print(secrets.token_hex(32))"     # WORKSPACE_TOKEN
 echo "sk-$(python3 -c 'import secrets; print(secrets.token_hex(24))')"   # LITELLM_MASTER_KEY
+echo "sk-$(python3 -c 'import secrets; print(secrets.token_hex(24))')"   # LITELLM_WORKSPACE_KEY (a different one)
 ```
 
 ```dotenv
@@ -166,7 +167,7 @@ flowchart LR
     B["Browser<br/>plain-JS page"] -->|":8080 only published port"| J
     subgraph compose["docker compose"]
         J["<b>jammy</b><br/>Rust + Rocket on Alpine<br/>page, live replies, jobs, files<br/>SQLite for jobs and MCP servers"]
-        W["<b>workspace</b><br/>Ubuntu + Pydantic AI agent<br/>shell with sudo, memory, tools"]
+        W["<b>workspace</b><br/>Ubuntu + Pydantic AI agent<br/>shell with sudo, memory, tools<br/>behind the firewall container"]
         L["<b>llm</b><br/>LiteLLM proxy<br/>holds the provider key"]
         S["<b>searxng</b><br/>self-hosted web search"]
         C["<b>camofox</b> (optional)<br/>headless browser"]
@@ -181,9 +182,10 @@ flowchart LR
 
 | Container | What it is | What it can reach |
 | --- | --- | --- |
-| **jammy** | A small Rust ([Rocket](https://rocket.rs/)) server that serves the page, keeps live replies, stores scheduled jobs and MCP servers in SQLite and runs the scheduler, hands chats between devices and serves generated files. It is the only published port, and it has no provider keys. | The workspace |
-| **workspace** | An Ubuntu box running the agent ([Pydantic AI](https://ai.pydantic.dev/)) and its shell as a user with `sudo`. It has no Docker socket and no host mounts, only named volumes, and it holds the proxy's key rather than yours. The container is the safety boundary. | The proxy, the internet (and MCP servers), and Jammy for jobs |
-| **llm** | A [LiteLLM](https://docs.litellm.ai/) proxy. It holds your provider key and turns the agent's OpenAI-style calls into whatever your provider speaks. | Your model provider |
+| **jammy** | A small Rust ([Rocket](https://rocket.rs/)) server that serves the page, keeps live replies, stores scheduled jobs and MCP servers in SQLite and runs the scheduler, hands chats between devices and serves generated files. It is the only published port, and it has no provider keys. | The workspace (not the proxy), Discord, the updater |
+| **workspace** | An Ubuntu box running the agent ([Pydantic AI](https://ai.pydantic.dev/)) and its shell as a user with `sudo`. It has no Docker socket and no host mounts, only named volumes, and no right to change its network. It holds its own proxy key, which can only list and call models, not your provider key. The shell could read that key and `WORKSPACE_TOKEN` if it tried, so the container is the safety boundary ([details](docs/docker.md#what-the-workspace-can-reach)). | The proxy, SearXNG, Jammy for jobs, and the public internet (and MCP servers), but not the Docker host or your LAN unless you allow them |
+| **firewall** | Owns the workspace's network and its outbound rules, read from `firewall/policy.conf`, which the workspace can't see or change. `WORKSPACE_FIREWALL=off` turns the rules off ([details](docs/docker.md#workspace-firewall)). | Nothing of its own |
+| **llm** | A [LiteLLM](https://docs.litellm.ai/) proxy. It holds your provider key and the master key, and turns the agent's OpenAI-style calls into whatever your provider speaks. Only the workspace can reach it. | Your model provider |
 | **searxng** | A [SearXNG](https://docs.searxng.org/) metasearch engine behind the agent's `web_search` tool, on a network shared only with the workspace. No API keys. | Public search engines |
 | **camofox** *(optional)* | A headless browser on a private network shared only with the workspace. | The public web |
 
@@ -195,7 +197,8 @@ The page is plain ES modules with no build step and a strict Content Security Po
 web/          the page: index.html and assets/ (jammy.css, js/ modules, vendored marked and DOMPurify, fonts)
 server/       the Rocket server (replies, jobs, store, outputs, handoff, updates)
 workspace/    the workspace image: the agent sidecar (Python), its shell, memory and job tools, and tests
-litellm/      the proxy's routes
+litellm/      the proxy's routes and who may call it
+firewall/     what the workspace may reach on your host and LAN
 searxng/      the web search container's settings
 browser/      the optional Camofox image
 scripts/      the host-side updater
@@ -209,7 +212,8 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | Variable | Required | Meaning |
 | --- | --- | --- |
 | `WORKSPACE_TOKEN` | yes | Shared secret between the `jammy` and `workspace` containers. |
-| `LITELLM_MASTER_KEY` | yes | The proxy's own key, used by the workspace to call it. Must start with `sk-`. |
+| `LITELLM_MASTER_KEY` | yes | The proxy's admin key. Only the `llm` container gets it. Must start with `sk-`. |
+| `LITELLM_WORKSPACE_KEY` | yes | The workspace's key for the proxy, which can only list and call models. Must start with `sk-` and differ from the master key. It has no spending cap, so set one with your provider. |
 | `LLM_API_BASE` | yes | The model endpoint the proxy forwards to: any OpenAI-compatible base URL. |
 | `LLM_API_KEY` | yes | The API key for that endpoint. |
 | `MODEL_NAME` | yes | The default model the agent asks for. Each browser can pick another from the proxy's list with 🎛️ next to the message box, or in **Settings**. |
@@ -220,6 +224,7 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `JAMMY_UPLOAD_LIMIT_MIB` | no | Largest attached file (default `512`). |
 | `JAMMY_UPLOAD_KEEP_DAYS` | no | Days to keep an attached file no chat mentions (default `7`, `0` keeps them). |
 | `SEARXNG_SECRET` | no | SearXNG's secret key. Empty makes a random one at each start, which is fine since only the workspace uses it. |
+| `WORKSPACE_FIREWALL` | no | `on` (default) keeps the workspace off the Docker host and your LAN, apart from what `firewall/policy.conf` allows. `off` lets it reach them. [Details](docs/docker.md#workspace-firewall). |
 | `CAMOFOX_ACCESS_KEY` | for browser tools | A random key shared by the workspace and the Camofox container. |
 | `JAMMY_UPDATER_URL`, `JAMMY_UPDATER_TOKEN` | no | Enable **Settings → App updates**. Set both or neither. |
 | `JAMMY_TAG` | no | Image tag to pull: `latest` (default), a commit, a release, or `pr-<number>`. |

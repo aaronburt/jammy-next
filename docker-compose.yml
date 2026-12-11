@@ -36,6 +36,9 @@ services:
       - workspace
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Only the workspace, not llm.
+    networks:
+      - default
 
   workspace:
     image: ghcr.io/aaronburt/jammy-next-workspace:${JAMMY_TAG:-latest}
@@ -45,7 +48,8 @@ services:
     environment:
       WORKSPACE_TOKEN: ${WORKSPACE_TOKEN:?set WORKSPACE_TOKEN in .env}
       MODEL_BASE_URL: http://llm:4000/v1
-      MODEL_API_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      # Its own key, which can only list and call models (litellm/workspace_auth.py), not the master key.
+      MODEL_API_KEY: ${LITELLM_WORKSPACE_KEY:?set LITELLM_WORKSPACE_KEY in .env}
       MODEL_NAME: ${MODEL_NAME:?set MODEL_NAME in .env}
       SHELL_RISK: ${SHELL_RISK:-off}
       RISK_MODEL_NAME: ${RISK_MODEL_NAME:-}
@@ -59,14 +63,60 @@ services:
       - memory:/memory
       - files:/files
       - uploads:/uploads:ro
-    networks:
-      - default
-      - search
+    # The workspace has no network of its own: it joins the firewall container's, whose rules it can't change.
+    network_mode: service:firewall
+    # Docker's defaults minus the network rights. `sudo`, apt and pip don't use them; without NET_ADMIN nothing in
+    # the workspace can change the firewall, and without NET_RAW it can't send raw packets (ping still works).
+    cap_drop:
+      - NET_ADMIN
+      - NET_RAW
+      - MKNOD
     depends_on:
-      - llm
-      - searxng
+      firewall:
+        condition: service_healthy
+      llm:
+        condition: service_started
+      searxng:
+        condition: service_started
     mem_limit: 4g
     pids_limit: 1024
+
+  # Owns the workspace's network and its outbound rules: the public internet and the Jammy containers, but not the
+  # Docker host or your LAN unless firewall/policy.conf allows them. See docs/docker.md#workspace-firewall.
+  firewall:
+    image: ghcr.io/aaronburt/jammy-next-workspace:${JAMMY_TAG:-latest}
+    pull_policy: always
+    container_name: jammy-firewall
+    restart: unless-stopped
+    user: root
+    entrypoint: ["/usr/bin/tini", "--", "/usr/bin/python3", "-I", "/opt/jammy-workspace/sidecar/firewall.py", "run"]
+    healthcheck:
+      test: ["CMD", "test", "-e", "/run/jammy-firewall/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    environment:
+      WORKSPACE_FIREWALL: ${WORKSPACE_FIREWALL:-on}
+    volumes:
+      - ./firewall:/etc/jammy-firewall:ro
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    # Lets a policy line name the Docker host as host.docker.internal. The workspace shares this /etc/hosts.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      default:
+        # Jammy reaches the workspace's sidecar by this name.
+        aliases:
+          - workspace
+      model:
+      search:
+    mem_limit: 64m
+    pids_limit: 32
 
   llm:
     image: ghcr.io/berriai/litellm:1.113.1
@@ -75,10 +125,15 @@ services:
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
+      LITELLM_WORKSPACE_KEY: ${LITELLM_WORKSPACE_KEY:?set LITELLM_WORKSPACE_KEY in .env}
       LLM_API_BASE: ${LLM_API_BASE:?set LLM_API_BASE in .env}
       LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
     volumes:
       - ./litellm/config.yaml:/app/config.yaml:ro
+      - ./litellm/workspace_auth.py:/app/workspace_auth.py:ro
+    # Only the workspace can reach the proxy.
+    networks:
+      - model
 
   # Web search for the agent's web_search tool. Only the workspace can reach it, on the `search` network.
   searxng:
@@ -103,6 +158,7 @@ services:
 
 networks:
   default:
+  model:
   search:
 
 volumes:

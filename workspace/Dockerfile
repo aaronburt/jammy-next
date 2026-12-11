@@ -9,7 +9,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     MEMORY_DIR=/memory
 RUN apt-get update && apt-get install -y --no-install-recommends \
         sudo tini tzdata ca-certificates curl wget git jq ripgrep unzip zip 7zip less nano vim-tiny xxd file tree procps htop \
-        poppler-utils pandoc ffmpeg imagemagick sqlite3 rsync openssh-client dnsutils iputils-ping \
+        poppler-utils pandoc ffmpeg imagemagick sqlite3 rsync openssh-client dnsutils iputils-ping iproute2 iptables \
         build-essential python3 python3-venv python3-pip \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=camofox-adapter /usr/local/bin/node /usr/local/bin/node
