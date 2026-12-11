@@ -354,7 +354,7 @@ MCP tools act outside the workspace, so each server has an **Ask before a tool c
 
 | Setting | What happens |
 | --- | --- |
-| When the risk check flags the call (default) | Follows shell safety (next to the model selector). With **Approval** or **Auto**, each call is rated like a shell command: a tool its server marks read-only is low without a model call, anything else is rated by `RISK_MODEL_NAME`. With Approval, calls at or above the threshold wait on an approval card; with Auto, they are blocked without asking and the agent is told why and a safer way. With the check **Off**, calls run without asking. |
+| When the risk check flags the call (default) | Follows shell safety (in the model menu). With **Approval** or **Auto**, each call is rated like a shell command: a tool its server marks read-only is low without a model call, anything else is rated by `RISK_MODEL_NAME`. With Approval, calls at or above the threshold wait on an approval card; with Auto, they are blocked without asking and the agent is told why and a safer way. With the check **Off**, calls run without asking. |
 | Before every call | Every call waits for **Approve once** or **Deny**, whatever the risk check says. |
 | Never | Calls run without asking. Only for servers you fully trust. |
 
@@ -399,7 +399,7 @@ keeps the latest 64 jobs in memory. Restarting the workspace ends its jobs and c
 
 The shell's environment has none of the sidecar's secrets, but the shell runs as the same user as the sidecar and
 has `sudo`, so it could read them from `/proc` if it tried (see [What the workspace can reach](#what-the-workspace-can-reach)).
-By default nothing asks for approval: the container is the boundary. Set shell safety (next to the model selector, or in Settings) to **Approval** to have a second model rate
+By default nothing asks for approval: the container is the boundary. Set shell safety (in the model menu, or in Settings) to **Approval** to have a second model rate
 each command and hold risky ones for your approval, or to **Auto** to have it block risky ones by itself. `SHELL_RISK` in `.env` sets the default
 ([shell risk classifier](tool-safety.md)). It can use the internet and the Jammy containers it works with (`jammy`,
 `llm`, `searxng`), but not the Docker host or your LAN unless [the firewall policy](#workspace-firewall) allows them.
