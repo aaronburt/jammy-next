@@ -6,6 +6,7 @@ import { outputDialog } from "./outputs.js";
 import { defaultPersona, savePersona } from "./persona.js";
 import { renderAll, renderChrome } from "./render.js";
 import { closeModelMenu } from "./models.js";
+import { loadRouting } from "./routing.js";
 import { loadSafety } from "./safety.js";
 import { active, activeReply, persist, save, settings, ui } from "./state.js";
 import { store } from "./storage.js";
@@ -18,7 +19,7 @@ function openSettings() {
   $("sName").value = settings.name;
   $("sPersona").checked = settings.persona; $("sGreet").checked = settings.aiGreet; $("sFollow").checked = settings.aiFollow; $("sThink").value = settings.thinkView || "auto"; $("sPrompt").value = settings.prompt;
   drawer.hidden = false; scrim.hidden = false; closeNav(true);
-  loadSafety();
+  loadSafety(); loadRouting();
 }
 function closeSettings() { drawer.hidden = true; syncScrim(); }
 const readForm = () => ({ name: $("sName").value.trim(), persona: $("sPersona").checked, aiGreet: $("sGreet").checked, aiFollow: $("sFollow").checked, thinkView: $("sThink").value, prompt: $("sPrompt").value || defaultPersona() });

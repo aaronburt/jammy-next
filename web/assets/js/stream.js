@@ -86,7 +86,7 @@ export async function replayReply(m, start, info, push, sink) {
               if (event.type === "start") {
                 ({ status } = event);
                 if (status >= 200 && status < 300) {
-                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.out; delete m.risk; delete m.shellJobs; delete m.routed; delete m.by; info.approvals.clear();
+                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.out; delete m.risk; delete m.shellJobs; delete m.routed; delete m.by; delete m.raised; info.approvals.clear();
                 }
               } else if (event.type === "data") {
                 sink.now = m.t + event.ms;
@@ -156,8 +156,21 @@ function handleEvent(block, push, sink) {
     }
     case "event: route": {
       // The model the workspace's router picked for this chat (route null: the router failed and MODEL_NAME answers).
-      const { route, model, error } = JSON.parse(data.slice(6));
-      if (typeof model === "string" && model) sink.route({ model: model.slice(0, 200), route: typeof route === "string" ? route.slice(0, 32) : null, ...(typeof error === "string" ? { error: error.slice(0, 300) } : {}) });
+      // `change`: first (the chat's first reply), up (a later message moved it up) or stay (a later check kept it).
+      const { route, model, error, effort, change, from, reason, said } = JSON.parse(data.slice(6));
+      const text = (value, max) => (typeof value === "string" && value ? value.slice(0, max) : undefined);
+      if (typeof model === "string" && model) {
+        const routed = { model: model.slice(0, 200), route: text(route, 32) ?? null };
+        const extra = { error: text(error, 300), effort: effort in { low: 1, medium: 1, high: 1 } ? effort : undefined, change: ["first", "up", "stay"].includes(change) ? change : undefined, from: text(from, 32), reason: text(reason, 200), said: text(said, 32) };
+        for (const [key, value] of Object.entries(extra)) if (value !== undefined) routed[key] = value;
+        sink.route(routed);
+      }
+      break;
+    }
+    case "event: effort": {
+      // Jammy raised its own reasoning effort for the rest of the chat.
+      const { from, to, reason } = JSON.parse(data.slice(6));
+      if (to in { low: 1, medium: 1, high: 1 }) sink.raise({ from: from in { low: 1, medium: 1, high: 1 } ? from : null, to, reason: String(reason ?? "").slice(0, 200) });
       break;
     }
     case "event: model": {

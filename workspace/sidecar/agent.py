@@ -21,6 +21,7 @@ from . import shell as shell_runner
 from .approvals import ChannelGuard, Emit, ShellGate, ToolGate, ToolRefused, guarded
 from .browser import Camofox
 from .compaction import Compaction, Settings as CompactionSettings
+from .effort import Effort
 from .errors import explain
 from .jobs import Scheduler
 from .mcp import McpServer, connect as connect_mcp, describe_error, gated
@@ -148,11 +149,13 @@ def shell_callback(ctx: RunContext[Deps], command: str) -> shell_runner.JobCallb
 
 def build_agent(
     model: Any, tools: bool = True, jobs: shell_runner.ShellJobs | None = None, browser: Camofox | None = None,
-    scheduler: Scheduler | None = None, web: Web | None = None,
+    scheduler: Scheduler | None = None, web: Web | None = None, effort: Effort | None = None,
 ) -> Agent[Deps, str]:
     agent: Agent[Deps, str] = Agent(model, deps_type=Deps, retries=2)
     if not tools:
         return agent
+    if effort is not None:
+        effort.register(agent)
     if browser is not None:
         browser.register(agent)
     if scheduler is not None:
@@ -308,6 +311,8 @@ def tool_label(name: str, args: dict[str, Any]) -> str:
         text = str(args.get("url") or args.get("ref") or "")
     elif name == "web_search":
         text = str(args.get("query") or "")
+    elif name == "raise_effort":
+        text = f"{args.get('effort', '')}: {args.get('reason', '')}"
     else:
         text = str(args.get("name") or args.get("job_id") or "")
     return " ".join(text.replace("`", "'").split())[:160]
@@ -315,7 +320,7 @@ def tool_label(name: str, args: dict[str, Any]) -> str:
 
 TOOL_EMOJI = {"shell": "💻", "shell_status": "💻", "remember": "🧠", "recall": "🧠", "forget": "🧠",
               "schedule_job": "⏰", "list_jobs": "⏰", "cancel_job": "⏰",
-              "web_search": "🔎", "read_page": "🌐"}
+              "web_search": "🔎", "read_page": "🌐", "raise_effort": "🧠"}
 
 
 def risk_asker(model: Any, settings: ModelSettings | None, instructions: str = RISK_INSTRUCTIONS) -> Ask:
@@ -358,7 +363,9 @@ def frames_for(event: Any) -> list[str]:
             job_id is not None or part.tool_name != "shell" or output.endswith("[exit status 0]")
         )
         encoded = output.encode()
-        return [sse("tool.end", id=event.tool_call_id, ok=ok,
+        # The agent raised its own effort (see effort.py): the server keeps it for the chat, the page shows it.
+        raised = [sse("effort", **metadata["effort"])] if part.tool_name == "raise_effort" and isinstance(metadata.get("effort"), dict) else []
+        return raised + [sse("tool.end", id=event.tool_call_id, ok=ok,
                     output=encoded[:TOOL_OUTPUT_LIMIT].decode(errors="ignore"), truncated=len(encoded) > TOOL_OUTPUT_LIMIT,
                     **({"job_id": job_id} if job_id is not None else {}))]
     return []
@@ -373,7 +380,7 @@ async def stream_reply(
     agent: Agent[Deps, str], memory: Memory, messages: Any, model_settings: ModelSettings | None = None,
     scheduling: bool = False, make_gate: GateFactory | None = None, mcp_servers: list[McpServer] | None = None,
     make_tool_gate: ToolGateFactory | None = None, compaction: CompactionSettings | None = None,
-    channel: str | None = None, make_guard: GuardFactory | None = None,
+    channel: str | None = None, make_guard: GuardFactory | None = None, effort: Effort | None = None,
 ) -> AsyncIterator[str]:
     """`channel` is where the conversation is happening when it isn't Jammy's page (`discord`): its rules change the
     prompt, and `make_guard` makes the gate that asks before the tools those rules cover."""
@@ -425,7 +432,7 @@ async def stream_reply(
                               make_guard(emit) if make_guard else None),
                     model_settings=model_settings, toolsets=toolsets or None,
                     usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
-                    capabilities=[Compaction(compaction or CompactionSettings())],
+                    capabilities=[Compaction(compaction or CompactionSettings()), *([effort] if effort else [])],
                 ) as events:
                     async for event in events:
                         for frame in frames_for(event):

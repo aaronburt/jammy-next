@@ -61,14 +61,26 @@ function automatic() {
   if (!info?.router) return { label: "", detail: "default", title: def };
   const routed = chatRoute();
   if (routed === "started") return { label: "", detail: "router picks for new chats", title: `${def}, because this chat started before auto routing picked one` };
-  if (!routed) return { label: "Auto", detail: "router picks for this chat", title: `picked by the router (${info.router.model}) from your first message, then kept for the chat` };
+  if (!routed) return { label: "Auto", detail: "router picks for this chat", title: `picked by the router (${info.router.model}) from your first message; a later message can move the chat up to a stronger or private model, never down` };
   if (!routed.route) return { label: shortName(routed.model), detail: `this chat: ${shortName(routed.model)}`, title: `${routed.model}, because the router failed${routed.error ? ` (${routed.error})` : ""}` };
-  return { label: shortName(routed.model), detail: `this chat: ${shortName(routed.model)} (${routed.route})`, title: `${routed.model}, picked by the router as ${routed.route} for this chat` };
+  return { label: shortName(routed.model), detail: `this chat: ${shortName(routed.model)} (${routed.route})`, title: `${routed.model}, picked by the router as ${routed.route} for this chat${routed.route === "private" ? "" : "; a later message can still move it up"}` };
 }
 
-// What Auto effort means for the open chat: the router's pick if it made one, else medium.
+// The highest effort the router named or Jammy raised itself to in the open chat (both only go up), and who set it.
+const EFFORT_ORDER = ["low", "medium", "high"];
+function chatEffort() {
+  let best = null;
+  for (const m of (active()?.messages || []).filter((m) => m.role === "assistant")) {
+    const found = [[m.routed?.effort, "the router"], ...(Array.isArray(m.raised) ? m.raised.map((r) => [r?.to, "Jammy"]) : [])];
+    for (const [effort, by] of found) if (EFFORT_ORDER.includes(effort) && (!best || EFFORT_ORDER.indexOf(effort) >= EFFORT_ORDER.indexOf(best.effort))) best = { effort, by };
+  }
+  return best;
+}
+
+// What Auto effort means for the open chat: the router's pick or Jammy's own raise, else medium.
 function autoEffort(routed) {
-  if (typeof routed?.effort === "string") return `Auto (${routed.effort}, picked by the router)`;
+  const chat = chatEffort();
+  if (chat) return `Auto (${chat.effort}, ${chat.by === "Jammy" ? "raised by Jammy" : "picked by the router"})`;
   return info?.router && !routed ? "Auto (the router picks)" : "Auto (medium)";
 }
 

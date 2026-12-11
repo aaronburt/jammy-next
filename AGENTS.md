@@ -24,10 +24,10 @@ change it from this repo's work.
 
 - `server/src/`: `main.rs` (routes, page config block, CSP), `auth.rs` (sign-in: a request fairing, sessions, login page), `replies.rs` (live replies), `request.rs` (builds the model request from a stored chat, and the persona setting), `workspace.rs` (calls to
   the sidecar), `chats.rs` (stored chats and small attachments), `outputs.rs` (generated files), `uploads.rs` (large and binary attachments, the Files tab's API and their sweep), `jobs.rs` (scheduled jobs:
-  scheduler, runs, API), `mcp.rs` (MCP server list and API), `discord.rs` (the Discord bot), `store.rs` (SQLite and its migrations), `handoff.rs`, `updates.rs`.
+  scheduler, runs, API), `mcp.rs` (MCP server list and API), `routing.rs` (the log and stats of route decisions and effort raises), `discord.rs` (the Discord bot), `store.rs` (SQLite and its migrations), `handoff.rs`, `updates.rs`.
 - `web/`: `index.html`, `login.html` and `assets/` (`jammy.css`, ES modules in `js/` with `sync.js` keeping chats in step with the server, vendored libraries and fonts).
 - `workspace/`: `Dockerfile`, `entrypoint.sh`, `sidecar/` (`server.py` HTTP side, `agent.py` agent and event stream,
-  `shell.py`, `memory.py`, `jobs.py` for the scheduling tools, `risk.py` and `approvals.py` for the shell risk classifier, `router.py` for auto model routing,
+  `shell.py`, `memory.py`, `jobs.py` for the scheduling tools, `risk.py` and `approvals.py` for the shell risk classifier, `router.py` for auto model routing and upward-only rerouting, `effort.py` for the agent's `raise_effort` tool,
   `browser.py` for the optional Camofox tools and the monitor that notices Camofox restarts, `mcp.py` for user-added MCP servers, `compaction.py` for auto-compact, `packages.py` with the `bin/jammy-packages` apt/pip wrapper for reinstalling packages on rebuild, `firewall.py` for the
   `firewall` container that owns the workspace's network and its outbound rules) and `tests/`.
 - `browser/`: the Camofox image, with `watchdog.mjs` (restarts it when it hangs) and `plugins/jammy` (`/jammy/status`).

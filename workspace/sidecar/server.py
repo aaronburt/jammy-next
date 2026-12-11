@@ -27,7 +27,8 @@ from .errors import explain
 from .jobs import Scheduler
 from .memory import Memory
 from .risk import TOOL_INSTRUCTIONS, remit
-from .router import Router, instructions as routing_instructions
+from .effort import Effort
+from .router import Router, instructions as routing_instructions, rank
 from .shell import ShellJobs
 from .web import Web
 
@@ -48,6 +49,10 @@ def model_settings(chat_id: object = None, effort: object = None) -> ModelSettin
         # which is most names behind the proxy.
         settings["openai_reasoning_effort"] = effort
     return settings
+
+
+def higher(a: str | None, b: str | None) -> str | None:
+    return max((e for e in (a, b) if e in EFFORTS), key=EFFORTS.index, default=None)
 
 
 def without_effort(settings: ModelSettings) -> ModelSettings:
@@ -134,8 +139,16 @@ def create_app(backend: Any = None) -> Starlette:
         browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"), monitor)
         scheduler = None if body.get("job") is True else Scheduler.from_env()
         # The Jammy server sets `route` on a page chat's first reply when no model was picked; the route it gets back
-        # (the `route` event) is kept for the rest of the chat.
-        routing = router if body.get("route") is True and not body.get("model") and body.get("job") is not True else None
+        # (the `route` event) is kept for the rest of the chat. On later replies it sends the chat's route as `reroute`
+        # with the routed model, and the router may move the chat up (see router.py).
+        job = body.get("job") is True
+        routing = router if body.get("route") is True and not body.get("model") and not job else None
+        reroute = body.get("reroute")
+        rerouting = (router if router and not routing and isinstance(reroute, dict) and body.get("model") and not job
+                     and os.environ.get("REROUTE", "").strip().lower() not in ("off", "0", "false", "no") else None)
+        current = reroute.get("route") if rerouting and isinstance(reroute.get("route"), str) else None
+        if rerouting and rerouting.settled(current):
+            rerouting = None
 
         # Set by the Jammy server for a reply to a Discord message (never by the page): the risk check is always on
         # (Off counts as Approval there), and memory, the memory folder and the job tools ask a trusted Discord user first.
@@ -168,29 +181,50 @@ def create_app(backend: Any = None) -> Starlette:
             async def produce() -> None:
                 try:
                     model_name, reply_settings = body.get("model"), settings
-                    if routing:
-                        asker = risk_asker(backend.model(routing.model), helper_settings, routing_instructions(routing.routes))
-                        route, why, effort = await routing.choose(body["messages"], asker)
-                        # `effort_auto`: the person left effort on Auto, so the router's effort is used.
-                        picked = effort if body.get("effort_auto") is True else None
+                    # `effort_auto`: the person left effort on Auto, so the router's effort is used.
+                    auto = body.get("effort_auto") is True
+                    if routing or rerouting:
+                        chooser = routing or rerouting
+                        asker = risk_asker(backend.model(chooser.model), helper_settings, routing_instructions(chooser.routes))
+                        decision = await chooser.choose(body["messages"], asker, last=bool(rerouting))
+                        route, said = decision.route, {"reason": decision.reason} if decision.reason else {}
+                        picked = None
+                        if routing:
+                            picked = decision.effort if auto else None
+                            extra = {"effort": picked} if picked else {}
+                            if route:
+                                model_name = route.model
+                                await queue.put(sse("route", route=route.name, model=route.model, change="first", **said, **extra))
+                            else:
+                                print(f"jammy-workspace: no route, using MODEL_NAME: {decision.error}", file=sys.stderr)
+                                await queue.put(sse("route", route=None, model=backend.model_name, change="first", error=decision.error, **extra))
+                        elif route and rank(route.name) > rank(current):
+                            # Up only: a stronger or a private route. Effort on Auto never drops with the move.
+                            now = settings.get("openai_reasoning_effort")
+                            picked = higher(now, decision.effort) if auto else None
+                            extra = {"effort": picked} if picked and picked != now else {}
+                            model_name = route.model
+                            await queue.put(sse("route", route=route.name, model=route.model, change="up", **{"from": current}, **said, **extra))
+                        else:
+                            # The chat stays where it is. `said` is what the router made of this message.
+                            if decision.error:
+                                print(f"jammy-workspace: reroute check failed, keeping the chat's model: {decision.error}", file=sys.stderr)
+                            stay = {"error": decision.error} if decision.error else {"said": route.name} if route else {}
+                            await queue.put(sse("route", route=current, model=model_name, change="stay", **said, **stay))
                         if picked:
                             reply_settings = model_settings(body.get("chat_id"), picked)
-                        extra = {"effort": picked} if picked else {}
-                        if route:
-                            model_name = route.model
-                            await queue.put(sse("route", route=route.name, model=route.model, **extra))
-                        else:
-                            print(f"jammy-workspace: no route, using MODEL_NAME: {why}", file=sys.stderr)
-                            await queue.put(sse("route", route=None, model=backend.model_name, error=why, **extra))
                     # The model and effort that answer, after routing (or its fallback to MODEL_NAME): the server
                     # keeps them on the reply as `by`, and the page labels the reply with them.
                     effort = reply_settings.get("openai_reasoning_effort")
                     if answering := model_name or getattr(backend, "model_name", None):
                         await queue.put(sse("model", model=answering, **({"effort": effort} if effort else {})))
-                    agent = build_agent(backend.model(model_name), jobs=jobs, browser=browser, scheduler=scheduler, web=Web.from_env())
+                    # With effort on Auto the agent may raise its own effort (effort.py).
+                    raising = Effort.for_reply(effort, auto)
+                    agent = build_agent(backend.model(model_name), jobs=jobs, browser=browser, scheduler=scheduler,
+                                        web=Web.from_env(), effort=raising)
                     async for frame in stream_reply(
                         agent, backend.memory, body["messages"], reply_settings, scheduler is not None, make_gate, servers, make_tool_gate,
-                        compaction, channel="discord" if discord else None, make_guard=make_guard,
+                        compaction, channel="discord" if discord else None, make_guard=make_guard, effort=raising,
                     ):
                         await queue.put(frame)
                 finally:

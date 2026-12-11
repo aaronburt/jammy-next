@@ -10,6 +10,7 @@ mod mcp;
 mod outputs;
 mod replies;
 mod request;
+mod routing;
 mod safety;
 mod store;
 mod updates;
@@ -169,6 +170,8 @@ fn rocket() -> _ {
         .mount("/api/browser", routes![workspace::browser])
         .mount("/api/shell-jobs", routes![workspace::read_shell_job, workspace::cancel_shell_job])
         .manage(chats::Chats::new(store.clone()))
+        .manage(routing::Log::new(store.clone()))
+        .mount("/api/routing", routes![routing::read])
         .mount("/api/chats", routes![chats::index, chats::read, chats::write, chats::remove])
         .mount("/api/persona", routes![request::read_persona, request::write_persona])
         .mount("/api/attachments", routes![chats::attachment, chats::save_attachment])
