@@ -66,7 +66,7 @@ result. The server adds the enabled servers, secrets included, to every reply it
 `reasoning_effort`.
 
 `GET /api/models` returns what the model picker offers: `default` (`MODEL_NAME`) and `models`, the names the LiteLLM
-proxy lists at `GET /v1/models` (wildcard routes such as `*` left out). When the proxy fails, `models` is empty and
+proxy lists at `GET /v1/models` (wildcard routes such as `*` left out, and only those matching `MODELS_ALLOW` when it is set). When the proxy fails, `models` is empty and
 `error` carries its message as it came. With auto routing on it also has `router`: `{"model", "routes": [{"name", "model"}]}`.
 
 `GET /api/models/favourites` returns `{"favourites": [...]}`, the models starred in the picker. `PUT` the same shape

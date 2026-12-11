@@ -217,6 +217,7 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `LLM_API_BASE` | yes | The model endpoint the proxy forwards to: any OpenAI-compatible base URL. |
 | `LLM_API_KEY` | yes | The API key for that endpoint. |
 | `MODEL_NAME` | yes | The default model the agent asks for. Each browser can pick another from the proxy's list with 🎛️ next to the message box. |
+| `MODELS_ALLOW` | no | Limits the 🎛️ list to names matching these comma-separated patterns (`*` matches anything), e.g. `opencode-go/kimi*,gpt-5*`. Empty lists every model. `MODEL_NAME` stays the default either way. |
 | `JAMMY_TIMEZONE` | no | An IANA time zone such as `Europe/London` (default `UTC`). The agent is told the time in it, and scheduled jobs use it when they name none. |
 | `SHELL_RISK` | no | The default for the shell safety check until you choose in the page: `off` (default), `approval` (ask for high risk; `auto` and `high` are old names for it), `medium` (ask for medium and high) or `hands-off` (Auto: block high risk without asking). [Details](docs/tool-safety.md). |
 | `RISK_MODEL_NAME` | no | The model that rates commands. Empty means `MODEL_NAME`; a small, fast model is best. |

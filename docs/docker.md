@@ -135,7 +135,9 @@ MODEL_NAME=opencode-go/glm-5.3-flash
 
 The model picker (🎛️ next to the message box) lists what the proxy reports at `GET /v1/models`. Star ☆ the models you
 use and the picker shows just those (and the default), with the rest a search or **All models** away, grouped by
-provider prefix. The starting config
+provider prefix. To hide models for good, set `MODELS_ALLOW` in `.env` to comma-separated patterns, where `*` matches
+anything and case is ignored (for example `MODELS_ALLOW=opencode-go/kimi*,gpt-5*`); the picker then lists only the
+matches, plus the `MODEL_NAME` default. The starting config
 sets `check_provider_endpoint: true`, so a wildcard route lists the models the endpoint really has instead of every
 model LiteLLM knows for that provider type. It also sets `drop_params: true`, so the reasoning effort Jammy sends is
 dropped for models LiteLLM knows can't reason instead of failing the request.
