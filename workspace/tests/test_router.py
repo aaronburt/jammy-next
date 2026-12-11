@@ -1,0 +1,144 @@
+"""Auto model routing: the router reads a chat's first message and picks a route from ROUTES."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from pydantic_ai.messages import ModelResponse, TextPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from starlette.testclient import TestClient
+
+from sidecar.memory import Memory
+from sidecar.router import Route, Router, first_message, instructions, parse_routes, pick
+from sidecar.server import create_app
+
+from .test_agent import TOKEN, frames, scripted
+
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+ENV = {"ROUTER_MODEL": "opencode-go/hy4-flash", "ROUTES": "private=opencode-go/glm-5.3, code=opencode-go/kimi-k3.1-pro, general=opencode-go/deepseek-v4.1-flash"}
+
+
+class RoutingBackend:
+    """Each model name gets its own model: the router answers `answer`, every other name replies from a script."""
+
+    token = TOKEN
+    model_name = "glm-5"
+
+    def __init__(self, memory, answer="private"):
+        self.memory, self.answer, self.asked = memory, answer, []
+        self.reply_model, self.seen = scripted("Hello", "Again", "Third")
+        self.names = []
+
+    def model(self, name):
+        self.names.append(name)
+        if name != ENV["ROUTER_MODEL"]:
+            return self.reply_model
+
+        async def route(messages, info: AgentInfo):
+            self.asked.append((messages, info))
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return ModelResponse(parts=[TextPart(content=self.answer)])
+
+        return FunctionModel(route)
+
+
+class ParsingTests(unittest.TestCase):
+    def test_routes_are_name_equals_model(self):
+        routes = parse_routes(" Private=opencode-go/glm-5.3,code = a/b:c ; bad, =x, y=, general=ds\nprivate=other")
+        self.assertEqual(routes, [Route("private", "opencode-go/glm-5.3"), Route("code", "a/b:c"), Route("general", "ds")])
+        self.assertEqual(parse_routes(""), [])
+
+    def test_the_router_is_off_without_a_model_or_routes(self):
+        with mock.patch.dict(os.environ, {"ROUTER_MODEL": "", "ROUTES": ENV["ROUTES"]}):
+            self.assertIsNone(Router.from_env())
+        with mock.patch.dict(os.environ, {"ROUTER_MODEL": "hy4", "ROUTES": ""}):
+            self.assertIsNone(Router.from_env())
+        with mock.patch.dict(os.environ, ENV):
+            self.assertEqual([r.name for r in Router.from_env().routes], ["private", "code", "general"])
+
+    def test_the_answer_is_the_first_route_it_names(self):
+        routes = parse_routes(ENV["ROUTES"])
+        self.assertEqual(pick("code", routes).model, "opencode-go/kimi-k3.1-pro")
+        self.assertEqual(pick("Route: Private.", routes).name, "private")
+        self.assertIsNone(pick("I can't decide", routes))
+        self.assertIsNone(pick("", routes))
+
+    def test_the_instructions_list_the_routes_in_order(self):
+        text = instructions(parse_routes("private=a, my_work=b, general=c"))
+        self.assertLess(text.index("- private: personal"), text.index("- my_work: my work"))
+        self.assertLess(text.index("- my_work"), text.index("- general: everything else"))
+        self.assertIn("listed first", text)
+
+    def test_the_router_sees_only_the_first_user_message_redacted_and_cut(self):
+        messages = [
+            {"role": "system", "content": "You are Jammy"},
+            {"role": "user", "content": [{"type": "text", "text": "my key is sk-abcdefghijklmnopqrstuvwxyz123456"}, {"type": "image_url", "image_url": {"url": "data:x"}}]},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "later"},
+        ]
+        text = first_message(messages)
+        self.assertTrue(text.startswith("my key is"))
+        self.assertNotIn("abcdefghijklmnop", text)
+        self.assertNotIn("later", text)
+        self.assertEqual(len(first_message([{"role": "user", "content": "x" * 5000}])), 2001)
+
+
+class ReplyTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.memory = Memory(Path(self.dir.name))
+        patch = mock.patch.dict(os.environ, ENV)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def reply(self, backend, **extra):
+        body = {"chat_id": "c1", "reasoning_effort": "high", "messages": [{"role": "user", "content": "my blood test results"}], **extra}
+        response = TestClient(create_app(backend)).post("/reply", json=body, headers=AUTH)
+        self.assertEqual(response.status_code, 200)
+        return frames(response.text)
+
+    def test_the_first_reply_is_routed_and_says_where(self):
+        backend = RoutingBackend(self.memory, "private")
+        events = self.reply(backend, route=True)
+        self.assertEqual(events[0], ("route", {"route": "private", "model": "opencode-go/glm-5.3"}))
+        self.assertEqual(events[-1], ("done", {}))
+        self.assertIn("opencode-go/glm-5.3", backend.names)
+        # The router runs without the reply's reasoning effort (Hy4 flash takes only off or high), and with its own instructions.
+        (_, info), = backend.asked
+        self.assertNotIn("openai_reasoning_effort", info.model_settings)
+        self.assertEqual(backend.seen[0][1].model_settings["openai_reasoning_effort"], "high")
+        self.assertIn("my blood test results", str(backend.asked[0][0]))
+        self.assertIn("- private:", str(backend.asked[0][0]))
+
+    def test_a_failed_router_falls_back_to_model_name(self):
+        for answer in (RuntimeError("provider down"), "dunno"):
+            backend = RoutingBackend(self.memory, answer)
+            events = self.reply(backend, route=True)
+            kind, data = events[0]
+            self.assertEqual((kind, data["route"], data["model"]), ("route", None, "glm-5"))
+            self.assertTrue(data["error"])
+            self.assertEqual(backend.names[-1], None)  # the reply's model: None is MODEL_NAME
+            self.assertEqual(events[-1], ("done", {}))
+
+    def test_no_router_call_without_route_with_a_picked_model_or_for_a_job(self):
+        for extra in ({}, {"route": True, "model": "kimi-k2"}, {"route": True, "job": True}):
+            backend = RoutingBackend(self.memory)
+            events = self.reply(backend, **extra)
+            self.assertEqual(backend.asked, [], extra)
+            self.assertNotIn("route", [kind for kind, _ in events])
+
+    def test_routing_off_ignores_route(self):
+        with mock.patch.dict(os.environ, {"ROUTER_MODEL": ""}):
+            backend = RoutingBackend(self.memory)
+            events = self.reply(backend, route=True)
+        self.assertEqual(backend.asked, [])
+        self.assertEqual(events[0][0], "text")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,6 +5,7 @@ The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has on
 
 | Event | JSON fields | Meaning |
 | --- | --- | --- |
+| `route` | `route`, `model`, optional `error` | Sent first when the server asked for auto routing (`route: true` on the chat's first reply) and the router is on. `model` answers this chat from now on; `route` is the route's name, or null when the router failed and `MODEL_NAME` answers (then `error` says why). The server keeps it on the reply as `routed` and sends that model for the chat's later replies. |
 | `text` | `delta` | Text to append to the reply. |
 | `reasoning` | `delta` | Text to append to the thinking panel. |
 | `tool.start` | `id`, `tool`, `emoji`, `label`, `args` | A tool call. The short label is ready for display and arguments are an object. |
@@ -66,7 +67,7 @@ result. The server adds the enabled servers, secrets included, to every reply it
 
 `GET /api/models` returns what the model picker offers: `default` (`MODEL_NAME`) and `models`, the names the LiteLLM
 proxy lists at `GET /v1/models` (wildcard routes such as `*` left out, and only those matching `MODELS_ALLOW` when it is set). When the proxy fails, `models` is empty and
-`error` carries its message as it came.
+`error` carries its message as it came. With auto routing on it also has `router`: `{"model", "routes": [{"name", "model"}]}`.
 
 `GET /api/models/favourites` returns `{"favourites": [...]}`, the models starred in the picker. `PUT` the same shape
 to replace the list. It is kept in the server's database, so every device shows the same short list.

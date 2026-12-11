@@ -434,6 +434,7 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
         index: HashMap<String, usize>,
         early_risk: HashMap<String, Value>,
         shell_jobs: Vec<Value>,
+        routed: Option<Value>,
     }
     let close = |timings: &mut Vec<(i64, Option<i64>)>, at: i64| timings.iter_mut().filter(|t| t.1.is_none()).for_each(|t| t.1 = Some(at));
     let mut b = Built::default();
@@ -522,6 +523,16 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
                             }
                         }
                     }
+                    "event: route" => {
+                        let model = text_of("model");
+                        if !model.is_empty() {
+                            let mut routed = json!({ "model": cut(&model, 200), "route": data["route"].as_str().map(|r| cut(r, 32)) });
+                            if let Some(error) = data["error"].as_str() {
+                                routed["error"] = json!(cut(error, 300));
+                            }
+                            b.routed = Some(routed);
+                        }
+                    }
                     "event: tool.end" => {
                         if let Some(k) = b.index.get(&text_of("id")) {
                             let result = json!({ "ok": data["ok"] != false, "text": text_of("output"), "cut": data["truncated"] == true });
@@ -572,6 +583,9 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
     }
     if !b.shell_jobs.is_empty() {
         meta.insert("shellJobs".into(), json!(b.shell_jobs));
+    }
+    if let Some(routed) = b.routed {
+        meta.insert("routed".into(), routed);
     }
     (b.content, meta)
 }
@@ -1019,6 +1033,25 @@ mod tests {
         assert_eq!(build_reply(&done, 0).1["outputs"], outputs, "generated files are kept with the message");
         let stopped = [frame(json!({ "type": "stopped", "ms": 3 }))];
         assert_eq!(build_reply(&stopped, 0).1["stopped"], true);
+    }
+
+    #[test]
+    fn the_routers_pick_is_kept_with_the_reply() {
+        let routed = |route: &str| {
+            let frames = [
+                frame(json!({ "type": "start", "status": 200, "sse": true })),
+                frame(json!({ "type": "data", "text": format!("event: route\ndata: {route}\n\n"), "ms": 2 })),
+                frame(json!({ "type": "data", "text": "event: text\ndata: {\"delta\":\"Hi\"}\n\n", "ms": 5 })),
+                frame(json!({ "type": "done", "ms": 6 })),
+            ];
+            build_reply(&frames, 0).1.get("routed").cloned()
+        };
+        assert_eq!(routed(r#"{"route":"private","model":"opencode-go/glm-5.3"}"#), Some(json!({ "model": "opencode-go/glm-5.3", "route": "private" })));
+        assert_eq!(
+            routed(r#"{"route":null,"model":"glm-5","error":"the router failed"}"#),
+            Some(json!({ "model": "glm-5", "route": null, "error": "the router failed" }))
+        );
+        assert_eq!(routed(r#"{"route":"general"}"#), None, "a route without a model is left out");
     }
 
     #[rocket::async_test]

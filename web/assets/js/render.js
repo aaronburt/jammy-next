@@ -35,6 +35,7 @@ export function renderChat() {
   }
   if (!state.stick) scroller.scrollTop = top;
   scrollDown();
+  renderModelPicker();
 }
 export function updateLive(m) { const d = column.querySelector(`.msg[data-id="${m.id}"]`); if (d) fillBot(d, m, true); scrollDown(); }
 

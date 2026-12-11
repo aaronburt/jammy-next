@@ -135,8 +135,24 @@ pub fn build(conn: &Connection, chat_id: &str, message_id: &str, level: &str, mo
     });
     if let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) {
         body["model"] = json!(model);
+    } else if let Some(routed) = routed_model(&messages[..at]) {
+        body["model"] = json!(routed);
+    } else if !messages[..at].iter().any(|m| m["role"] == "assistant") {
+        body["route"] = json!(true);
     }
     Ok(body)
+}
+
+/// The model the workspace's router picked for this chat (`routed.model` on its latest reply that has one), so a chat
+/// stays on one model and keeps the provider's prompt cache. A chat with no route yet is routed on its first reply
+/// only (`route: true`); later replies of a chat that started without one keep MODEL_NAME. A model the person picked
+/// in the page always wins.
+fn routed_model(earlier: &[Value]) -> Option<&str> {
+    earlier
+        .iter()
+        .rev()
+        .filter(|m| m["role"] == "assistant")
+        .find_map(|m| m["routed"]["model"].as_str().map(str::trim).filter(|m| !m.is_empty() && m.len() <= 200))
 }
 
 /// How many earlier messages of a job's chat (two per run) go with the next run.

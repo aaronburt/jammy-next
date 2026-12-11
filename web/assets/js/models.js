@@ -3,9 +3,13 @@
 // Balanced medium, Smart high). The choices are kept per device in `settings.model` ("" is the server default,
 // MODEL_NAME in .env) and `settings.effort`, and the server sends them with each reply. Starred models (favourites) are
 // kept on the server, so every device shares them.
+//
+// With auto routing on (ROUTER_MODEL and ROUTES in .env), the default is "Auto": the workspace's router picks a model
+// on a chat's first reply and the chat keeps it (`routed` on its replies). The button shows the pick for the open chat.
+// A model chosen here always wins over the router.
 import { backend } from "./config.js";
 import { input } from "./dom.js";
-import { persist, settings } from "./state.js";
+import { active, persist, settings } from "./state.js";
 import { $ } from "./util.js";
 
 export const EFFORTS = ["low", "medium", "high"];
@@ -30,7 +34,7 @@ export function loadModels(force = false) {
     .then(async (res) => {
       if (!res.ok) throw new Error((await res.text().catch(() => "")) || `The model list failed (HTTP ${res.status}).`);
       const body = await res.json();
-      info = { default: String(body.default || ""), models: Array.isArray(body.models) ? body.models.filter((m) => typeof m === "string") : [] };
+      info = { default: String(body.default || ""), models: Array.isArray(body.models) ? body.models.filter((m) => typeof m === "string") : [], router: readRouter(body.router) };
       if (body.error) problem = String(body.error);
       else if (settings.model && info.models.length && settings.model !== info.default && !info.models.includes(settings.model)) { settings.model = ""; persist(); }
       return info;
@@ -40,14 +44,38 @@ export function loadModels(force = false) {
   return loading;
 }
 
+function readRouter(router) {
+  if (!router || typeof router.model !== "string" || !Array.isArray(router.routes)) return null;
+  return { model: router.model, routes: router.routes.filter((r) => typeof r?.name === "string" && typeof r?.model === "string") };
+}
+
+// The router's pick for the open chat: `{model, route, error?}` from its latest reply that has one; `started` when the
+// chat already has replies without one (it began before routing or with a picked model, and stays on MODEL_NAME).
+function chatRoute() {
+  const replies = (active()?.messages || []).filter((m) => m.role === "assistant");
+  const routed = replies.findLast((m) => typeof m.routed?.model === "string")?.routed;
+  return routed || (replies.length ? "started" : null);
+}
+
+// How the button and the menu's default row describe what answers when no model is picked.
+function automatic() {
+  const def = info?.default ? `the server default (${info.default})` : "the server default";
+  if (!info?.router) return { label: "", detail: "default", title: def };
+  const routed = chatRoute();
+  if (routed === "started") return { label: "", detail: "router picks for new chats", title: `${def}, because this chat started before auto routing picked one` };
+  if (!routed) return { label: "Auto", detail: "router picks for this chat", title: `picked by the router (${info.router.model}) from your first message, then kept for the chat` };
+  if (!routed.route) return { label: shortName(routed.model), detail: `this chat: ${shortName(routed.model)}`, title: `${routed.model}, because the router failed${routed.error ? ` (${routed.error})` : ""}` };
+  return { label: shortName(routed.model), detail: `this chat: ${shortName(routed.model)} (${routed.route})`, title: `${routed.model}, picked by the router as ${routed.route} for this chat` };
+}
+
 export function renderModelPicker() {
   const effort = chosenEffort(), level = LEVEL_NAMES[settings.mood] ? settings.mood : "quick";
   const model = settings.model || "";
-  const parts = [model ? shortName(model) : "", effort ? effort[0].toUpperCase() + effort.slice(1) : ""].filter(Boolean);
+  const auto = automatic();
+  const parts = [model ? shortName(model) : auto.label, effort ? effort[0].toUpperCase() + effort.slice(1) : ""].filter(Boolean);
   label.textContent = parts.join(" · ");
   button.classList.toggle("custom", parts.length > 0);
-  const def = info?.default ? `the server default (${info.default})` : "the server default";
-  const title = `Model: ${model || def}. Reasoning effort: ${effort || `Auto (${AUTO_EFFORT[level]} for ${LEVEL_NAMES[level]})`}.`;
+  const title = `Model: ${model || auto.title}. Reasoning effort: ${effort || `Auto (${AUTO_EFFORT[level]} for ${LEVEL_NAMES[level]})`}.`;
   button.title = title;
   button.setAttribute("aria-label", "Choose model and reasoning effort. " + title);
   efforts.querySelectorAll(".effort").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.e === effort)));
@@ -141,6 +169,7 @@ function grouped(names) {
 function renderList(focusStar) {
   const models = info?.models || [];
   const def = info?.default || "";
+  const auto = automatic(), defName = info?.router ? "Auto" : def || "Server default";
   filter.hidden = models.length < FILTER_FROM;
   filter.placeholder = `Search ${models.length} models`;
   const words = filter.hidden ? [] : filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -150,10 +179,10 @@ function renderList(focusStar) {
   const short = !words.length && !showAll && (starred.size > 0 || unstarred.size > 0) && models.length >= FILTER_FROM;
   const rows = [];
   if (words.length) {
-    if (def && matches(def)) rows.push(option(def, "", "default", { star: false }));
+    if (def && matches(def)) rows.push(option(defName, "", auto.detail, { star: false }));
     rows.push(...grouped(others.filter(matches)));
   } else {
-    rows.push(option(def || "Server default", "", "default", { star: false }));
+    rows.push(option(defName, "", auto.detail, { star: false }));
     if (short) {
       const picked = settings.model && settings.model !== def && !starred.has(settings.model) && !unstarred.has(settings.model) ? [settings.model] : [];
       const shown = [...picked, ...others.filter((m) => starred.has(m) || unstarred.has(m)).sort((a, b) => byName(withinProvider(a), withinProvider(b)))];

@@ -146,6 +146,33 @@ The `opencode-go/` prefix selects LiteLLM's OpenCode Go route. Jammy sends a sta
 LiteLLM forwards it to Go. With this base URL, select a Go model that supports Chat Completions and keep the prefix
 when overriding the model in the browser.
 
+### Auto model routing
+
+Jammy can pick the model for each chat by itself. A small, cheap router model reads the first message of a new chat,
+sorts it into one of the routes you set, and the chat is answered by that route's model from then on. Set both in
+`.env`; with `ROUTER_MODEL` empty (the default) routing is off and chats use `MODEL_NAME`.
+
+```dotenv
+ROUTER_MODEL=opencode-go/hy4-flash
+ROUTES=private=opencode-go/glm-5.3, hard=opencode-go/kimi-k3.1-pro, code=opencode-go/kimi-k3.1-pro, general=opencode-go/deepseek-v4.1-flash
+```
+
+- `ROUTES` is `name=model` pairs separated by commas. `private`, `hard`, `code` and `general` come with a description
+  the router reads (private: health, money, legal, relationships, secrets, documents about real people, or anything the
+  user asks to keep private). Any other name works too and is described by the name itself, such as `maths` or
+  `home_assistant`. When a message fits more than one route the router takes the one listed first, so list `private`
+  first. The model names are whatever the proxy routes (the picker lists them).
+- The router sees only the chat's first message (its text, up to 2,000 characters, with obvious secrets blanked), runs
+  without reasoning effort and must answer with a route name. A router that fails, or answers something that isn't a
+  route, leaves the chat on `MODEL_NAME`, so make `MODEL_NAME` a model you'd trust with a private chat.
+- The router reads private messages too, so pick one whose provider you'd trust with them, the same as the private
+  route's model.
+- The pick is kept for the whole chat, so the provider's prompt cache keeps working: a chat is routed only on its
+  first reply, and a chat that started without a route (routing was off, or you'd picked a model) stays on
+  `MODEL_NAME`. A chat that turns private later keeps its first route; start a new chat for it.
+- 🎛️ shows **Auto** on a new chat and the routed model's name once the first reply has started. A model you pick in
+  the menu always wins over the router. Scheduled jobs don't use the router; Discord chats do, like the page's.
+
 ## Web search
 
 The agent has two built-in web tools in every chat, scheduled job and Discord reply. Neither needs an API key.

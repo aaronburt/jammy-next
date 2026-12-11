@@ -54,6 +54,8 @@ services:
       MODEL_NAME: ${MODEL_NAME:?set MODEL_NAME in .env}
       SHELL_RISK: ${SHELL_RISK:-off}
       RISK_MODEL_NAME: ${RISK_MODEL_NAME:-}
+      ROUTER_MODEL: ${ROUTER_MODEL:-}
+      ROUTES: ${ROUTES:-}
       CONTEXT_WINDOW: ${CONTEXT_WINDOW:-}
       JAMMY_URL: http://jammy:8080
       SEARXNG_URL: http://searxng:8080

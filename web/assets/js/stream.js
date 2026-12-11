@@ -86,7 +86,7 @@ export async function replayReply(m, start, info, push, sink) {
               if (event.type === "start") {
                 ({ status } = event);
                 if (status >= 200 && status < 300) {
-                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.out; delete m.risk; delete m.shellJobs; info.approvals.clear();
+                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.out; delete m.risk; delete m.shellJobs; delete m.routed; info.approvals.clear();
                 }
               } else if (event.type === "data") {
                 sink.now = m.t + event.ms;
@@ -152,6 +152,12 @@ function handleEvent(block, push, sink) {
       // Memory and job tools ask too in a chat from Discord (see docs/tool-safety.md).
       else if (typeof tool === "string" && tool !== "shell") sink.ask({ id, tool, own: true, label: String(label ?? ""), args: args && typeof args === "object" ? args : {}, level: null, reason: String(reason ?? ""), ...wait });
       else sink.ask({ id, command: String(args?.command ?? label ?? ""), level, reason, ...wait });
+      break;
+    }
+    case "event: route": {
+      // The model the workspace's router picked for this chat (route null: the router failed and MODEL_NAME answers).
+      const { route, model, error } = JSON.parse(data.slice(6));
+      if (typeof model === "string" && model) sink.route({ model: model.slice(0, 200), route: typeof route === "string" ? route.slice(0, 32) : null, ...(typeof error === "string" ? { error: error.slice(0, 300) } : {}) });
       break;
     }
     case "event: approval.resolved":
