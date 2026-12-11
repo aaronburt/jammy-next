@@ -162,7 +162,7 @@ fn rocket() -> _ {
         .manage(workspace)
         .mount("/api/complete", routes![workspace::complete])
         .manage(safety)
-        .mount("/api/models", routes![workspace::models])
+        .mount("/api/models", routes![workspace::models, request::read_favourites, request::write_favourites])
         .mount("/api/safety", routes![safety::read, safety::write])
         .manage(mcp)
         .mount("/api/mcp", routes![mcp::list, mcp::create, mcp::update, mcp::remove, mcp::test])

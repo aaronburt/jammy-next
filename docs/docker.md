@@ -121,7 +121,9 @@ LLM_API_BASE=https://opencode.ai/inference/go/openai/v1
 MODEL_NAME=opencode-go/glm-5.3-flash
 ```
 
-The model picker (🎛️ next to the message box) lists what the proxy reports at `GET /v1/models`. The starting config
+The model picker (🎛️ next to the message box) lists what the proxy reports at `GET /v1/models`. Star ☆ the models you
+use and the picker shows just those (and the default), with the rest a search or **All models** away, grouped by
+provider prefix. The starting config
 sets `check_provider_endpoint: true`, so a wildcard route lists the models the endpoint really has instead of every
 model LiteLLM knows for that provider type. It also sets `drop_params: true`, so the reasoning effort Jammy sends is
 dropped for models LiteLLM knows can't reason instead of failing the request.

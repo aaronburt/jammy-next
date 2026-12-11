@@ -149,3 +149,16 @@ async fn the_persona_api_reads_and_saves() {
     assert_eq!((after["saved"].clone(), after["prompt"].clone(), after["name"].clone()), (json!(true), json!("Be terse."), json!("Ada")));
     assert_eq!(client.put("/api/persona").body("[]").dispatch().await.status(), Status::BadRequest);
 }
+
+#[rocket::async_test]
+async fn favourite_models_are_saved_trimmed_and_unique() {
+    let store = std::sync::Arc::new(Store::memory());
+    let rocket = rocket::build().manage(chats::Chats::new(Some(store))).mount("/api/models", routes![read_favourites, write_favourites]);
+    let client = Client::tracked(rocket).await.unwrap();
+    let read = || async { serde_json::from_str::<Value>(&client.get("/api/models/favourites").dispatch().await.into_string().await.unwrap()).unwrap() };
+    assert_eq!(read().await, json!({ "favourites": [] }));
+    let body = r#"{"favourites":[" opencode-go/kimi-k2 ","glm-5","glm-5","",7]}"#;
+    assert_eq!(client.put("/api/models/favourites").body(body).dispatch().await.status(), Status::Ok);
+    assert_eq!(read().await, json!({ "favourites": ["opencode-go/kimi-k2", "glm-5"] }));
+    assert_eq!(client.put("/api/models/favourites").body("[]").dispatch().await.status(), Status::BadRequest);
+}

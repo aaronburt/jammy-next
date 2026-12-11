@@ -68,6 +68,9 @@ result. The server adds the enabled servers, secrets included, to every reply it
 proxy lists at `GET /v1/models` (wildcard routes such as `*` left out). When the proxy fails, `models` is empty and
 `error` carries its message as it came.
 
+`GET /api/models/favourites` returns `{"favourites": [...]}`, the models starred in the picker. `PUT` the same shape
+to replace the list. It is kept in the server's database, so every device shows the same short list.
+
 For a background shell job, `GET /api/shell-jobs/<id>` returns its `status`, `command` label, and bounded `output`.
 `DELETE /api/shell-jobs/<id>` requests cancellation and returns a fresh snapshot. Both return 404 once the job
 is unavailable.
