@@ -268,6 +268,8 @@ error; an empty field still means the server default (`MODEL_NAME`).
 
 **Done:** the list is `GET /api/models` and is also offered by the 🎛️ model picker at the end of the level pill. LiteLLM
 needs `check_provider_endpoint: true` for a wildcard route to list the endpoint's real models.
+Later the Settings field and its test were removed: the 🎛️ picker is the only place to choose a model, the default
+is `MODEL_NAME` in `.env`, and a saved name the proxy no longer lists falls back to it.
 
 ### P6 OpenCode Go compatibility
 
