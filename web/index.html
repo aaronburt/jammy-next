@@ -34,6 +34,8 @@
     <symbol id="i-clock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4M15 3v4M6.5 7h11v3.5a5.5 5.5 0 0 1-11 0V7ZM12 16v5"/></g></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6l-7-2.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.5 10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-shield-off" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6l-7-2.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
@@ -100,7 +102,7 @@
       <button class="jump-latest" id="jumpLatest" type="button" hidden><svg width="15" height="15" aria-hidden="true"><use href="#i-up"/></svg>Jump to latest</button>
       <form class="composer" id="composer">
         <div class="mention" id="mention" role="listbox" aria-label="Attach an earlier chat" hidden></div>
-        <div class="model-menu" id="modelMenu" role="dialog" aria-label="Model and reasoning effort" hidden>
+        <div class="model-menu" id="modelMenu" role="dialog" aria-label="Model, reasoning effort and shell safety" hidden>
           <div class="eyebrow" id="modelMenuHead">Model</div>
           <input class="model-filter" id="modelFilter" type="text" placeholder="Search models" aria-label="Search models" spellcheck="false" hidden>
           <div class="model-list" id="modelList" role="radiogroup" aria-labelledby="modelMenuHead"></div>
@@ -113,15 +115,15 @@
             <button class="effort" type="button" role="radio" data-e="medium">Medium</button>
             <button class="effort" type="button" role="radio" data-e="high">High</button>
           </div>
-        </div>
-        <div class="model-menu safety-menu" id="safetyMenu" role="dialog" aria-labelledby="safetyMenuHead" hidden>
-          <div class="eyebrow" id="safetyMenuHead">Shell safety</div>
-          <div class="safety-opts" id="safetyOpts" role="radiogroup" aria-labelledby="safetyMenuHead">
-            <button class="safety-opt" type="button" role="radio" data-mode="auto"><b>Auto</b><span>Jammy allows or blocks each command itself and suggests a safer way. No clicks.</span></button>
-            <button class="safety-opt" type="button" role="radio" data-mode="approval"><b>Approval</b><span>Risky commands wait for your Approve or Deny.</span></button>
-            <button class="safety-opt" type="button" role="radio" data-mode="off"><b>Off</b><span>No check. The workspace container is still the boundary.</span></button>
+          <div class="safety-section" id="safetySection" hidden>
+            <div class="eyebrow" id="safetyHead">Shell safety</div>
+            <div class="efforts safety-opts" id="safetyOpts" role="radiogroup" aria-labelledby="safetyHead">
+              <button class="effort safety-opt" type="button" role="radio" data-mode="auto" title="Jammy allows or blocks each command itself and suggests a safer way. No clicks.">Auto</button>
+              <button class="effort safety-opt" type="button" role="radio" data-mode="approval" title="Risky commands wait for your Approve or Deny.">Approval</button>
+              <button class="effort safety-opt" type="button" role="radio" data-mode="off" title="No check. The workspace container is still the boundary.">Off</button>
+            </div>
+            <p class="model-note" id="safetyNote" role="status"></p>
           </div>
-          <p class="model-note" id="safetyNote" role="status"></p>
         </div>
         <div class="inner">
           <div class="refs" id="refs" hidden></div>
@@ -132,9 +134,8 @@
             <input id="filePicker" type="file" aria-label="Files to attach" multiple hidden>
             <div class="composer-controls">
               <div class="moods" id="moods">
-                <button class="mood-model" id="modelBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelMenu"><svg class="mood-icon" width="16" height="16" aria-hidden="true"><use href="#i-chevron"/></svg><span class="mood-label" id="modelLabel"></span></button>
+                <button class="mood-model" id="modelBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelMenu"><svg class="mood-icon" width="16" height="16" aria-hidden="true"><use href="#i-chevron"/></svg><span class="mood-label" id="modelLabel"></span><span class="mood-shield" id="safetyMark" hidden><svg width="14" height="14" aria-hidden="true"><use href="#i-shield"/></svg></span></button>
               </div>
-              <button class="safety-chip" id="safetyChip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="safetyMenu" hidden></button>
             </div>
             <button class="icon-btn stop-reply" id="stopReplyBtn" type="button" aria-label="Stop" title="Stop this reply" hidden><svg width="17" height="17" aria-hidden="true"><use href="#i-stop"/></svg></button>
             <button class="send" id="sendBtn" type="submit" aria-label="Send" disabled><svg width="19" height="19"><use href="#i-up"/></svg></button>

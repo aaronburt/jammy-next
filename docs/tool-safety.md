@@ -14,8 +14,8 @@ It is advice, not a sandbox. It can be wrong, and the container limits stay in p
 
 ## Choose a mode
 
-Use the shell safety button next to the model selector in the composer (it opens a menu with **Auto**, **Approval** and
-**Off**), or **Settings → Shell safety**. Before there were three modes, Approval was called Auto; a choice saved then
+Open the model button in the composer and pick **Auto**, **Approval** or **Off** under **Shell safety** (the button shows a
+small shield for the mode: green for Auto, accent for Approval, struck through for Off), or use **Settings → Shell safety**. Before there were three modes, Approval was called Auto; a choice saved then
 is moved to Approval, so it keeps asking.
 The choice is kept by the Jammy server, so it applies on every device and to scheduled jobs, and it takes effect from the
 next reply (a reply already running keeps the mode it started with). `SHELL_RISK` in `.env` is only the default until someone

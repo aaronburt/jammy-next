@@ -194,7 +194,7 @@ function serverForm(server, done, cancel) {
   approvalHelp.className = "help"; approvalField.append(approvalHelp);
   const explain = () => {
     approvalHelp.textContent = {
-      risky: "Each call is rated like a shell command while shell safety (next to the model selector) is on. With Approval, risky ones wait for you; with Auto, they are blocked without asking. Read-only tools pass without a check.",
+      risky: "Each call is rated like a shell command while shell safety (in the model menu) is on. With Approval, risky ones wait for you; with Auto, they are blocked without asking. Read-only tools pass without a check.",
       always: "Every call waits for your Approve or Deny. Scheduled jobs can't use this server's tools, since nobody is there to answer.",
       never: "Calls run without asking. Only for servers you fully trust.",
     }[approval.value];
