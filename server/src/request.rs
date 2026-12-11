@@ -532,6 +532,52 @@ pub async fn write_persona(data: Data<'_>, chats: &State<chats::Chats>) -> Resul
     Ok(reply(Status::Ok, view))
 }
 
+/// The starred models that the page's model picker shows first. Kept on the server so every device shows the same short list.
+const FAVOURITES: &str = "model_favourites";
+const MAX_FAVOURITES: usize = 200;
+
+fn load_favourites(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    let saved: Option<String> = conn.query_row("SELECT value FROM settings WHERE key = ?1", [FAVOURITES], |r| r.get(0)).optional()?;
+    Ok(saved.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default())
+}
+
+/// `GET /api/models/favourites`: `{"favourites": [...]}`. `PUT` the same shape to replace the list.
+#[get("/favourites")]
+pub fn read_favourites(chats: &State<chats::Chats>) -> Result<JsonResponse, JsonResponse> {
+    let store = chats.store()?;
+    let favourites = load_favourites(&store.conn()).map_err(broken)?;
+    Ok(reply(Status::Ok, json!({ "favourites": favourites })))
+}
+
+#[put("/favourites", data = "<data>")]
+pub async fn write_favourites(data: Data<'_>, chats: &State<chats::Chats>) -> Result<JsonResponse, JsonResponse> {
+    let store = chats.store()?;
+    let bytes = data.open(64.kibibytes()).into_bytes().await.map_err(|_| fail(Status::BadRequest, "Unreadable request."))?;
+    if !bytes.is_complete() {
+        return Err(fail(Status::PayloadTooLarge, "The list of favourite models is too long."));
+    }
+    let body: Value = serde_json::from_slice(&bytes).map_err(|_| fail(Status::BadRequest, "The request must be JSON."))?;
+    let Some(list) = body["favourites"].as_array() else {
+        return Err(fail(Status::BadRequest, "Send {\"favourites\": [model names]}."));
+    };
+    let mut seen = HashSet::new();
+    let favourites: Vec<&str> = list
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && name.len() <= 200 && seen.insert(*name))
+        .take(MAX_FAVOURITES)
+        .collect();
+    store
+        .conn()
+        .execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![FAVOURITES, json!(favourites).to_string()],
+        )
+        .map_err(broken)?;
+    Ok(reply(Status::Ok, json!({ "favourites": favourites })))
+}
+
 fn broken(error: impl std::fmt::Display) -> JsonResponse {
     fail(Status::InternalServerError, format!("The settings database failed: {error}"))
 }

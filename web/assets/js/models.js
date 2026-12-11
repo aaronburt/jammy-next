@@ -1,7 +1,7 @@
 // The model picker and reasoning effort. Both live at the end of the Quick / Balanced / Smart pill: 🎛️ opens a menu
 // with the models the LiteLLM proxy lists (GET /api/models) and the effort. Auto effort follows the level (Quick low,
 // Balanced medium, Smart high). The choices are kept per device in `settings.model` and `settings.effort`, and the
-// server sends them with each reply. Settings → Model edits the same model name and can test it.
+// server sends them with each reply. Starred models (favourites) are kept on the server, so every device shares them. Settings → Model edits the same model name and can test it.
 import { complete } from "./backend.js";
 import { backend } from "./config.js";
 import { input } from "./dom.js";
@@ -14,7 +14,7 @@ const LEVEL_NAMES = { quick: "Quick", deep: "Balanced", critical: "Smart" };
 const FILTER_FROM = 8;
 
 const button = $("modelBtn"), label = $("modelLabel"), menu = $("modelMenu"), list = $("modelList"), filter = $("modelFilter");
-const note = $("modelNote"), efforts = $("efforts"), effortNote = $("effortNote");
+const more = $("modelMore"), note = $("modelNote"), efforts = $("efforts"), effortNote = $("effortNote");
 let info = null, loading = null, problem = "";
 
 const shortName = (name) => name.split("/").pop();
@@ -56,38 +56,134 @@ export function renderModelPicker() {
   if (!menu.hidden) renderList();
 }
 
-function option(name, value, detail) {
+// Favourites: the models starred in the menu, kept on the server so every device has the same short list. With some
+// starred, the menu shows only those (and the default) until "All models" or a search; with none, it shows them all.
+let favourites = [], unstarred = new Set(), showAll = false;
+const favs = () => new Set(favourites);
+
+function loadFavourites() {
+  if (!backend) return;
+  fetch("/api/models/favourites", { signal: AbortSignal.timeout(15000) })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((body) => { if (Array.isArray(body?.favourites)) { favourites = body.favourites.filter((m) => typeof m === "string"); if (!menu.hidden) renderList(); } })
+    .catch(() => {});
+}
+
+async function toggleFavourite(name) {
+  const before = favourites;
+  const starred = before.includes(name);
+  if (list.classList.contains("all")) showAll = true; // starring from the full list keeps it open
+  favourites = starred ? before.filter((m) => m !== name) : [...before, name];
+  if (starred && !showAll) unstarred.add(name); else unstarred.delete(name);
+  renderList(name);
+  try {
+    const res = await fetch("/api/models/favourites", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ favourites }), signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `Jammy couldn't save your favourites (HTTP ${res.status}).`);
+  } catch (err) {
+    favourites = before; unstarred.delete(name);
+    renderList(name);
+    note.textContent = err.name === "TimeoutError" ? "Saving your favourites took too long." : err.message;
+    note.classList.add("err");
+  }
+}
+
+// "opencode-go/kimi-k2" is model "kimi-k2" from provider "opencode-go". A name with no slash has no provider.
+const providerOf = (name) => (name.includes("/") ? name.slice(0, name.indexOf("/")) : "");
+const withinProvider = (name) => name.slice(providerOf(name).length ? providerOf(name).length + 1 : 0);
+const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+
+function option(name, value, detail, { short = false, star = true } = {}) {
+  const row = document.createElement("div");
+  row.className = "model-row";
   const b = document.createElement("button");
   b.type = "button"; b.className = "model-opt"; b.setAttribute("role", "radio");
   b.dataset.model = value;
   b.setAttribute("aria-checked", String((settings.model || "") === value));
-  const n = document.createElement("span"); n.className = "n"; n.textContent = name; b.appendChild(n);
+  b.title = name;
+  if (short && name !== withinProvider(name)) b.setAttribute("aria-label", name);
+  const n = document.createElement("span"); n.className = "n"; n.textContent = short ? withinProvider(name) : name; b.appendChild(n);
   if (detail) { const d = document.createElement("span"); d.className = "d"; d.textContent = detail; b.appendChild(d); }
-  return b;
+  row.appendChild(b);
+  if (star && value) {
+    const on = favs().has(value);
+    const s = document.createElement("button");
+    s.type = "button"; s.className = "model-star"; s.tabIndex = -1; s.dataset.star = value;
+    s.setAttribute("aria-pressed", String(on));
+    s.setAttribute("aria-label", `Favourite ${value}`);
+    s.title = on ? "Remove from favourites" : "Add to favourites";
+    s.textContent = on ? "★" : "☆";
+    row.appendChild(s);
+  }
+  return row;
 }
 
-function renderList() {
+function heading(text) {
+  const h = document.createElement("div");
+  h.className = "model-group"; h.setAttribute("aria-hidden", "true"); h.textContent = text;
+  return h;
+}
+
+// Every model, grouped by provider (a heading per provider, providers A to Z, then names with no provider).
+function grouped(names) {
+  const groups = new Map();
+  for (const m of names) { const p = providerOf(m); if (!groups.has(p)) groups.set(p, []); groups.get(p).push(m); }
+  const order = [...groups.keys()].sort((a, b) => (!a) - (!b) || byName(a, b));
+  const labelled = order.length > 1 || order[0] !== "";
+  const out = [];
+  for (const p of order) {
+    if (labelled) out.push(heading(p || "Other"));
+    for (const m of groups.get(p).sort((a, b) => byName(withinProvider(a), withinProvider(b)))) out.push(option(m, m, "", { short: labelled && !!p }));
+  }
+  return out;
+}
+
+function renderList(focusStar) {
   const models = info?.models || [];
+  const def = info?.default || "";
   filter.hidden = models.length < FILTER_FROM;
-  const q = filter.hidden ? "" : filter.value.trim().toLowerCase();
-  list.replaceChildren();
-  if (!q) list.appendChild(option(info?.default || "Server default", "", "default"));
-  const custom = settings.model && !models.includes(settings.model) && settings.model !== info?.default;
-  if (custom && (!q || settings.model.toLowerCase().includes(q))) list.appendChild(option(settings.model, settings.model, "typed in Settings"));
-  for (const m of models) if (m !== info?.default && (!q || m.toLowerCase().includes(q))) list.appendChild(option(m, m));
+  filter.placeholder = `Search ${models.length} models`;
+  const words = filter.hidden ? [] : filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (m) => words.every((w) => m.toLowerCase().includes(w));
+  const custom = settings.model && !models.includes(settings.model) && settings.model !== def ? settings.model : "";
+  const starred = favs();
+  const others = models.filter((m) => m !== def);
+  const short = !words.length && !showAll && (starred.size > 0 || unstarred.size > 0) && models.length >= FILTER_FROM;
+  const rows = [];
+  if (words.length) {
+    if (def && matches(def)) rows.push(option(def, "", "default", { star: false }));
+    if (custom && matches(custom)) rows.push(option(custom, custom, "typed in Settings"));
+    rows.push(...grouped(others.filter(matches)));
+  } else {
+    rows.push(option(def || "Server default", "", "default", { star: false }));
+    if (custom) rows.push(option(custom, custom, "typed in Settings"));
+    if (short) {
+      const picked = settings.model && settings.model !== custom && settings.model !== def && !starred.has(settings.model) && !unstarred.has(settings.model) ? [settings.model] : [];
+      const shown = [...picked, ...others.filter((m) => starred.has(m) || unstarred.has(m)).sort((a, b) => byName(withinProvider(a), withinProvider(b)))];
+      for (const m of shown) rows.push(option(m, m, providerOf(m), { short: true }));
+      for (const m of favourites) if (!models.includes(m) && m !== custom && m !== def) rows.push(option(m, m, "not listed now"));
+    } else rows.push(...grouped(others));
+  }
+  list.replaceChildren(...rows);
+  list.classList.toggle("all", !short);
+  more.hidden = words.length > 0 || models.length < FILTER_FROM || (!starred.size && !unstarred.size);
+  more.textContent = short ? `All ${models.length} models` : "Favourites only";
+  more.setAttribute("aria-expanded", String(!short));
+  if (focusStar) list.querySelector(`.model-star[data-star="${CSS.escape(focusStar)}"]`)?.focus();
+  note.classList.toggle("err", !!problem);
   if (loading && !info) note.textContent = "Loading models from the proxy…";
   else if (problem) note.textContent = problem;
   else if (!models.length) note.textContent = "The proxy listed no models. Type a name in Settings to use another one.";
-  else if (q && list.children.length === 0) note.textContent = "No model matches.";
+  else if (words.length && !list.querySelector(".model-opt")) note.textContent = "No model matches.";
+  else if (!starred.size && !unstarred.size && models.length >= FILTER_FROM) note.textContent = "Star ☆ the models you use and the menu will show just those.";
   else note.textContent = "";
-  note.classList.toggle("err", !!problem);
 }
 
 function openMenu() {
   menu.hidden = false; button.setAttribute("aria-expanded", "true");
-  filter.value = "";
+  filter.value = ""; showAll = false; unstarred = new Set();
   renderList();
   if (!info || problem) loadModels(true);
+  loadFavourites();
   (filter.hidden ? list.querySelector('[aria-checked="true"]') || list.firstElementChild : filter)?.focus();
 }
 export function closeModelMenu(focus = true) {
@@ -99,6 +195,8 @@ export function closeModelMenu(focus = true) {
 
 button.addEventListener("click", () => (menu.hidden ? openMenu() : closeModelMenu()));
 list.addEventListener("click", (e) => {
+  const star = e.target.closest(".model-star");
+  if (star) { toggleFavourite(star.dataset.star); return; }
   const b = e.target.closest(".model-opt"); if (!b) return;
   settings.model = b.dataset.model; persist(); renderModelPicker(); closeModelMenu(false); input.focus();
 });
@@ -106,22 +204,33 @@ efforts.addEventListener("click", (e) => {
   const b = e.target.closest(".effort"); if (!b) return;
   settings.effort = b.dataset.e; persist(); renderModelPicker();
 });
-filter.addEventListener("input", renderList);
+filter.addEventListener("input", () => renderList());
+more.addEventListener("click", () => { showAll = !showAll; unstarred = new Set(); renderList(); (list.querySelector('[aria-checked="true"]') || list.querySelector(".model-opt"))?.focus(); });
 filter.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); list.querySelector(".model-opt")?.click(); }
   if (e.key === "ArrowDown") { e.preventDefault(); list.querySelector(".model-opt")?.focus(); }
 });
-// Arrow keys move through the models and the efforts, like the radio groups they are.
-for (const [group, selector] of [[list, ".model-opt"], [efforts, ".effort"]]) {
-  group.addEventListener("keydown", (e) => {
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!step) return;
-    const items = [...group.querySelectorAll(selector)], at = items.indexOf(document.activeElement);
-    if (at < 0) return;
-    e.preventDefault();
-    if (group === list && at === 0 && step < 0 && !filter.hidden) { filter.focus(); return; }
-    items[(at + step + items.length) % items.length].focus();
-  });
-}
+// Arrow keys move through the models and the efforts, like the radio groups they are. In the models, Right moves to a
+// model's star and Left back to the model.
+list.addEventListener("keydown", (e) => {
+  const star = e.target.closest(".model-star");
+  if (e.key === "ArrowRight" && !star) { const s = e.target.closest(".model-row")?.querySelector(".model-star"); if (s) { e.preventDefault(); s.focus(); } return; }
+  if (e.key === "ArrowLeft" && star) { e.preventDefault(); star.previousElementSibling.focus(); return; }
+  const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!step) return;
+  const items = [...list.querySelectorAll(".model-opt")], at = items.indexOf(e.target.closest(".model-row")?.querySelector(".model-opt"));
+  if (at < 0) return;
+  e.preventDefault();
+  if (at === 0 && step < 0 && !filter.hidden) { filter.focus(); return; }
+  const next = items[(at + step + items.length) % items.length];
+  (star ? next.parentElement.querySelector(".model-star") || next : next).focus();
+});
+efforts.addEventListener("keydown", (e) => {
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!step) return;
+  const items = [...efforts.querySelectorAll(".effort")], at = items.indexOf(document.activeElement);
+  if (at < 0) return;
+  e.preventDefault();
+  items[(at + step + items.length) % items.length].focus();
+});
 menu.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeModelMenu(); } });
 document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) closeModelMenu(false); });
 document.addEventListener("focusin", (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== button) closeModelMenu(false); });
