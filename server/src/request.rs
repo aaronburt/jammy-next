@@ -145,8 +145,12 @@ pub fn build(conn: &Connection, chat_id: &str, message_id: &str, model: Option<&
         "message_id": message_id,
         "messages": out,
         "stream": true,
-        "reasoning_effort": self::effort(effort).0,
+        "reasoning_effort": self::effort(effort.or_else(|| routed_effort(&messages[..at]))).0,
     });
+    if effort.is_none() {
+        // Auto: on a routed first reply the router names the effort, and later replies keep it (see `routed_effort`).
+        body["effort_auto"] = json!(true);
+    }
     if let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) {
         body["model"] = json!(model);
     } else if let Some(routed) = routed_model(&messages[..at]) {
@@ -167,6 +171,15 @@ fn routed_model(earlier: &[Value]) -> Option<&str> {
         .rev()
         .filter(|m| m["role"] == "assistant")
         .find_map(|m| m["routed"]["model"].as_str().map(str::trim).filter(|m| !m.is_empty() && m.len() <= 200))
+}
+
+/// The effort the router named for this chat (`routed.effort`), used while the person leaves effort on Auto.
+fn routed_effort(earlier: &[Value]) -> Option<&'static str> {
+    earlier
+        .iter()
+        .rev()
+        .filter(|m| m["role"] == "assistant")
+        .find_map(|m| m["routed"]["effort"].as_str().and_then(|e| EFFORTS.iter().find(|x| **x == e).copied()))
 }
 
 /// How many earlier messages of a job's chat (two per run) go with the next run.

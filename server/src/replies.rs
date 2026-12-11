@@ -530,6 +530,9 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
                             if let Some(error) = data["error"].as_str() {
                                 routed["error"] = json!(cut(error, 300));
                             }
+                            if let Some(effort) = data["effort"].as_str().filter(|e| request::EFFORTS.contains(e)) {
+                                routed["effort"] = json!(effort);
+                            }
                             b.routed = Some(routed);
                         }
                     }

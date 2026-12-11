@@ -81,7 +81,7 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
             [("POST", "/internal/jobs", "Bearer s3cret"), ("GET", "/internal/jobs", "Bearer s3cret"),
              ("DELETE", "/internal/jobs/" + JOB["id"], "Bearer s3cret")],
         )
-        self.assertEqual(self.jammy.seen[0][3], {**args, "once": False, "level": "quick"})
+        self.assertEqual(self.jammy.seen[0][3], {**args, "once": False, "effort": "auto"})
         results = [data["output"] for event, data in out if event == "tool.end"]
         self.assertIn("Scheduled. Backups", results[0])
         self.assertIn("next run Mon 2026-12-14 09:00 GMT", results[0])

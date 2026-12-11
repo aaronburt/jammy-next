@@ -177,20 +177,28 @@ fn a_chat_is_routed_on_its_first_reply_and_keeps_the_route() {
 
     // The first reply asks the workspace to route; a picked model skips the router.
     save("c1", vec![user("u1"), reply("a1", json!({}))]);
-    let body = build(&store.conn(), "c1", "a1", "quick", None, None).unwrap();
+    let body = build(&store.conn(), "c1", "a1", None, None).unwrap();
     assert_eq!((body["route"].clone(), body.get("model")), (json!(true), None));
-    let body = build(&store.conn(), "c1", "a1", "quick", Some("kimi-k2"), None).unwrap();
+    let body = build(&store.conn(), "c1", "a1", Some("kimi-k2"), None).unwrap();
     assert_eq!((body.get("route"), body["model"].clone()), (None, json!("kimi-k2")));
 
     // Later replies use the route the first one got, and a picked model still wins.
     let routed = json!({ "routed": { "model": "opencode-go/glm-5.3", "route": "private" } });
     save("c2", vec![user("u1"), reply("a1", routed), user("u2"), reply("a2", json!({}))]);
-    let body = build(&store.conn(), "c2", "a2", "quick", None, None).unwrap();
+    let body = build(&store.conn(), "c2", "a2", None, None).unwrap();
     assert_eq!((body.get("route"), body["model"].clone()), (None, json!("opencode-go/glm-5.3")));
-    assert_eq!(build(&store.conn(), "c2", "a2", "quick", Some("kimi-k2"), None).unwrap()["model"], "kimi-k2");
+    assert_eq!(build(&store.conn(), "c2", "a2", Some("kimi-k2"), None).unwrap()["model"], "kimi-k2");
+
+    // On Auto the router's effort for the chat is used; a picked effort wins, and the workspace is told which it is.
+    let routed = json!({ "routed": { "model": "m", "route": "hard", "effort": "high" } });
+    save("c4", vec![user("u1"), reply("a1", routed), user("u2"), reply("a2", json!({}))]);
+    let auto = build(&store.conn(), "c4", "a2", None, None).unwrap();
+    assert_eq!((auto["reasoning_effort"].clone(), auto["effort_auto"].clone()), (json!("high"), json!(true)));
+    let picked = build(&store.conn(), "c4", "a2", None, Some("low")).unwrap();
+    assert_eq!((picked["reasoning_effort"].clone(), picked.get("effort_auto")), (json!("low"), None));
 
     // A chat whose first reply had no route (routing was off, or a model was picked) stays on MODEL_NAME.
     save("c3", vec![user("u1"), reply("a1", json!({})), user("u2"), reply("a2", json!({}))]);
-    let body = build(&store.conn(), "c3", "a2", "quick", None, None).unwrap();
+    let body = build(&store.conn(), "c3", "a2", None, None).unwrap();
     assert_eq!((body.get("route"), body.get("model")), (None, None));
 }
