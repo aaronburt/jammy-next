@@ -10,7 +10,7 @@ import { $, isPhone } from "./util.js";
 
 const view = $("mcpView"), list = $("mcpList"), formBox = $("mcpForm"), status = $("mcpStatus");
 const TRANSPORTS = { http: "URL (streamable HTTP)", sse: "URL (SSE, for older servers)", stdio: "Command run in the workspace (stdio)" };
-const POLICIES = { risky: "When the risk check flags the call", always: "Before every call", never: "Never" };
+const POLICIES = { risky: "Follow shell safety (when the risk check flags the call)", always: "Before every call", never: "Never" };
 const testing = new Set(), openTools = new Set();
 
 async function api(path, init) {
@@ -25,9 +25,9 @@ const send = (path, method, body) => api(path, { method, body: body === undefine
 
 function policyNote(server) {
   if (server.approval !== "risky") return "Asks: " + POLICIES[server.approval].toLowerCase();
-  return state.safety?.mode === "auto"
-    ? "Asks when the risk check flags a call"
-    : "Asks when the risk check flags a call (the check is Off, so calls run without asking)";
+  return { auto: "Follows shell safety: Auto blocks risky calls without asking",
+    approval: "Asks when the risk check flags a call" }[state.safety?.mode]
+    || "Asks when the risk check flags a call (the check is Off, so calls run without asking)";
 }
 
 function stateChip(server) {
@@ -194,7 +194,7 @@ function serverForm(server, done, cancel) {
   approvalHelp.className = "help"; approvalField.append(approvalHelp);
   const explain = () => {
     approvalHelp.textContent = {
-      risky: "Each call is rated like a shell command while the shell safety button next to the model selector is set to Auto, and risky ones wait for you. Read-only tools pass without a check.",
+      risky: "Each call is rated like a shell command while shell safety (next to the model selector) is on. With Approval, risky ones wait for you; with Auto, they are blocked without asking. Read-only tools pass without a check.",
       always: "Every call waits for your Approve or Deny. Scheduled jobs can't use this server's tools, since nobody is there to answer.",
       never: "Calls run without asking. Only for servers you fully trust.",
     }[approval.value];

@@ -138,8 +138,10 @@ function handleEvent(block, push, sink) {
       break;
     }
     case "event: risk": {
-      const { id, level, reason, source, ask } = JSON.parse(data.slice(6));
-      if (level in { low: 1, medium: 1, high: 1 }) sink.risk(id, { level, reason: String(reason ?? "").slice(0, 300), source: ["rules", "model", "error"].includes(source) ? source : "model", ask: ask === true });
+      const { id, level, reason, source, ask, decision, suggestion } = JSON.parse(data.slice(6));
+      // `decision`: allowed, blocked (Auto stopped it) or ask (it waits for an approval). Older workspaces send only `ask`.
+      const decided = ["allowed", "blocked", "ask"].includes(decision) ? decision : ask === true ? "ask" : "allowed";
+      if (level in { low: 1, medium: 1, high: 1 }) sink.risk(id, { level, reason: String(reason ?? "").slice(0, 300), source: ["rules", "model", "error"].includes(source) ? source : "model", ask: decided === "ask", decision: decided, suggestion: String(suggestion ?? "").slice(0, 300) });
       break;
     }
     case "event: approval": {

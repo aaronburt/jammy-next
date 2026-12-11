@@ -19,13 +19,13 @@ from starlette.routing import Route
 
 from . import agent as agent_module, mcp
 from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, stream_reply
-from .approvals import Approvals, ChannelGuard, ShellGate, ToolGate, ask_at, default_mode, risk_level
+from .approvals import Approvals, ChannelGuard, ShellGate, ToolGate, ask_at, default_mode, reply_mode
 from .browser import BrowserMonitor, Camofox
 from .compaction import Settings as CompactionSettings
 from .errors import explain
 from .jobs import Scheduler
 from .memory import Memory
-from .risk import TOOL_INSTRUCTIONS
+from .risk import TOOL_INSTRUCTIONS, remit
 from .shell import ShellJobs
 from .web import Web
 
@@ -132,28 +132,30 @@ def create_app(backend: Any = None) -> Starlette:
         scheduler = None if body.get("job") is True else Scheduler.from_env()
         agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler, web=Web.from_env())
 
-        # Set by the Jammy server for a reply to a Discord message (never by the page): the risk check is always on,
-        # and memory, the memory folder and the job tools ask a trusted Discord user first.
+        # Set by the Jammy server for a reply to a Discord message (never by the page): the risk check is always on
+        # (Off counts as Approval there), and memory, the memory folder and the job tools ask a trusted Discord user first.
         discord = body.get("channel") == "discord"
-
-        def level_for_reply():
-            level = risk_level(body.get("shell_risk"))
-            return level or (ask_at() if discord else None)
+        mode = reply_mode(body.get("shell_risk"))
+        if discord and mode == "off":
+            mode = "approval"
+        level = ask_at() if mode != "off" else None
+        # What the user asked for, from their own messages only, so the classifier can judge each call against it.
+        request_text = remit(body["messages"], job=body.get("job") is True) if level else ""
 
         def make_gate(emit):
-            level = level_for_reply()
             if level is None:
                 return None
             return ShellGate(approvals, level, risk_asker(backend.model(backend.risk_model_name), helper_settings), emit,
-                             unattended=body.get("job") is True, guarded=(str(backend.memory.root),) if discord else ())
+                             unattended=body.get("job") is True, guarded=(str(backend.memory.root),) if discord else (),
+                             decide=mode == "auto", request=request_text)
 
         def make_guard(emit):
             return ChannelGuard(approvals, emit) if discord else None
 
         def make_tool_gate(emit):
-            level = level_for_reply()
             asker = risk_asker(backend.model(backend.risk_model_name), helper_settings, TOOL_INSTRUCTIONS) if level else None
-            return ToolGate(approvals, level, asker, emit, unattended=body.get("job") is True)
+            return ToolGate(approvals, level, asker, emit, unattended=body.get("job") is True, decide=mode == "auto",
+                            request=request_text)
 
         async def events():
             queue: asyncio.Queue[str | None] = asyncio.Queue()

@@ -13,6 +13,7 @@ from sidecar import agent as agent_module
 from sidecar.agent import build_agent, stream_reply
 from sidecar.approvals import Approvals, ChannelGuard, ShellGate
 from sidecar.memory import Memory
+from sidecar import server as server_module
 from sidecar.server import create_app
 
 from .test_agent import TOKEN, FakeBackend, frames, scripted
@@ -102,6 +103,16 @@ class DiscordRuleTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("approval", [e for e, _ in out])
 
 
+    async def test_in_auto_a_command_that_touches_the_memory_folder_is_blocked_without_asking(self):
+        memory_dir = str(self.memory.root)
+        gate = lambda emit: ShellGate(self.approvals, "high", low, emit, guarded=(memory_dir,), decide=True)  # noqa: E731
+        out, _ = await self.run_reply([("shell", {"command": f"cat {memory_dir}/home-network.md"}), "Okay."], gate=gate)
+        self.assertNotIn("approval", [e for e, _ in out])
+        end = next(d for e, d in out if e == "tool.end")
+        self.assertNotIn("10.0.0.5", end["output"])
+        self.assertIn("recall tool", end["output"])
+
+
 class DiscordServerTests(unittest.TestCase):
     auth = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -133,6 +144,21 @@ class DiscordServerTests(unittest.TestCase):
             self.assertEqual("secret-plans" in seen[0][1].instructions, not checked, channel)
             self.assertEqual(events[-1], ("done", {}))
 
+
+    def test_a_discord_reply_follows_auto_and_treats_off_as_approval(self):
+        class Backend(FakeBackend):
+            risk_model_name = "risk-model"
+
+        decisions = {}
+        for mode in ("auto", "approval", "off"):
+            model, _ = scripted(("shell", {"command": "rm -rf /"}), "Done.")
+            body = {"shell_risk": mode, "channel": "discord", "messages": [{"role": "user", "content": "go"}]}
+            quick = lambda: Approvals(timeout=0.05)  # noqa: E731
+            with mock.patch.dict(os.environ, {"SHELL_RISK": "off"}), mock.patch.object(server_module, "Approvals", quick):
+                app = create_app(Backend(model, Memory(Path(self.dir.name))))
+                events = frames(TestClient(app).post("/reply", json=body, headers=self.auth).text)
+            decisions[mode] = next(d for e, d in events if e == "risk")["decision"]
+        self.assertEqual(decisions, {"auto": "blocked", "approval": "ask", "off": "ask"})
 
 if __name__ == "__main__":
     unittest.main()

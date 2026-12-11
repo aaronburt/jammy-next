@@ -79,10 +79,19 @@ const RISK_BY = { rules: "rules", model: "the classifier model", error: "the cla
 function riskChip(risk) {
   const chip = document.createElement("span");
   const failed = risk.source === "error";
-  chip.className = "risk risk-" + (failed ? "check" : risk.level);
-  chip.textContent = failed ? "check failed" : `${risk.level} risk · ${risk.source}`;
-  chip.title = `Rated ${risk.level} by ${RISK_BY[risk.source] || "Jammy"}: ${risk.reason}`;
+  const blocked = risk.decision === "blocked";
+  chip.className = "risk risk-" + (blocked ? "blocked" : failed ? "check" : risk.level);
+  chip.textContent = blocked ? (failed ? "blocked · check failed" : `blocked · ${risk.level} risk`) : failed ? "check failed" : `${risk.level} risk · ${risk.source}`;
+  chip.title = riskText(risk);
   return chip;
+}
+// What the check decided, in words: the rating, who made it, and what happened to the call.
+function riskText(risk) {
+  const rated = `Rated ${risk.level} by ${RISK_BY[risk.source] || "Jammy"}: ${risk.reason}`;
+  const end = /[.!?]$/.test(rated) ? "" : ".";
+  if (risk.decision === "blocked") return `${rated}${end} Blocked automatically (Auto), so it didn't run.`;
+  if (risk.decision === "ask" || risk.ask) return `${rated}${end} It waited for your approval.`;
+  return `${rated}${end}${risk.decision === "allowed" && risk.level !== "low" ? " Allowed." : ""}`;
 }
 function toolCard(it, full, out, dur, running, risk) {
   let call = null;
@@ -107,8 +116,13 @@ function toolCard(it, full, out, dur, running, risk) {
   };
   if (typeof args?.command === "string") section("Command", args.command, "cmd");
   if (risk) {
-    const note = document.createElement("p"); note.className = "risk-note risk-" + (risk.source === "error" ? "check" : risk.level);
-    note.textContent = `Rated ${risk.level} by ${RISK_BY[risk.source] || "Jammy"}: ${risk.reason}${risk.ask ? " It waited for your approval." : ""}`;
+    const note = document.createElement("p"); note.className = "risk-note risk-" + (risk.decision === "blocked" ? "high" : risk.source === "error" ? "check" : risk.level);
+    note.textContent = riskText(risk);
+    if (risk.suggestion && risk.level !== "low") {
+      const safer = document.createElement("span"); safer.className = "safer";
+      safer.textContent = (risk.decision === "blocked" ? "Suggested to Jammy instead: " : "Safer way: ") + risk.suggestion;
+      note.appendChild(safer);
+    }
     el.appendChild(note);
   }
   // A rated shell call already shows its command; any other call (an MCP tool) still shows what it was sent.
@@ -210,7 +224,9 @@ export function fillBot(d, m, isLast) {
     chip.querySelector(".dur").textContent = !running && total ? secs(total) : "";
     // A medium or high rating is visible without opening the group.
     const worst = p.items.map((x) => m.risk?.[x.i]).filter((r) => r && r.level !== "low").sort((a, b) => RISK_RANK[b.level] - RISK_RANK[a.level])[0];
-    if (worst) { const flag = document.createElement("span"); flag.className = "risk risk-" + worst.level; flag.textContent = worst.level + " risk"; flag.title = worst.reason; chip.querySelector(".dur").after(flag); }
+    const stopped = p.items.map((x) => m.risk?.[x.i]).filter((r) => r?.decision === "blocked").length;
+    if (stopped) { const flag = document.createElement("span"); flag.className = "risk risk-blocked"; flag.textContent = stopped === 1 ? "1 blocked" : `${stopped} blocked`; flag.title = "Jammy's safety check (Auto) blocked these without running them."; chip.querySelector(".dur").after(flag); }
+    else if (worst) { const flag = document.createElement("span"); flag.className = "risk risk-" + worst.level; flag.textContent = worst.level + " risk"; flag.title = worst.reason; chip.querySelector(".dur").after(flag); }
     chip.onclick = () => toggleOpen(key, chip, chip);
     if (running) mood = "tool";
     partsEl.appendChild(chip);

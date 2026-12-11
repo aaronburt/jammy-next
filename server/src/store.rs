@@ -77,6 +77,9 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN chat_id TEXT;",
     // Each Discord channel, thread or DM the bot answers in is one Jammy chat.
     "CREATE TABLE discord_links (channel_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL);",
+    // The shell check's old Auto (rate and ask before risky commands) is now called Approval, and Auto decides by itself.
+    // A saved Auto keeps asking.
+    "UPDATE settings SET value = 'approval' WHERE key = 'shell_risk' AND value = 'auto';",
 ];
 
 pub struct Store(Mutex<Connection>);
@@ -125,6 +128,27 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_shell_check_from_before_the_three_modes_keeps_asking() {
+        let dir = std::env::temp_dir().join(format!("jammy-store-safety-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("jammy.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            let before = MIGRATIONS.len() - 1;
+            for sql in &MIGRATIONS[..before] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.execute_batch(&format!("PRAGMA user_version = {before}")).unwrap();
+            conn.execute("INSERT INTO settings (key, value) VALUES ('shell_risk', 'auto')", []).unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let mode: String = store.conn().query_row("SELECT value FROM settings WHERE key = 'shell_risk'", [], |r| r.get(0)).unwrap();
+        assert_eq!(mode, "approval");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn migrations_run_once_and_a_reopened_database_keeps_its_rows() {

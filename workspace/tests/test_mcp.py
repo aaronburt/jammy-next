@@ -108,9 +108,9 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.dir.cleanup()
         self.work.cleanup()
 
-    async def run_reply(self, steps, servers, ask_at=None, ask=None, choice=None, unattended=False):
+    async def run_reply(self, steps, servers, ask_at=None, ask=None, choice=None, unattended=False, decide=False):
         model, seen = scripted(*steps)
-        gate = lambda emit: ToolGate(self.approvals, ask_at, ask, emit, unattended=unattended)  # noqa: E731
+        gate = lambda emit: ToolGate(self.approvals, ask_at, ask, emit, unattended=unattended, decide=decide)  # noqa: E731
         out = []
         async for raw in stream_reply(
             build_agent(model), self.memory, [{"role": "user", "content": "go"}], mcp_servers=servers, make_tool_gate=gate,
@@ -189,6 +189,22 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((asked[0]["server"], asked[0]["tool"], asked[0]["description"]), ("Demo", "add", "Add two numbers."))
         self.assertEqual([e for e, _ in out].count("approval"), 1)
         self.assertEqual([d["output"] for e, d in out if e == "tool.end"], ["found x", "3"])
+
+    async def test_auto_blocks_a_risky_call_without_asking_but_always_still_asks(self):
+        async def high(prompt):
+            return '{"level": "high", "reason": "it changes things", "safer": "Ask the user to add them."}'
+
+        steps = [("mcp_demo_lookup", {"name": "x"}), ("mcp_demo_add", {"a": 1, "b": 2}), "Done."]
+        out, seen = await self.run_reply(steps, [demo()], ask_at="high", ask=high, decide=True)
+        self.assertNotIn("approval", [e for e, _ in out])
+        self.assertEqual([d["decision"] for e, d in out if e == "risk"], ["allowed", "blocked"])
+        ends = [d["output"] for e, d in out if e == "tool.end"]
+        self.assertEqual(ends[0], "found x")
+        self.assertIn("Not called.", ends[1])
+        self.assertIn("Safer: Ask the user to add them.", ends[1])
+        out, _ = await self.run_reply([("mcp_demo_add", {"a": 1, "b": 2}), "Done."], [demo(approval="always")], ask_at="high", ask=high, decide=True, choice="once")
+        self.assertEqual([e for e, _ in out].count("approval"), 1)
+        self.assertEqual([d["output"] for e, d in out if e == "tool.end"], ["3"])
 
     async def test_never_trusts_the_server_even_with_the_check_on(self):
         async def broken(prompt):

@@ -114,6 +114,15 @@
           </div>
           <p class="model-note" id="effortNote"></p>
         </div>
+        <div class="model-menu safety-menu" id="safetyMenu" role="dialog" aria-labelledby="safetyMenuHead" hidden>
+          <div class="eyebrow" id="safetyMenuHead">Shell safety</div>
+          <div class="safety-opts" id="safetyOpts" role="radiogroup" aria-labelledby="safetyMenuHead">
+            <button class="safety-opt" type="button" role="radio" data-mode="auto"><b>Auto</b><span>Jammy allows or blocks each command itself and suggests a safer way. No clicks.</span></button>
+            <button class="safety-opt" type="button" role="radio" data-mode="approval"><b>Approval</b><span>Risky commands wait for your Approve or Deny.</span></button>
+            <button class="safety-opt" type="button" role="radio" data-mode="off"><b>Off</b><span>No check. The workspace container is still the boundary.</span></button>
+          </div>
+          <p class="model-note" id="safetyNote" role="status"></p>
+        </div>
         <div class="inner">
           <div class="refs" id="refs" hidden></div>
           <div class="file-status" id="fileStatus" role="status"></div>
@@ -128,7 +137,7 @@
                 <button class="mood" type="button" data-m="critical" aria-label="Smart" title="Smart"><span class="mood-icon" aria-hidden="true">⚖️</span><span class="mood-label">Smart</span></button>
                 <button class="mood-model" id="modelBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelMenu"><span class="mood-icon" aria-hidden="true">🎛️</span><span class="mood-label" id="modelLabel"></span></button>
               </div>
-              <button class="safety-chip" id="safetyChip" type="button" hidden></button>
+              <button class="safety-chip" id="safetyChip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="safetyMenu" hidden></button>
             </div>
             <button class="icon-btn stop-reply" id="stopReplyBtn" type="button" aria-label="Stop" title="Stop this reply" hidden><svg width="17" height="17" aria-hidden="true"><use href="#i-stop"/></svg></button>
             <button class="send" id="sendBtn" type="submit" aria-label="Send" disabled><svg width="19" height="19"><use href="#i-up"/></svg></button>
@@ -196,7 +205,7 @@
     <div class="group">Shell safety</div>
     <div class="field" id="safetyField" hidden>
       <label for="sShellRisk">Check shell commands before they run</label>
-      <select id="sShellRisk"><option value="auto">Auto</option><option value="off">Off</option></select>
+      <select id="sShellRisk"><option value="auto">Auto: allow or block by itself</option><option value="approval">Approval: ask before risky ones</option><option value="off">Off</option></select>
       <span class="help" id="safetyHelp" role="status"></span>
     </div>
     <div class="group">Model</div>
