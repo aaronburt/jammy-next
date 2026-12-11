@@ -91,6 +91,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [x] [P9 MCP tools](#p9-mcp-tools) · M
 - [x] [P31 Background shell commands](#p31-background-shell-commands) · S
 - [x] [P32 Optional browser tools](#p32-optional-browser-tools) · S
+- [x] [P35 Web search and page reading](#p35-web-search-and-page-reading) · S
 
 **Server-side chats and history**
 
@@ -381,6 +382,20 @@ generated-file delivery path.
 
 **Done when:** an enabled deployment can open and read a page, follow a link, and attach a valid PNG from the
 browser. A separate chat sees a separate set of tabs, and the default deployment runs without the browser.
+
+### P35 Web search and page reading
+
+**What:** Built-in `web_search` and `read_page` tools, so the agent can look things up without the optional browser.
+Search goes to a self-hosted SearXNG container (no API keys); `read_page` fetches a public page from the workspace and
+keeps its main text as Markdown.
+
+**Where:** `workspace/sidecar/web.py`, `searxng/settings.yml`, the `searxng` service in `docker-compose.yml` (on a
+`search` network only the workspace joins), the prompt line in `workspace/sidecar/agent.py`, and `PAGE_TOOLS` in
+`web/assets/js/messages.js` for the "Pages visited" cards.
+
+**Done when:** a chat, a scheduled job and a Discord reply can each search and read a page; `read_page` refuses
+private hosts and addresses (also after a redirect); a deployment without `SEARXNG_URL` has `read_page` but no
+`web_search`.
 
 ## Server-side chats and history
 

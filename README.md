@@ -20,7 +20,7 @@ Jammy is a chat window with a jam-jar personality. Behind it, a Pydantic AI agen
 
 It runs as three small containers, talks to any OpenAI-compatible endpoint (or Anthropic, Gemini, a local model and so on, through [LiteLLM](https://docs.litellm.ai/)), and needs no build step: pull the images, fill in `.env`, start it.
 
-> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals, MCP servers and optional browser tools. Discord works too ([setup](docs/docker.md#discord)). Not built yet: compaction. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
+> **Status:** early, and moving fast. The core loop works: streaming replies, shell tools, memory, scheduled jobs, approvals, MCP servers, web search and optional browser tools. Discord works too ([setup](docs/docker.md#discord)). Not built yet: compaction. [docs/PARITY.md](docs/PARITY.md) is the checklist of what's left. This is a separate project from the original [Jammy](https://github.com/aaronburt/jammy) and has no Hermes in it.
 
 ## Contents
 
@@ -97,6 +97,7 @@ And the rest:
 - **Continue on another device.** Chats are already everywhere; a link in the chat header opens this one, and any live reply, on another device (valid for 10 minutes, one claim each).
 - **Files in and out.** Attach text, images or anything else up to 512 MiB (the agent finds it under `/uploads`; the Uploaded files tab shows what they take up and cleans them out), and download or preview what it makes: PDFs, images and text.
 - **Question cards, follow-ups and reply actions.** Tap an option when Jammy offers choices, pick a suggested follow-up, or download, quote and save code from a reply.
+- **Web search built in.** The agent searches the web through a self-hosted SearXNG container and reads pages as clean text, in chats, scheduled jobs and Discord. No API keys. [Details](docs/docker.md#web-search).
 - **Optional browser tools.** Add the Camofox container and Jammy can read public pages, follow links and attach screenshots.
 - **Any model, honest errors.** Whatever the provider says (rate limit, bad key) is shown as it came. There are no retries.
 - **Light and dark.** Follows your system, with a toggle.
@@ -167,9 +168,11 @@ flowchart LR
         J["<b>jammy</b><br/>Rust + Rocket on Alpine<br/>page, live replies, jobs, files<br/>SQLite for jobs and MCP servers"]
         W["<b>workspace</b><br/>Ubuntu + Pydantic AI agent<br/>shell with sudo, memory, tools"]
         L["<b>llm</b><br/>LiteLLM proxy<br/>holds the provider key"]
+        S["<b>searxng</b><br/>self-hosted web search"]
         C["<b>camofox</b> (optional)<br/>headless browser"]
         J -->|"events over SSE<br/>shared token"| W
         W -->|"OpenAI-style calls"| L
+        W -->|"web_search"| S
         W -.->|"browser tools"| C
         W -.->|"schedule_job, list_jobs"| J
     end
@@ -181,6 +184,7 @@ flowchart LR
 | **jammy** | A small Rust ([Rocket](https://rocket.rs/)) server that serves the page, keeps live replies, stores scheduled jobs and MCP servers in SQLite and runs the scheduler, hands chats between devices and serves generated files. It is the only published port, and it has no provider keys. | The workspace |
 | **workspace** | An Ubuntu box running the agent ([Pydantic AI](https://ai.pydantic.dev/)) and its shell as a user with `sudo`. It has no Docker socket and no host mounts, only named volumes, and it holds the proxy's key rather than yours. The container is the safety boundary. | The proxy, the internet (and MCP servers), and Jammy for jobs |
 | **llm** | A [LiteLLM](https://docs.litellm.ai/) proxy. It holds your provider key and turns the agent's OpenAI-style calls into whatever your provider speaks. | Your model provider |
+| **searxng** | A [SearXNG](https://docs.searxng.org/) metasearch engine behind the agent's `web_search` tool, on a network shared only with the workspace. No API keys. | Public search engines |
 | **camofox** *(optional)* | A headless browser on a private network shared only with the workspace. | The public web |
 
 Every model call goes through the proxy, so provider keys live in exactly one container. Each service in `docker-compose.yml` lists only the variables it needs, so a secret reaches only the container that uses it.
@@ -192,6 +196,7 @@ web/          the page: index.html and assets/ (jammy.css, js/ modules, vendored
 server/       the Rocket server (replies, jobs, store, outputs, handoff, updates)
 workspace/    the workspace image: the agent sidecar (Python), its shell, memory and job tools, and tests
 litellm/      the proxy's routes
+searxng/      the web search container's settings
 browser/      the optional Camofox image
 scripts/      the host-side updater
 docs/         guides and the roadmap
@@ -214,6 +219,7 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `CONTEXT_WINDOW` | no | The model's context window in tokens, for auto-compact (default: what Pydantic AI knows about the model, else `128000`). [Details](docs/auto-compact.md). |
 | `JAMMY_UPLOAD_LIMIT_MIB` | no | Largest attached file (default `512`). |
 | `JAMMY_UPLOAD_KEEP_DAYS` | no | Days to keep an attached file no chat mentions (default `7`, `0` keeps them). |
+| `SEARXNG_SECRET` | no | SearXNG's secret key. Empty makes a random one at each start, which is fine since only the workspace uses it. |
 | `CAMOFOX_ACCESS_KEY` | for browser tools | A random key shared by the workspace and the Camofox container. |
 | `JAMMY_UPDATER_URL`, `JAMMY_UPDATER_TOKEN` | no | Enable **Settings → App updates**. Set both or neither. |
 | `JAMMY_TAG` | no | Image tag to pull: `latest` (default), a commit, a release, or `pr-<number>`. |

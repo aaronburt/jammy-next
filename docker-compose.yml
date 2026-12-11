@@ -51,6 +51,7 @@ services:
       RISK_MODEL_NAME: ${RISK_MODEL_NAME:-}
       CONTEXT_WINDOW: ${CONTEXT_WINDOW:-}
       JAMMY_URL: http://jammy:8080
+      SEARXNG_URL: http://searxng:8080
       TZ: ${JAMMY_TIMEZONE:-UTC}
     volumes:
       - home:/home/agent
@@ -58,8 +59,12 @@ services:
       - memory:/memory
       - files:/files
       - uploads:/uploads:ro
+    networks:
+      - default
+      - search
     depends_on:
       - llm
+      - searxng
     mem_limit: 4g
     pids_limit: 1024
 
@@ -74,6 +79,31 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
     volumes:
       - ./litellm/config.yaml:/app/config.yaml:ro
+
+  # Web search for the agent's web_search tool. Only the workspace can reach it, on the `search` network.
+  searxng:
+    image: docker.io/searxng/searxng:2026.12.6-410179429
+    container_name: jammy-searxng
+    restart: unless-stopped
+    # SearXNG won't start without a secret key. It only signs its own cookies here, so a random one per start is
+    # fine unless SEARXNG_SECRET is set in .env.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - 'export SEARXNG_SECRET="$${SEARXNG_SECRET:-$$(head -c 24 /dev/urandom | base64 | tr -dc a-zA-Z0-9)}"; exec /usr/local/searxng/entrypoint.sh'
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      FORCE_OWNERSHIP: "false"
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    networks:
+      - search
+    mem_limit: 512m
+    pids_limit: 256
+
+networks:
+  default:
+  search:
 
 volumes:
   home:

@@ -1,0 +1,25 @@
+# SearXNG settings for Jammy's web_search tool. Everything not listed here comes from SearXNG's defaults
+# (https://docs.searxng.org/admin/settings/). The container is only reachable from the workspace, so the bot limiter
+# and the public-instance features stay off. The secret key comes from SEARXNG_SECRET (see docker-compose.yml).
+use_default_settings: true
+
+general:
+  instance_name: "Jammy search"
+
+server:
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  # json is what the workspace asks for; html keeps the page usable for a quick look with curl.
+  formats:
+    - html
+    - json
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 8.0

@@ -27,6 +27,7 @@ from .jobs import Scheduler
 from .memory import Memory
 from .risk import TOOL_INSTRUCTIONS
 from .shell import ShellJobs
+from .web import Web
 
 KEEPALIVE_SECONDS = 10
 # The reasoning efforts the page can choose. LiteLLM passes `reasoning_effort` on to the provider, or drops it for a
@@ -125,7 +126,7 @@ def create_app(backend: Any = None) -> Starlette:
         helper_settings = without_effort(settings)
         browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"))
         scheduler = None if body.get("job") is True else Scheduler.from_env()
-        agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler)
+        agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler, web=Web.from_env())
 
         # Set by the Jammy server for a reply to a Discord message (never by the page): the risk check is always on,
         # and memory, the memory folder and the job tools ask a trusted Discord user first.

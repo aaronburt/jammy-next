@@ -1,6 +1,6 @@
 # Jammy in Docker
 
-Three containers by default. Only `jammy` publishes a port.
+Four containers by default. Only `jammy` publishes a port.
 
 ```
 browser ──► jammy :8080 ──► /              the page
@@ -12,7 +12,8 @@ browser ──► jammy :8080 ──► /              the page
                         ├─► /api/jobs      scheduled jobs (the scheduler runs in this container)
                         └─► workspace :9000   (internal only, shared token)
                                Ubuntu box with sudo: the Pydantic AI agent, its shell, and its memory
-                               └─► llm :4000   (internal only) LiteLLM proxy ──► your model provider
+                               ├─► llm :4000   (internal only) LiteLLM proxy ──► your model provider
+                               └─► searxng :8080  (internal only) web search ──► search engines
 ```
 
 - **jammy** serves the page and relays each reply from the workspace to the browser. It has no provider keys.
@@ -21,6 +22,8 @@ browser ──► jammy :8080 ──► /              the page
   provider key.
 - **llm** is a [LiteLLM](https://docs.litellm.ai/) proxy. It holds the provider key and forwards the workspace's
   OpenAI-style calls to the provider, which is what lets the model endpoint be anything.
+- **searxng** is a self-hosted [SearXNG](https://docs.searxng.org/) metasearch engine behind the agent's `web_search`
+  tool. Only the workspace can reach it. See [Web search](#web-search).
 
 Jammy and the workspace share the [reply event format](events.md). Update or rebuild both containers together when
 upgrading from a version that used OpenAI-style reply chunks.
@@ -36,6 +39,7 @@ jammy-next/
 ├── workspace/                the workspace image: Dockerfile, the agent sidecar (sidecar/) and its tests
 ├── browser/                  the optional Camofox browser image
 ├── litellm/config.yaml       the LLM proxy's routes
+├── searxng/settings.yml      the web search container's settings
 ├── scripts/jammy-updater.py  the host-side updater behind Settings -> App updates
 ├── Dockerfile                multi-stage: Rust build -> alpine runtime
 ├── docker-compose.yml        runs the published images
@@ -129,6 +133,39 @@ dropped for models LiteLLM knows can't reason instead of failing the request.
 The `opencode-go/` prefix selects LiteLLM's OpenCode Go route. Jammy sends a stable session ID for each chat, and
 LiteLLM forwards it to Go. With this base URL, select a Go model that supports Chat Completions and keep the prefix
 when overriding the model in the browser.
+
+## Web search
+
+The agent has two built-in web tools in every chat, scheduled job and Discord reply. Neither needs an API key.
+
+- `web_search` sends the query to the `searxng` container and gets back titles, URLs and snippets. SearXNG asks
+  several public search engines at once (DuckDuckGo, Startpage, Mojeek, Wikipedia and others by default) and merges
+  what they return.
+- `read_page` fetches a public page from the workspace and keeps its title and main text as Markdown, with links
+  (via [trafilatura](https://trafilatura.readthedocs.io/)). Long pages come in parts of 12,000 characters. It only
+  reads HTML and text up to 5 MB, and it refuses any host that resolves to a private address, also after a redirect,
+  so a page can't steer it at `jammy`, `llm` or your LAN. Pages that need JavaScript come back empty; the
+  [browser tools](#browser-tools) handle those.
+
+The pages `read_page` opened show as "Pages visited" cards under the reply, like the browser's.
+
+SearXNG runs on its own `search` network that only the workspace joins, and its port isn't published. Its settings
+are in `searxng/settings.yml`, mounted read-only; edit it to turn engines on or off
+([engine settings](https://docs.searxng.org/admin/settings/settings_engines.html)), for example:
+
+```yaml
+engines:
+  - name: bing
+    disabled: false
+```
+
+then `docker compose restart searxng`. SearXNG needs a secret key: the compose file makes a random one at each start
+unless you set `SEARXNG_SECRET` in `.env`. Nothing else needs setting.
+
+If results come back empty, the reply says which engines failed; an engine that is rate-limiting or showing a
+CAPTCHA to your IP is the usual cause, and turning on another engine is the fix. To run without web search, remove
+the `searxng` service and the `SEARXNG_URL` line from `docker-compose.yml`: the agent then has `read_page` but no
+`web_search`.
 
 ## Browser tools
 
@@ -362,7 +399,7 @@ page's own scripts and styles, which hold nothing private), and `/internal/*`, w
 ## Security
 
 See [Sign-in](#sign-in) first. The compose file binds to `127.0.0.1` only; put a reverse proxy with TLS in front before
-opening Jammy to a network. The workspace and proxy ports are not published; keep it that way.
+opening Jammy to a network. The workspace, proxy and SearXNG ports are not published; keep it that way.
 
 ## What the server does
 
