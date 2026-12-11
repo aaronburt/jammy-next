@@ -1,13 +1,19 @@
 // The shell command check. Auto rates each command and allows or blocks it by itself, telling the agent a safer way when
 // it blocks one; Approval holds risky ones for your answer; Off runs them as before. The choice is kept by the server, so
-// it applies on every device and to scheduled jobs; `SHELL_RISK` in .env is only the default.
+// it applies on every device and to scheduled jobs; `SHELL_RISK` in .env is only the default. It is chosen in the model
+// menu (a row under reasoning effort; the model button shows a small shield for it) or in Settings.
 import { backend } from "./config.js";
 import { state } from "./state.js";
 import { $ } from "./util.js";
 
-const chip = $("safetyChip"), field = $("safetyField"), select = $("sShellRisk"), help = $("safetyHelp");
-const menu = $("safetyMenu"), opts = $("safetyOpts"), note = $("safetyNote");
+const field = $("safetyField"), select = $("sShellRisk"), help = $("safetyHelp");
+const section = $("safetySection"), opts = $("safetyOpts"), note = $("safetyNote"), mark = $("safetyMark");
 const NAMES = { auto: "Auto", approval: "Approval", off: "Off" };
+const SHORT = {
+  auto: "Risky commands are blocked without asking, and Jammy is told a safer way.",
+  approval: "Risky commands wait for your Approve or Deny.",
+  off: "No check. The workspace container is still the boundary.",
+};
 let busy = false, problem = "";
 
 function describe(info) {
@@ -25,24 +31,25 @@ function describe(info) {
 
 export function renderSafety() {
   const info = state.safety;
-  chip.hidden = field.hidden = !info;
-  if (!info) { closeMenu(false); return; }
-  const mode = NAMES[info.mode] ? info.mode : "off";
-  chip.textContent = NAMES[mode];
-  chip.className = "safety-chip" + (mode === "off" ? "" : " on " + mode);
-  chip.disabled = busy || !info.can_save;
-  chip.title = `Shell safety: ${NAMES[mode]}. ${describe(info)}`;
-  chip.setAttribute("aria-label", chip.title);
-  for (const opt of opts.querySelectorAll(".safety-opt")) {
-    opt.setAttribute("aria-checked", String(opt.dataset.mode === mode));
-    opt.disabled = busy;
+  section.hidden = field.hidden = mark.hidden = !info;
+  if (info) {
+    const mode = NAMES[info.mode] ? info.mode : "off";
+    mark.className = "mood-shield " + mode;
+    mark.title = `Shell safety: ${NAMES[mode]}`;
+    mark.querySelector("use").setAttribute("href", mode === "off" ? "#i-shield-off" : "#i-shield");
+    for (const opt of opts.querySelectorAll(".safety-opt")) {
+      opt.setAttribute("aria-checked", String(opt.dataset.mode === mode));
+      opt.disabled = !info.can_save; // not while saving: that would drop the keyboard focus
+    }
+    note.textContent = problem || [SHORT[mode], info.setting ? "" : "Following SHELL_RISK in .env until you choose.", info.can_save ? "" : "Set JAMMY_DATA_DIR to change this from the page."].filter(Boolean).join(" ");
+    note.classList.toggle("err", !!problem);
+    select.value = mode;
+    select.disabled = busy || !info.can_save;
+    help.textContent = problem || describe(info);
+    help.classList.toggle("err", !!problem);
   }
-  note.textContent = problem || (info.setting ? "" : "Following SHELL_RISK in .env until you choose.");
-  note.classList.toggle("err", !!problem);
-  select.value = mode;
-  select.disabled = busy || !info.can_save;
-  help.textContent = problem || describe(info);
-  help.classList.toggle("err", !!problem);
+  // The model button's label and tooltip name the mode too.
+  document.dispatchEvent(new CustomEvent("jammy:safety"));
 }
 
 export async function loadSafety() {
@@ -73,21 +80,8 @@ export async function choose(mode) {
   return problem;
 }
 
-function openMenu() {
-  menu.hidden = false; chip.setAttribute("aria-expanded", "true");
-  (opts.querySelector('[aria-checked="true"]') || opts.querySelector(".safety-opt")).focus();
-}
-function closeMenu(focus = true) {
-  if (menu.hidden) return;
-  menu.hidden = true; chip.setAttribute("aria-expanded", "false");
-  if (focus) chip.focus();
-}
-
-chip.onclick = () => (menu.hidden ? openMenu() : closeMenu());
-opts.addEventListener("click", async (e) => {
-  const opt = e.target.closest(".safety-opt"); if (!opt) return;
-  await choose(opt.dataset.mode);
-  if (!problem) closeMenu();
+opts.addEventListener("click", (e) => {
+  const opt = e.target.closest(".safety-opt"); if (opt) choose(opt.dataset.mode);
 });
 opts.addEventListener("keydown", (e) => {
   const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!step) return;
@@ -96,9 +90,6 @@ opts.addEventListener("keydown", (e) => {
   e.preventDefault();
   items[(at + step + items.length) % items.length].focus();
 });
-menu.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeMenu(); } });
-document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target) && !chip.contains(e.target)) closeMenu(false); });
-document.addEventListener("focusin", (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== chip) closeMenu(false); });
 select.onchange = () => choose(select.value);
 // Another device may have changed it.
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loadSafety(); });

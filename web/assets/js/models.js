@@ -6,11 +6,12 @@
 //
 // With auto routing on (ROUTER_MODEL and ROUTES in .env), the default is "Auto": the workspace's router picks a model
 // on a chat's first reply and the chat keeps it (`routed` on its replies). The button shows the pick for the open chat.
+// The menu also holds the shell safety mode (safety.js runs that row); the button shows it as a small shield.
 // A model chosen here always wins over the router. The button always names the model that will answer (short name, as
 // on the reply label): the picked one, the router's pick, "Auto" before the router has picked, or the server default.
 import { backend } from "./config.js";
 import { input } from "./dom.js";
-import { active, persist, settings } from "./state.js";
+import { active, persist, settings, state } from "./state.js";
 import { $ } from "./util.js";
 
 export const EFFORTS = ["low", "medium", "high"];
@@ -120,9 +121,10 @@ export function renderModelPicker() {
   const parts = [model ? shortName(model) : auto.label, effort ? effort[0].toUpperCase() + effort.slice(1) : ""].filter(Boolean);
   label.textContent = parts.join(" · ");
   button.classList.toggle("named", parts.length > 0);
-  const title = `Model: ${model || auto.title}. Reasoning effort: ${effort || autoEffort(routed)}.`;
+  const safety = { auto: "Auto", approval: "Approval", off: "Off" }[state.safety?.mode];
+  const title = `Model: ${model || auto.title}. Reasoning effort: ${effort || autoEffort(routed)}.` + (safety ? ` Shell safety: ${safety}.` : "");
   button.title = title;
-  button.setAttribute("aria-label", "Choose model and reasoning effort. " + title);
+  button.setAttribute("aria-label", (safety ? "Choose model, reasoning effort and shell safety. " : "Choose model and reasoning effort. ") + title);
   efforts.querySelectorAll(".effort").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.e === effort)));
   if (!menu.hidden) renderList();
 }
@@ -274,6 +276,7 @@ efforts.addEventListener("click", (e) => {
   settings.effort = b.dataset.e; persist(); renderModelPicker();
 });
 filter.addEventListener("input", () => renderList());
+document.addEventListener("jammy:safety", () => renderModelPicker());
 more.addEventListener("click", () => { showAll = !showAll; unstarred = new Set(); renderList(); (list.querySelector('[aria-checked="true"]') || list.querySelector(".model-opt"))?.focus(); });
 filter.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); list.querySelector(".model-opt")?.click(); }
