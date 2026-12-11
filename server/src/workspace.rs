@@ -156,12 +156,40 @@ async fn shell_job(
     response.text().await.map(RawJson).map_err(|_| Status::BadGateway)
 }
 
-/// What the model picker offers: `{"default": "...", "models": [...]}`, plus `error` when the proxy failed.
+/// Whether `name` matches a `MODELS_ALLOW` pattern: `*` stands for any run of characters, case is ignored.
+fn glob_match(pattern: &str, name: &str) -> bool {
+    let (pattern, name) = (pattern.to_lowercase(), name.to_lowercase());
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or_default();
+    let Some(mut rest) = name.strip_prefix(first) else { return false };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else { return rest.is_empty() };
+    for part in middle {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
+}
+
+/// Keeps the names that match one of the comma-separated `MODELS_ALLOW` patterns; an empty setting keeps them all.
+fn allowed<'a>(names: Vec<&'a str>, allow: Option<&str>) -> Vec<&'a str> {
+    let patterns: Vec<&str> = allow.unwrap_or_default().split(',').map(str::trim).filter(|p| !p.is_empty()).collect();
+    if patterns.is_empty() {
+        return names;
+    }
+    names.into_iter().filter(|name| patterns.iter().any(|p| glob_match(p, name))).collect()
+}
+
+/// What the model picker offers: `{"default": "...", "models": [...]}`, plus `error` when the proxy failed. With
+/// `MODELS_ALLOW` set, only the models matching it are listed. The default (`MODEL_NAME`) is always sent on its own.
 #[get("/")]
 pub async fn models(workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson<String>, (Status, String)> {
     let workspace = workspace.inner().as_ref().ok_or((Status::ServiceUnavailable, "No backend is configured.".to_owned()))?;
     let value = workspace.models().await.map_err(|e| (Status::BadGateway, e))?;
     let names: Vec<&str> = value["models"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let names = allowed(names, env_var("MODELS_ALLOW").as_deref());
     let mut out = json!({ "default": value["default"].as_str().unwrap_or_default(), "models": names });
     if let Some(error) = value["error"].as_str() {
         out["error"] = json!(error);
@@ -249,6 +277,17 @@ pub async fn complete(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn models_allow_keeps_matching_names() {
+        let names = vec!["opencode-go/kimi-k2", "opencode-go/kimi-k2.5", "opencode-go/glm-5", "gpt-5.2", "GPT-4o", "kimi-k2"];
+        assert_eq!(allowed(names.clone(), None), names);
+        assert_eq!(allowed(names.clone(), Some(" , ")), names);
+        assert_eq!(allowed(names.clone(), Some("opencode-go/kimi*, gpt-5*")), ["opencode-go/kimi-k2", "opencode-go/kimi-k2.5", "gpt-5.2"]);
+        assert_eq!(allowed(names.clone(), Some("gpt-4o,opencode-go/glm-5")), ["opencode-go/glm-5", "GPT-4o"]);
+        assert_eq!(allowed(names.clone(), Some("*/*k2*")), ["opencode-go/kimi-k2", "opencode-go/kimi-k2.5"]);
+        assert!(glob_match("*", "anything") && glob_match("a*a", "aa") && !glob_match("a*a", "a") && !glob_match("kimi", "kimi-k2"));
+    }
+
     use super::*;
 
     /// A workspace that answers every request with `status` and `body`, like the sidecar's `GET /models`.
