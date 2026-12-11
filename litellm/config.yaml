@@ -7,7 +7,7 @@
 #       model: anthropic/claude-sonnet-5-5
 #       api_key: os.environ/ANTHROPIC_API_KEY
 #
-# then set MODEL_NAME=claude in .env (and pass ANTHROPIC_API_KEY to the llm service in docker-compose.yml).
+# then set MODEL_NAME=claude and ANTHROPIC_API_KEY in .env. The llm container reads all of .env.
 model_list:
   - model_name: "opencode-go/*"
     litellm_params:

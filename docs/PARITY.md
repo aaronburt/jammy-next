@@ -44,8 +44,9 @@ These come from decisions the owner has already made. Don't reverse them in an i
   `state` in `web/assets/js/state.js`, no inline scripts or styles, no third-party URLs. Server config reaches the page
   only through the `<script id="jammy-config" type="application/json">` block filled in by `render_page` in
   `server/src/main.rs`.
-- **Settings that hold secrets or change the deployment live in `.env`**, never in the page. Pass each variable only to
-  the container that needs it (`docker-compose.yml`).
+- **Settings that hold secrets or change the deployment live in `.env`**, never in the page. `jammy` and `llm` read all
+  of it (`env_file`); the workspace and firewall get only the variables they need, listed in `docker-compose.yml`,
+  never a secret of another container (`workspace/tests/test_settings.py` checks both).
 - **Tests stay green**, and new behaviour gets tests:
   - `cd server && cargo test && cargo clippy --all-targets -- -D warnings`
   - `cd workspace && pip install -r requirements.txt && python3 -B -m unittest discover -s tests -t .`

@@ -6,30 +6,14 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:8080"
+    # Reads every setting in .env, so a new one needs no line here. The lines below are fixed paths and win over .env.
+    env_file: .env
     environment:
       WORKSPACE_URL: http://workspace:9000
-      WORKSPACE_TOKEN: ${WORKSPACE_TOKEN:?set WORKSPACE_TOKEN in .env}
       JAMMY_FILES_DIR: /files
       JAMMY_WORKSPACE_FILES_DIR: /files
       JAMMY_UPLOADS_DIR: /uploads
-      JAMMY_UPLOAD_LIMIT_MIB: ${JAMMY_UPLOAD_LIMIT_MIB:-512}
-      JAMMY_UPLOAD_KEEP_DAYS: ${JAMMY_UPLOAD_KEEP_DAYS:-7}
       JAMMY_DATA_DIR: /data
-      JAMMY_TIMEZONE: ${JAMMY_TIMEZONE:-UTC}
-      JAMMY_PASSWORD: ${JAMMY_PASSWORD:-}
-      JAMMY_AUTH_PROXY_HEADER: ${JAMMY_AUTH_PROXY_HEADER:-}
-      JAMMY_AUTH: ${JAMMY_AUTH:-}
-      JAMMY_COOKIE_SECURE: ${JAMMY_COOKIE_SECURE:-}
-      JAMMY_UPDATER_URL: ${JAMMY_UPDATER_URL:-}
-      JAMMY_UPDATER_TOKEN: ${JAMMY_UPDATER_TOKEN:-}
-      MODELS_ALLOW: ${MODELS_ALLOW:-}
-      DISCORD_TOKEN: ${DISCORD_TOKEN:-}
-      DISCORD_ALLOWED_USERS: ${DISCORD_ALLOWED_USERS:-}
-      DISCORD_APPROVERS: ${DISCORD_APPROVERS:-}
-      DISCORD_CHANNELS: ${DISCORD_CHANNELS:-}
-      DISCORD_EFFORT: ${DISCORD_EFFORT:-}
-      DISCORD_LEVEL: ${DISCORD_LEVEL:-}
-      JAMMY_PUBLIC_URL: ${JAMMY_PUBLIC_URL:-}
     volumes:
       - files:/files:ro
       - uploads:/uploads
@@ -47,6 +31,9 @@ services:
     pull_policy: always
     container_name: jammy-workspace
     restart: unless-stopped
+    # Not env_file: the agent's shell has sudo, so it could read anything this container is given. Only the settings
+    # the sidecar reads are listed, and never your provider key, password or tokens other than its own.
+    # tests/test_settings.py fails if one is missing.
     environment:
       WORKSPACE_TOKEN: ${WORKSPACE_TOKEN:?set WORKSPACE_TOKEN in .env}
       MODEL_BASE_URL: http://llm:4000/v1
@@ -129,9 +116,12 @@ services:
     container_name: jammy-llm
     restart: unless-stopped
     command: ["--config", "/app/config.yaml", "--port", "4000"]
+    # Reads every setting in .env, so a provider key that litellm/config.yaml names (os.environ/ANTHROPIC_API_KEY, ...)
+    # only needs adding to .env. Only the workspace can reach this container.
+    env_file: .env
+    # Listed only so that compose refuses to start without them.
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set LITELLM_MASTER_KEY in .env}
-      LITELLM_WORKSPACE_KEY: ${LITELLM_WORKSPACE_KEY:?set LITELLM_WORKSPACE_KEY in .env}
       LLM_API_BASE: ${LLM_API_BASE:?set LLM_API_BASE in .env}
       LLM_API_KEY: ${LLM_API_KEY:?set LLM_API_KEY in .env}
     volumes:
