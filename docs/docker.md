@@ -77,7 +77,10 @@ To update the published images: `docker compose pull && docker compose up -d`.
 Open http://localhost:8080. It asks for a password: set `JAMMY_PASSWORD` in `.env` first (see [Sign-in](#sign-in)).
 
 Settings come from `.env`, never the page. After editing `.env`, run
-`docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` and `LITELLM_WORKSPACE_KEY` (both start with `sk-`),
+`docker compose up -d` to apply it. `.env` is the only place to set them: `jammy` and `llm` load all of it
+(`env_file`), and the `workspace` and `firewall` get a short list in `docker-compose.yml` (the settings the sidecar
+reads, its own proxy key and `WORKSPACE_TOKEN`), because the agent's `sudo` shell can read anything its container is
+given. `workspace/tests/test_settings.py` fails if a setting reaches no container or a secret reaches the workspace. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` and `LITELLM_WORKSPACE_KEY` (both start with `sk-`),
 `LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`, plus one way to [sign in](#sign-in) (`JAMMY_PASSWORD` for most). Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
 UTC), the zone the agent reports for the current time and scheduled jobs use; `SHELL_RISK` and `RISK_MODEL_NAME`
 ([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` and `JAMMY_UPLOAD_KEEP_DAYS` (see [Attached files](#attached-files)); and
@@ -477,7 +480,7 @@ or file that talks the model round, can use. The compose file limits what that r
 | `llm`, `searxng`, `jammy` (and `camofox` with the browser tools) | Yes. Each sits on a network shared with the workspace. |
 | The Docker host, your router, NAS and other LAN machines, Tailscale, link-local | No, unless `firewall/policy.conf` allows them ([Workspace firewall](#workspace-firewall)). |
 | Its firewall rules or network settings, even with `sudo` | No. The workspace has no `NET_ADMIN` or `NET_RAW`. |
-| Your provider key (`LLM_API_KEY`) or the proxy's master key | No. Only `llm` has them. |
+| Your provider key (`LLM_API_KEY`), the proxy's master key, `JAMMY_PASSWORD`, `DISCORD_TOKEN` | No. Only `jammy` and `llm` read `.env`; the workspace gets a short list without them. |
 | Its own proxy key (`LITELLM_WORKSPACE_KEY`) and `WORKSPACE_TOKEN` | Yes, if it looks. The shell doesn't get them in its environment, but it runs as the same user as the sidecar and has `sudo`, so it can read them from `/proc`. The proxy key can only list and call models, and `WORKSPACE_TOKEN` only works on the workspace's own API and Jammy's `/internal` routes. |
 | Jammy's page and API | Only like any other client. With `JAMMY_PASSWORD` it needs the password. With `JAMMY_AUTH=off` or `JAMMY_AUTH_PROXY_HEADER` it can call the API directly, including answering its own approval cards, because those modes trust anything that reaches Jammy's port and the workspace can reach it for jobs. Use a password if that matters to you. |
 

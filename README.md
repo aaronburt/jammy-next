@@ -207,12 +207,14 @@ docs/         guides and the roadmap
 
 ## Configuration
 
-Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied with `docker compose up -d`.
+Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied with `docker compose up -d`. You never edit
+`docker-compose.yml` for a setting: the `jammy` and `llm` containers read all of `.env`, and the workspace gets only the
+few settings its agent uses, so its `sudo` shell never sees your provider key or password.
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
 | `WORKSPACE_TOKEN` | yes | Shared secret between the `jammy` and `workspace` containers. |
-| `LITELLM_MASTER_KEY` | yes | The proxy's admin key. Only the `llm` container gets it. Must start with `sk-`. |
+| `LITELLM_MASTER_KEY` | yes | The proxy's admin key. The workspace never gets it. Must start with `sk-`. |
 | `LITELLM_WORKSPACE_KEY` | yes | The workspace's key for the proxy, which can only list and call models. Must start with `sk-` and differ from the master key. It has no spending cap, so set one with your provider. |
 | `LLM_API_BASE` | yes | The model endpoint the proxy forwards to: any OpenAI-compatible base URL. |
 | `LLM_API_KEY` | yes | The API key for that endpoint. |
@@ -228,6 +230,7 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `WORKSPACE_FIREWALL` | no | `on` (default) keeps the workspace off the Docker host and your LAN, apart from what `firewall/policy.conf` allows. `off` lets it reach them. [Details](docs/docker.md#workspace-firewall). |
 | `CAMOFOX_ACCESS_KEY` | for browser tools | A random key shared by the workspace and the Camofox container. |
 | `JAMMY_UPDATER_URL`, `JAMMY_UPDATER_TOKEN` | no | Enable **Settings → App updates**. Set both or neither. |
+| Provider keys such as `ANTHROPIC_API_KEY` | no | Any key that `litellm/config.yaml` names as `os.environ/...`. The `llm` container reads it straight from `.env`. |
 | `JAMMY_TAG` | no | Image tag to pull: `latest` (default), a commit, a release, or `pr-<number>`. |
 
 Never commit `.env`. The full set of paths, volumes and limits is in [docs/docker.md](docs/docker.md).

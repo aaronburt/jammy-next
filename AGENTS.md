@@ -14,8 +14,8 @@ dependencies are ticked, follow its **Done when**, and tick it in the same pull 
 
 Follow the [ground rules in docs/PARITY.md](docs/PARITY.md#ground-rules). The short version: no Hermes; keep it
 streamlined; every model call goes through the LiteLLM proxy; show provider errors as they come with no retries; the
-workspace container is the safety boundary; the page has no build step, a strict CSP and no third-party URLs; secrets
-live in `.env`, passed only to the container that needs them.
+workspace container is the safety boundary; the page has no build step, a strict CSP and no third-party URLs; settings
+and secrets live in `.env`, which `jammy` and `llm` read whole while the workspace gets only the variables it needs.
 
 [aaronburt/jammy](https://github.com/aaronburt/jammy) is the original Hermes-based app. Read it for reference; never
 change it from this repo's work.
