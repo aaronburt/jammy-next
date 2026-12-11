@@ -113,6 +113,17 @@ impl Workspace {
         self.post("/approval", body).timeout(Duration::from_secs(10)).send().await
     }
 
+    /// Any other call to the workspace: its status and body, or why it couldn't be reached.
+    pub async fn call(&self, method: reqwest::Method, path: &str, body: Option<Vec<u8>>, timeout: Duration) -> Result<(u16, String), String> {
+        let mut request = self.client.request(method, format!("{}{path}", self.url)).bearer_auth(&self.token).timeout(timeout);
+        if let Some(body) = body {
+            request = request.header("Content-Type", "application/json").body(body);
+        }
+        let response = request.send().await.map_err(|e| format!("Jammy can't reach the workspace: {e}"))?;
+        let status = response.status().as_u16();
+        Ok((status, response.text().await.unwrap_or_default()))
+    }
+
     fn post(&self, path: &str, body: Vec<u8>) -> reqwest::RequestBuilder {
         self.client
             .post(format!("{}{path}", self.url))

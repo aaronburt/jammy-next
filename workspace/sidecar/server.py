@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 import hmac
 import os
 import sys
@@ -25,7 +26,8 @@ from .browser import BrowserMonitor, Camofox
 from .compaction import Settings as CompactionSettings
 from .errors import explain
 from .jobs import Scheduler
-from .memory import Memory
+from .digest import DigestRequestError, digest, digest_model_name
+from .memory import Memory, MemoryRequestError
 from .risk import TOOL_INSTRUCTIONS, remit
 from .effort import Effort
 from .router import Router, instructions as routing_instructions, rank
@@ -310,6 +312,49 @@ def create_app(backend: Any = None) -> Starlette:
         return JSONResponse(await mcp.test(server, agent_module.WORKSPACE))
 
     @protected
+    async def memory_list(request: Request):
+        """Every memory for the Memory tab, and the model that reads idle chats for auto-saved memories."""
+        return JSONResponse({"memories": backend.memory.entries(), "digest_model": digest_model_name(backend, router)})
+
+    @protected
+    async def memory_one(request: Request):
+        name = request.path_params["name"]
+        try:
+            if request.method == "GET":
+                return JSONResponse(backend.memory.entry(name))
+            if request.method == "DELETE":
+                backend.memory.forget(name)
+                return PlainTextResponse("", status_code=204)
+            body = await read(request)
+            description, content = body.get("description"), body.get("content")
+            if not isinstance(description, str) or not isinstance(content, str):
+                raise BadRequest("description and content are strings")
+            backend.memory.save(name, description, content)
+            return JSONResponse(backend.memory.entry(name))
+        except MemoryRequestError as e:
+            return PlainTextResponse(str(e), status_code=404 if "There is no memory" in str(e) else 400)
+        except (BadRequest, ValueError) as e:
+            return PlainTextResponse(str(e), status_code=400)
+
+    @protected
+    async def memory_digest(request: Request):
+        """The Jammy server sends a chat that has gone quiet; what is worth keeping is saved to memory (digest.py).
+        Answers {"saved": [{name, updated}], "note", "model"}, or {"error", "model"} with 502 when the provider failed."""
+        try:
+            body = await read(request)
+        except (BadRequest, ValueError) as e:
+            return PlainTextResponse(str(e), status_code=400)
+        name = digest_model_name(backend, router, private=body.get("private") is True)
+        try:
+            result = await digest(backend.memory, backend.model(name), body, model_settings(body.get("chat_id")),
+                                  today=date.today().isoformat())
+        except DigestRequestError as e:
+            return PlainTextResponse(str(e), status_code=400)
+        except Exception as e:  # noqa: BLE001 - shown as it came
+            return JSONResponse({"error": explain(e), "model": name}, status_code=502)
+        return JSONResponse({**result, "model": name})
+
+    @protected
     async def shell_job(request: Request):
         job = jobs.jobs.get(request.path_params["job_id"])
         if job is None:
@@ -322,6 +367,9 @@ def create_app(backend: Any = None) -> Starlette:
         Route("/reply", reply, methods=["POST"]),
         Route("/approval", approval, methods=["POST"]),
         Route("/complete", complete, methods=["POST"]),
+        Route("/memory", memory_list),
+        Route("/memory/digest", memory_digest, methods=["POST"]),
+        Route("/memory/{name}", memory_one, methods=["GET", "PUT", "DELETE"]),
         Route("/shell-jobs/{job_id}", shell_job, methods=["GET", "DELETE"]),
         Route("/safety", safety),
         Route("/models", models),

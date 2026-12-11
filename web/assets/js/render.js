@@ -54,9 +54,11 @@ export function renderChrome() {
   app.classList.toggle("view-jobs", state.view === "jobs");
   app.classList.toggle("view-mcp", state.view === "mcp");
   app.classList.toggle("view-files", state.view === "files");
+  app.classList.toggle("view-memory", state.view === "memory");
   if (wasPanel && state.view === "chat") autosize();
   $("jobsTab").setAttribute("aria-pressed", String(state.view === "jobs"));
   $("mcpTab").setAttribute("aria-pressed", String(state.view === "mcp"));
   $("filesTab").setAttribute("aria-pressed", String(state.view === "files"));
+  $("memoryTab").setAttribute("aria-pressed", String(state.view === "memory"));
 }
 export function renderAll() { renderChrome(); renderHistory(); renderChat(); updateSend(); if (!activeReply()) setPresence(""); }

@@ -91,7 +91,7 @@ Give Jammy more tools from any MCP server: your smart home, calendar, code host 
 
 And the rest:
 
-- **Memory.** The agent saves facts with `remember`, looks them up with `recall` and drops them with `forget`. They're plain markdown files in a volume, so you can read or edit them, and the agent sees an index of them on every turn.
+- **Memory.** The agent saves facts with `remember`, looks them up with `recall` and drops them with `forget`. Once a chat goes quiet, a cheap model also saves its key facts by itself ([details](docs/docker.md#memory)), and each reply opens the memories that fit your message. They're plain markdown files in a volume, and the Memory tab lists, edits and deletes them.
 - **Live replies that survive a closed tab.** Replies run on the server and catch up when the browser comes back. A reply that finishes with every tab closed is saved by the server. Several chats can have replies running at once.
 - **Chats on the server.** Every browser sees the same History, with pinning and message search, plus **Branch here**, `@` to attach an earlier chat, saved tasks and **Start fresh with a summary**. Drafts stay in the browser you typed them in. Chats saved in a browser by an older version move to the server the first time it opens. [Details](docs/events.md#chats).
 - **Continue on another device.** Chats are already everywhere; a link in the chat header opens this one, and any live reply, on another device (valid for 10 minutes, one claim each).
