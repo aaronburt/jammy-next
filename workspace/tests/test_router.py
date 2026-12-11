@@ -150,7 +150,22 @@ class ReplyTests(unittest.TestCase):
             backend = RoutingBackend(self.memory)
             events = self.reply(backend, route=True)
         self.assertEqual(backend.asked, [])
-        self.assertEqual(events[0][0], "text")
+        self.assertEqual(events[0], ("model", {"model": "glm-5", "effort": "high"}))
+        self.assertEqual(events[1][0], "text")
+
+    def test_every_reply_names_the_model_and_effort_that_answer_it(self):
+        # Routed (with the router's effort), the router's fallback to MODEL_NAME, a picked model, a job, and no effort.
+        cases = (
+            ("private high", {"route": True, "effort_auto": True}, {"model": "opencode-go/glm-5.3", "effort": "high"}),
+            (RuntimeError("down"), {"route": True}, {"model": "glm-5", "effort": "high"}),
+            ("private", {"model": "kimi-k2", "reasoning_effort": "low"}, {"model": "kimi-k2", "effort": "low"}),
+            ("private", {"job": True, "route": True}, {"model": "glm-5", "effort": "high"}),
+            ("private", {"reasoning_effort": None}, {"model": "glm-5"}),
+        )
+        for answer, extra, named in cases:
+            events = self.reply(RoutingBackend(self.memory, answer), **extra)
+            self.assertEqual([data for kind, data in events if kind == "model"], [named], extra)
+            self.assertNotIn("text", [kind for kind, _ in events[:events.index(("model", named))]])
 
 
 if __name__ == "__main__":

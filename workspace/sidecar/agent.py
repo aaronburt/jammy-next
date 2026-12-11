@@ -89,7 +89,7 @@ def web_prompt(agent: Agent) -> str:
     return (WEB_PROMPT if "web_search" in names else "") + READ_PROMPT
 
 
-def run_context(model_name: str | None, now: datetime | None = None) -> str:
+def run_context(model_name: str | None, now: datetime | None = None, effort: str | None = None) -> str:
     now = now or datetime.now().astimezone()
     zone = os.environ.get("TZ", "").strip() or now.tzname() or "UTC"
     offset = now.strftime("%z")
@@ -97,9 +97,12 @@ def run_context(model_name: str | None, now: datetime | None = None) -> str:
     where = zone if zone in ("UTC", "Etc/UTC") and offset == "UTC+00:00" else f"{zone}, {offset}"
     lines = [f"Right now it is {now:%A %-d %B %Y, %H:%M} ({where})."]
     if model_name:
+        # Fixed for a chat (a routed or picked model sticks), so it doesn't change the prompt from one reply to the next.
+        with_effort = f" with `{effort}` reasoning effort" if effort else ""
         lines.append(
-            f"You run on the model `{model_name}`, reached through Jammy's LiteLLM proxy. That is the name Jammy is "
-            "configured with; if the user asks which model you are, give it and say the proxy may route it elsewhere."
+            f"You run on the model `{model_name}`{with_effort}, reached through Jammy's LiteLLM proxy, and Jammy shows "
+            "that name on your replies. Use it to judge what you know and can do (your training cutoff, context size, "
+            "strengths) and when comparing yourself with other models. If the user asks which model you are, give it."
         )
     return "\n".join(lines)
 
@@ -375,7 +378,8 @@ async def stream_reply(
     """`channel` is where the conversation is happening when it isn't Jammy's page (`discord`): its rules change the
     prompt, and `make_guard` makes the gate that asks before the tools those rules cover."""
     system, history, prompt = parse_request(messages)
-    context = run_context(getattr(agent.model, "model_name", None))
+    context = run_context(getattr(agent.model, "model_name", None),
+                          effort=(model_settings or {}).get("openai_reasoning_effort"))
     index = DISCORD_MEMORY_INDEX if channel == "discord" else memory.index()
     prompt_text = WORKSPACE_PROMPT.format(workspace=WORKSPACE, context=context, memory_index=index,
                                           web=web_prompt(agent))

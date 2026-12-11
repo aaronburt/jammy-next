@@ -225,6 +225,7 @@ button { cursor: pointer; }
 .parts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; }
 .foot .stats { font: 400 11.5px var(--f-mono); color: var(--muted); margin-right: 6px; }
+.foot .by { font: 400 11.5px var(--f-mono); color: var(--muted); margin-right: 6px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .foot button { border: 0; background: none; color: var(--muted); padding: 5px 8px; border-radius: 8px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; opacity: 0; transition: opacity .15s; }
 .msg.bot:hover .foot button, .msg.bot.last .foot button, .foot button:focus-visible { opacity: 1; }
 @media (hover: none) { .msg .branch-action { min-height: 44px; opacity: 1; } }
