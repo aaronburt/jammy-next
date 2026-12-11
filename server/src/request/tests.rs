@@ -162,3 +162,34 @@ async fn favourite_models_are_saved_trimmed_and_unique() {
     assert_eq!(read().await, json!({ "favourites": ["opencode-go/kimi-k2", "glm-5"] }));
     assert_eq!(client.put("/api/models/favourites").body("[]").dispatch().await.status(), Status::BadRequest);
 }
+
+#[test]
+fn a_chat_is_routed_on_its_first_reply_and_keeps_the_route() {
+    let store = Store::memory();
+    let user = |id: &str| json!({ "id": id, "role": "user", "content": "my blood test results", "t": 1 });
+    let reply = |id: &str, extra: Value| {
+        let mut m = json!({ "id": id, "role": "assistant", "content": "ok", "t": 2 });
+        m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        m
+    };
+    let save = |id: &str, messages: Vec<Value>| chats::put(&mut store.conn(), id, &json!({ "id": id, "title": "t", "messages": messages }), None).unwrap();
+
+    // The first reply asks the workspace to route; a picked model skips the router.
+    save("c1", vec![user("u1"), reply("a1", json!({}))]);
+    let body = build(&store.conn(), "c1", "a1", "quick", None, None).unwrap();
+    assert_eq!((body["route"].clone(), body.get("model")), (json!(true), None));
+    let body = build(&store.conn(), "c1", "a1", "quick", Some("kimi-k2"), None).unwrap();
+    assert_eq!((body.get("route"), body["model"].clone()), (None, json!("kimi-k2")));
+
+    // Later replies use the route the first one got, and a picked model still wins.
+    let routed = json!({ "routed": { "model": "opencode-go/glm-5.3", "route": "private" } });
+    save("c2", vec![user("u1"), reply("a1", routed), user("u2"), reply("a2", json!({}))]);
+    let body = build(&store.conn(), "c2", "a2", "quick", None, None).unwrap();
+    assert_eq!((body.get("route"), body["model"].clone()), (None, json!("opencode-go/glm-5.3")));
+    assert_eq!(build(&store.conn(), "c2", "a2", "quick", Some("kimi-k2"), None).unwrap()["model"], "kimi-k2");
+
+    // A chat whose first reply had no route (routing was off, or a model was picked) stays on MODEL_NAME.
+    save("c3", vec![user("u1"), reply("a1", json!({})), user("u2"), reply("a2", json!({}))]);
+    let body = build(&store.conn(), "c3", "a2", "quick", None, None).unwrap();
+    assert_eq!((body.get("route"), body.get("model")), (None, None));
+}

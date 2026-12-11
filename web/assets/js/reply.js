@@ -4,6 +4,7 @@ import { input } from "./dom.js";
 import { draft, loadDraft, messageText, refEmoji, refsBlocked, saveDrafts } from "./drafts.js";
 import { abortFollow, startFollowups } from "./followups.js";
 import { renderHistory } from "./history.js";
+import { renderModelPicker } from "./models.js";
 import { parseContent } from "./markdown.js";
 import { takeRefs } from "./mentions.js";
 import { setPresence } from "./presence.js";
@@ -116,6 +117,7 @@ export async function run(c, previous) {
     ask: (request) => { info.approvals.set(request.id, request); renderHistory(); paint(); },
     answered: (id) => { info.approvals.delete(id); renderHistory(); paint(); },
     job: (id) => { (m.shellJobs ||= []).push(id); save(); paint(); },
+    route: (routed) => { m.routed = routed; save(); renderModelPicker(); },
   };
   try {
     // The server builds the model request from the stored chat, so the chat (with this reply's message) goes first.

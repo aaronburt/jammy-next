@@ -1,6 +1,7 @@
 import asyncio
 import hmac
 import os
+import sys
 from contextlib import asynccontextmanager
 from functools import wraps
 from hashlib import sha256
@@ -18,7 +19,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, StreamingRespon
 from starlette.routing import Route
 
 from . import agent as agent_module, mcp
-from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, stream_reply
+from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, sse, stream_reply
 from .approvals import Approvals, ChannelGuard, ShellGate, ToolGate, ask_at, default_mode, reply_mode
 from .browser import BrowserMonitor, Camofox
 from .compaction import Settings as CompactionSettings
@@ -26,6 +27,7 @@ from .errors import explain
 from .jobs import Scheduler
 from .memory import Memory
 from .risk import TOOL_INSTRUCTIONS, remit
+from .router import Router, instructions as routing_instructions
 from .shell import ShellJobs
 from .web import Web
 
@@ -86,6 +88,7 @@ def create_app(backend: Any = None) -> Starlette:
     jobs = ShellJobs()
     approvals = Approvals()
     monitor = BrowserMonitor.from_env()
+    router = Router.from_env()
     default_mode()
 
     @asynccontextmanager
@@ -130,7 +133,9 @@ def create_app(backend: Any = None) -> Starlette:
         helper_settings = without_effort(settings)
         browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"), monitor)
         scheduler = None if body.get("job") is True else Scheduler.from_env()
-        agent = build_agent(backend.model(body.get("model")), jobs=jobs, browser=browser, scheduler=scheduler, web=Web.from_env())
+        # The Jammy server sets `route` on a page chat's first reply when no model was picked; the route it gets back
+        # (the `route` event) is kept for the rest of the chat.
+        routing = router if body.get("route") is True and not body.get("model") and body.get("job") is not True else None
 
         # Set by the Jammy server for a reply to a Discord message (never by the page): the risk check is always on
         # (Off counts as Approval there), and memory, the memory folder and the job tools ask a trusted Discord user first.
@@ -162,6 +167,17 @@ def create_app(backend: Any = None) -> Starlette:
 
             async def produce() -> None:
                 try:
+                    model_name = body.get("model")
+                    if routing:
+                        asker = risk_asker(backend.model(routing.model), helper_settings, routing_instructions(routing.routes))
+                        route, why = await routing.choose(body["messages"], asker)
+                        if route:
+                            model_name = route.model
+                            await queue.put(sse("route", route=route.name, model=route.model))
+                        else:
+                            print(f"jammy-workspace: no route, using MODEL_NAME: {why}", file=sys.stderr)
+                            await queue.put(sse("route", route=None, model=backend.model_name, error=why))
+                    agent = build_agent(backend.model(model_name), jobs=jobs, browser=browser, scheduler=scheduler, web=Web.from_env())
                     async for frame in stream_reply(
                         agent, backend.memory, body["messages"], settings, scheduler is not None, make_gate, servers, make_tool_gate,
                         compaction, channel="discord" if discord else None, make_guard=make_guard,
@@ -227,7 +243,8 @@ def create_app(backend: Any = None) -> Starlette:
 
     @protected
     async def models(request: Request):
-        """The default model and the names the proxy lists. A proxy error is shown as it came."""
+        """The default model, the names the proxy lists and the auto routes (None when off). A proxy error is shown as it came."""
+        routed = {"router": router.view()} if router else {}
         try:
             names = await backend.models()
         except APIStatusError as e:
@@ -237,8 +254,8 @@ def create_app(backend: Any = None) -> Starlette:
         except Exception as e:  # noqa: BLE001
             error = explain(e)
         else:
-            return JSONResponse({"default": backend.model_name, "models": sorted({n for n in names if n and "*" not in n})})
-        return JSONResponse({"default": backend.model_name, "models": [], "error": error}, status_code=502)
+            return JSONResponse({"default": backend.model_name, "models": sorted({n for n in names if n and "*" not in n}), **routed})
+        return JSONResponse({"default": backend.model_name, "models": [], "error": error, **routed}, status_code=502)
 
     @protected
     async def mcp_test(request: Request):

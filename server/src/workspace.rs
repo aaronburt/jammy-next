@@ -156,7 +156,8 @@ async fn shell_job(
     response.text().await.map(RawJson).map_err(|_| Status::BadGateway)
 }
 
-/// What the model picker offers: `{"default": "...", "models": [...]}`, plus `error` when the proxy failed.
+/// What the model picker offers: `{"default": "...", "models": [...]}`, plus `error` when the proxy failed and
+/// `router` (`{"model", "routes": [{"name", "model"}]}`) when auto routing is on.
 #[get("/")]
 pub async fn models(workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson<String>, (Status, String)> {
     let workspace = workspace.inner().as_ref().ok_or((Status::ServiceUnavailable, "No backend is configured.".to_owned()))?;
@@ -165,6 +166,9 @@ pub async fn models(workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson
     let mut out = json!({ "default": value["default"].as_str().unwrap_or_default(), "models": names });
     if let Some(error) = value["error"].as_str() {
         out["error"] = json!(error);
+    }
+    if value["router"].is_object() {
+        out["router"] = value["router"].clone();
     }
     Ok(RawJson(out.to_string()))
 }
@@ -281,6 +285,14 @@ mod tests {
         let (status, body) = get(Some(sidecar("200 OK", r#"{"default":"glm-5","models":["glm-5","kimi-k2"]}"#).await)).await;
         assert_eq!(status, Status::Ok);
         assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({ "default": "glm-5", "models": ["glm-5", "kimi-k2"] }));
+    }
+
+    #[rocket::async_test]
+    async fn the_auto_routes_are_passed_on_when_routing_is_on() {
+        let routes = r#"{"default":"glm-5","models":["glm-5"],"router":{"model":"hy4","routes":[{"name":"private","model":"glm-5"}]}}"#;
+        let (_, body) = get(Some(sidecar("200 OK", routes).await)).await;
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(value["router"], json!({ "model": "hy4", "routes": [{ "name": "private", "model": "glm-5" }] }));
     }
 
     #[rocket::async_test]
