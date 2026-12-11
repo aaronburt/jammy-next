@@ -56,7 +56,7 @@ Thinking and tool calls stream into the reply as they happen. Fold them away or 
 <td width="50%" valign="top">
 
 **Approval before risky commands**<br>
-Optional, off until you turn it on. Use the shell safety button next to the model selector (or use Settings) to switch to **Auto**: a second model rates each shell command, ordinary ones run, and risky ones pause the reply on a card showing the command and the reason until you choose **Approve once** or **Deny**. Every shell call shows its rating. The choice is kept by the server, so it applies on every device and to scheduled jobs. [How it works](docs/tool-safety.md).
+Optional, off until you turn it on. Use the shell safety button next to the model selector (or Settings) to pick a mode. In both checked modes a second model rates each shell command against what you asked for, and ordinary ones run. **Auto** blocks risky ones by itself, with no clicks, and tells the agent why and a safer way to do it. **Approval** pauses the reply on a card showing the command and the reason until you choose **Approve once** or **Deny**. Every shell call shows its rating and what was decided. The choice is kept by the server, so it applies on every device and to scheduled jobs. [How it works](docs/tool-safety.md).
 
 </td>
 <td width="50%" valign="top">
@@ -218,7 +218,7 @@ Everything is set in `.env` (copy [`.env.example`](.env.example)) and applied wi
 | `LLM_API_KEY` | yes | The API key for that endpoint. |
 | `MODEL_NAME` | yes | The default model the agent asks for. Each browser can pick another from the proxy's list with 🎛️ next to the message box, or in **Settings**. |
 | `JAMMY_TIMEZONE` | no | An IANA time zone such as `Europe/London` (default `UTC`). The agent is told the time in it, and scheduled jobs use it when they name none. |
-| `SHELL_RISK` | no | The default for the shell safety check until you choose in the page: `off` (default), `auto` or `high` (ask for high risk) or `medium` (ask for medium and high). [Details](docs/tool-safety.md). |
+| `SHELL_RISK` | no | The default for the shell safety check until you choose in the page: `off` (default), `approval` (ask for high risk; `auto` and `high` are old names for it), `medium` (ask for medium and high) or `hands-off` (Auto: block high risk without asking). [Details](docs/tool-safety.md). |
 | `RISK_MODEL_NAME` | no | The model that rates commands. Empty means `MODEL_NAME`; a small, fast model is best. |
 | `CONTEXT_WINDOW` | no | The model's context window in tokens, for auto-compact (default: what Pydantic AI knows about the model, else `128000`). [Details](docs/auto-compact.md). |
 | `JAMMY_UPLOAD_LIMIT_MIB` | no | Largest attached file (default `512`). |
@@ -241,7 +241,7 @@ docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
 
 Each chat gets its own browser session. See [Browser tools](docs/docker.md#browser-tools).
 
-**Shell safety.** Use the button next to the model selector to switch to **Auto**, or set the default with `SHELL_RISK` in `.env`. See [tool-safety.md](docs/tool-safety.md).
+**Shell safety.** Use the button next to the model selector to pick **Auto**, **Approval** or **Off**, or set the default with `SHELL_RISK` in `.env`. See [tool-safety.md](docs/tool-safety.md).
 
 **Generated files.** Files the agent writes to `/files` appear under the reply with downloads and previews. [Set up the shared output folder](docs/docker.md#generated-files).
 

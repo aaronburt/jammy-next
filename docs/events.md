@@ -9,7 +9,7 @@ The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has on
 | `reasoning` | `delta` | Text to append to the thinking panel. |
 | `tool.start` | `id`, `tool`, `emoji`, `label`, `args` | A tool call. The short label is ready for display and arguments are an object. |
 | `tool.end` | `id`, `ok`, `output`, `truncated`, optional `job_id` | The result of the call with the same ID. `output` is UTF-8 text capped at 16 KiB, with `truncated: true` if any bytes were omitted. A successful background shell launch includes its job ID. |
-| `risk` | `id`, `level`, `reason`, `source`, `ask` | Sent before a shell call (or an MCP call from a server that asks when the check flags it) runs while the risk check is on. `id` is the tool call's ID, `level` is `low`, `medium` or `high`, `source` is `rules`, `model` or `error` (the classifier failed, so the call is held) and `ask` is true when the call waits for approval. It can arrive just before the call's `tool.start`. |
+| `risk` | `id`, `level`, `reason`, `source`, `ask`, `decision`, `suggestion` | Sent before a shell call (or an MCP call from a server that asks when the check flags it) runs while the risk check is on. `id` is the tool call's ID, `level` is `low`, `medium` or `high`, `source` is `rules`, `model` or `error` (the classifier failed, so the call is held or blocked). `decision` is `allowed`, `blocked` (Auto stopped it; the tool then ends with the reason and the safer way) or `ask` (it waits for approval, and `ask` is true). `suggestion` is a safer way to do the same job for a medium or high rating, or empty. It can arrive just before the call's `tool.start`. |
 | `approval` | `id`, `call`, `tool`, `label`, `args`, `level`, `reason` (and `server` for MCP tools) | A tool call is waiting for the user's answer. `call` is the tool call's ID. For `shell`, `args.command` is the full shell command and `level` is `medium` or `high`. For an MCP tool (`tool` is `mcp_<server>_<tool>`), `server` is the server's name, `label` the server's own tool name, `args` the call's arguments, and `level` is null when the server asks before every call. The run is paused on this call until the user answers or ten minutes pass. |
 | `approval.resolved` | `id`, `choice` | The request with that ID was answered: `choice` is `approved`, `denied` or `expired`. The tool call then ends with `tool.end` (not run unless approved). |
 | `error` | `message` | The reply failed. The message includes the provider's error when available. |
@@ -47,9 +47,9 @@ or expired (or the reply has ended) and 404 for an unknown reply. The server pas
 `POST /approval`. Open approvals are part of the replay log, so a reloaded page shows the card again until an
 `approval.resolved` event for the same ID follows. See [tool-safety.md](tool-safety.md).
 
-`GET /api/safety` returns the shell check's `mode` (`auto` or `off`), whether it was chosen (`setting`) or is the `.env`
+`GET /api/safety` returns the shell check's `mode` (`auto`, `approval` or `off`), whether it was chosen (`setting`) or is the `.env`
 `default`, `ask_at`, the classifier `model` and whether the choice can be saved (`can_save`). `PUT /api/safety` with
-`{"mode": "auto" | "off" | "default"}` saves the choice in the server's database. The server adds it to every reply it
+`{"mode": "auto" | "approval" | "off" | "default"}` saves the choice in the server's database. The server adds it to every reply it
 starts, as `shell_risk`, and drops any `shell_risk` the page sent.
 
 `GET /api/mcp` lists the MCP servers (`servers`, `can_save`). Each has `id`, `name`, `slug`, `prefix`, `transport`

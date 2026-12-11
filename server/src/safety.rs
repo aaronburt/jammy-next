@@ -1,4 +1,5 @@
-//! The shell risk classifier's on/off setting. The classifier itself runs in the workspace (see ../workspace/sidecar/risk.py);
+//! The shell safety mode: `auto` (the check allows or blocks each command by itself), `approval` (risky commands wait for
+//! the user's answer) or `off`. The classifier itself runs in the workspace (see ../workspace/sidecar/risk.py);
 //! this is the choice made in the page, kept in the server's database so it applies to every device and to scheduled jobs.
 //! The workspace's `SHELL_RISK` is the default until someone chooses. The server adds the choice to each reply it starts
 //! (`Workspace::reply`), and drops any `shell_risk` the page sent, so only this setting decides.
@@ -13,6 +14,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 const KEY: &str = "shell_risk";
+pub const MODES: [&str; 3] = ["auto", "approval", "off"];
 
 #[derive(Clone, Default)]
 pub struct Safety(Option<Arc<Store>>);
@@ -27,7 +29,7 @@ impl Safety {
         self.0.is_some()
     }
 
-    /// `auto` or `off` once someone has chosen, `None` while the workspace's default applies.
+    /// `auto`, `approval` or `off` once someone has chosen, `None` while the workspace's default applies.
     pub fn mode(&self) -> Option<String> {
         let store = self.0.as_ref()?;
         let conn = store.conn();
@@ -35,7 +37,7 @@ impl Safety {
             .optional()
             .ok()
             .flatten()
-            .filter(|mode| mode == "auto" || mode == "off")
+            .filter(|mode| MODES.contains(&mode.as_str()))
     }
 
     /// `None` goes back to the workspace's default.
@@ -83,7 +85,7 @@ async fn describe(workspace: &Workspace, safety: &Safety) -> Result<Value, Statu
     }))
 }
 
-/// What the page shows: the effective mode (`auto` or `off`), whether it was chosen or is the `.env` default, the
+/// What the page shows: the effective mode (`auto`, `approval` or `off`), whether it was chosen or is the `.env` default, the
 /// threshold and the classifier model.
 #[get("/")]
 pub async fn read(workspace: &State<Option<Arc<Workspace>>>, safety: &State<Safety>) -> Result<RawJson<String>, Status> {
@@ -91,7 +93,7 @@ pub async fn read(workspace: &State<Option<Arc<Workspace>>>, safety: &State<Safe
     describe(workspace, safety).await.map(|value| RawJson(value.to_string()))
 }
 
-/// `{"mode": "auto" | "off" | "default"}`. `default` goes back to what `SHELL_RISK` says.
+/// `{"mode": "auto" | "approval" | "off" | "default"}`. `default` goes back to what `SHELL_RISK` says.
 #[put("/", data = "<data>")]
 pub async fn write(
     data: Data<'_>,
@@ -102,9 +104,9 @@ pub async fn write(
     let body = data.open(1.kibibytes()).into_bytes().await.map_err(|_| (Status::BadRequest, "Unreadable request.".to_owned()))?;
     let choice: Value = serde_json::from_slice(&body).map_err(|_| (Status::BadRequest, "Send JSON like {\"mode\": \"auto\"}.".to_owned()))?;
     let mode = match choice["mode"].as_str().unwrap_or_default() {
-        mode @ ("auto" | "off") => Some(mode),
         "default" => None,
-        _ => return Err((Status::BadRequest, "mode must be auto, off or default".into())),
+        mode if MODES.contains(&mode) => Some(mode),
+        _ => return Err((Status::BadRequest, "mode must be auto, approval, off or default".into())),
     };
     if !safety.can_save() {
         return Err((Status::ServiceUnavailable, "Jammy has nowhere to save this. Set JAMMY_DATA_DIR.".into()));
@@ -159,6 +161,8 @@ mod tests {
         assert_eq!((auto["mode"].as_str(), auto["setting"].as_str()), (Some("auto"), Some("auto")));
         let again = read(client.get("/api/safety").dispatch().await.into_string().await.unwrap());
         assert_eq!(again["mode"], "auto");
+        let approval = read(client.put("/api/safety").body(put("approval")).dispatch().await.into_string().await.unwrap());
+        assert_eq!((approval["mode"].as_str(), approval["setting"].as_str()), (Some("approval"), Some("approval")));
         let back = read(client.put("/api/safety").body(put("default")).dispatch().await.into_string().await.unwrap());
         assert_eq!((back["mode"].as_str(), back["setting"].is_null()), (Some("off"), true));
         assert_eq!(client.put("/api/safety").body(put("sometimes")).dispatch().await.status(), Status::BadRequest);
@@ -181,6 +185,8 @@ mod tests {
         assert_eq!(safety.mode(), None);
         safety.set(Some("auto")).unwrap();
         assert_eq!(safety.mode().as_deref(), Some("auto"));
+        safety.set(Some("approval")).unwrap();
+        assert_eq!(safety.mode().as_deref(), Some("approval"));
         safety.set(Some("off")).unwrap();
         assert_eq!(safety.mode().as_deref(), Some("off"));
         safety.set(None).unwrap();

@@ -47,26 +47,49 @@ class Approvals:
         return True
 
 
-def default_mode() -> str:
-    """The classifier's mode when the page hasn't chosen one: `off` or `auto`.
+# The shell safety modes. Auto decides each rated call by itself (allowed, or blocked with a reason and a safer way for
+# the agent), Approval holds risky calls for the user's answer, Off doesn't check.
+MODES = ("auto", "approval", "off")
+# `SHELL_RISK` values and the mode they choose. `auto` was the old name for Approval, so an existing .env keeps asking.
+ENV_MODES = {"off": "off", "approval": "approval", "auto": "approval", "high": "approval", "medium": "approval", "hands-off": "auto"}
 
-    `SHELL_RISK` is off (the default), auto, high or medium. `high` and `medium` mean auto with that threshold."""
+
+def default_mode() -> str:
+    """The mode when the page hasn't chosen one: `auto`, `approval` or `off`.
+
+    `SHELL_RISK` is off (the default), approval (or the old `auto`, or `high`), medium (Approval asking at medium) or
+    hands-off (Auto)."""
     value = os.environ.get("SHELL_RISK", "off").strip().lower() or "off"
-    if value not in ("off", "auto", *LEVELS[1:]):
-        raise SystemExit(f"jammy-workspace: SHELL_RISK must be off, auto, high or medium, not {value!r}")
-    return "off" if value == "off" else "auto"
+    if value not in ENV_MODES:
+        raise SystemExit(f"jammy-workspace: SHELL_RISK must be off, approval, medium or hands-off, not {value!r}")
+    return ENV_MODES[value]
 
 
 def ask_at() -> str:
-    """The lowest rating that needs approval in Auto mode: `high`, or `medium` when SHELL_RISK=medium."""
+    """The lowest rating that is held (Approval) or blocked (Auto): `high`, or `medium` when SHELL_RISK=medium."""
     return "medium" if os.environ.get("SHELL_RISK", "").strip().lower() == "medium" else "high"
 
 
+def reply_mode(requested: object = None) -> str:
+    """The mode for this reply: the one the Jammy server chose (the Settings choice), falling back to SHELL_RISK."""
+    return requested if requested in MODES else default_mode()
+
+
 def risk_level(requested: object = None) -> str | None:
-    """The threshold to ask at for this reply, or None when the classifier is off. `requested` is the mode the Jammy
-    server chose (the Settings toggle), falling back to the SHELL_RISK default."""
-    mode = requested if requested in ("auto", "off") else default_mode()
-    return ask_at() if mode == "auto" else None
+    """The threshold for this reply, or None when the check is off."""
+    return ask_at() if reply_mode(requested) != "off" else None
+
+
+def blocked(what: str, risk: Risk) -> str:
+    """What Auto tells the agent about a call it blocked: why, and the safer way when there is one."""
+    reason = risk.reason if risk.reason.endswith((".", "!", "?")) else risk.reason + "."
+    if risk.failed:
+        return (f"{what} Jammy's safety check is on Auto and couldn't rate it, so it was blocked: {reason} "
+                "Try a plainer way the rules can clear (for example separate read-only commands), or carry on without it.")
+    safer = f" Safer: {risk.suggestion}" if risk.suggestion else ""
+    return (f"{what} Jammy's safety check (Auto) blocked it as {risk.level} risk: {reason}{safer} "
+            "Try that safer way if it still does the job, otherwise carry on without it and tell the user what you "
+            "wanted to do and why, so they can do it or change the safety mode.")
 
 
 @dataclass
@@ -78,22 +101,33 @@ class ShellGate:
     unattended: bool = False
     # Paths a command may not touch without an answer, whatever it is rated (Discord: the memory folder).
     guarded: tuple[str, ...] = ()
+    # Auto: decide by itself instead of asking.
+    decide: bool = False
+    # What the user asked for (risk.remit), which the classifier judges each command against.
+    request: str = ""
 
     def needs_approval(self, risk: Risk) -> bool:
         return risk.failed or LEVELS.index(risk.level) >= LEVELS.index(self.ask_at)
 
     async def check(self, call_id: str, command: str, cwd: str) -> tuple[Risk, str | None]:
-        risk = await classify(command, cwd, self.ask_model)
+        risk = await classify(command, cwd, self.ask_model, self.request)
         touched = next((path for path in self.guarded if path in command), None)
         if touched is not None and not self.needs_approval(risk):
-            risk = Risk(max(risk.level, "medium", key=LEVELS.index), f"It touches {touched}, Jammy's memory folder, which a Discord chat can't read or change without approval.", source="rules")
-            asking = True
+            risk = Risk(max(risk.level, "medium", key=LEVELS.index), f"It touches {touched}, Jammy's memory folder, which a Discord chat can't read or change without approval.", source="rules",
+                        suggestion="Use the recall tool instead, which asks a trusted Discord user first.")
+            held = True
         else:
-            asking = self.needs_approval(risk)
-        # The page shows the rating on the tool's card, whether or not it needs an answer. `id` is the tool call's ID.
-        await self.emit("risk", {"id": call_id, "level": risk.level, "reason": risk.reason, "source": risk.source, "ask": asking})
-        if not asking:
+            held = self.needs_approval(risk)
+        decision = "allowed" if not held else "blocked" if self.decide else "ask"
+        # The page shows the rating and what happened on the tool's card. `id` is the tool call's ID.
+        await self.emit("risk", {
+            "id": call_id, "level": risk.level, "reason": risk.reason, "source": risk.source, "ask": decision == "ask",
+            "decision": decision, "suggestion": risk.suggestion,
+        })
+        if decision == "allowed":
             return risk, None
+        if decision == "blocked":
+            return risk, blocked("Not run.", risk)
         why = f"Jammy rated it {risk.level} risk: {risk.reason}"
         choice = await self.approvals.ask(
             self.emit, unattended=self.unattended, call=call_id, tool="shell", label=" ".join(command.split())[:160], args={"command": command},
@@ -122,6 +156,9 @@ class ToolGate:
     ask_model: Ask | None
     emit: Emit
     unattended: bool = False
+    # Auto: a `risky` call is allowed or blocked without asking. `always` still asks, since the user chose that.
+    decide: bool = False
+    request: str = ""
 
     async def check(
         self, call_id: str, policy: str, server: str, tool: str, name: str, description: str, args: dict[str, Any],
@@ -134,11 +171,17 @@ class ToolGate:
         if policy == "always":
             level, why = None, f"{server} is set to ask before every call."
         else:
-            risk = await classify_tool(server, tool, description, args, read_only, self.ask_model)
-            asking = risk.failed or LEVELS.index(risk.level) >= LEVELS.index(self.ask_at or "high")
-            await self.emit("risk", {"id": call_id, "level": risk.level, "reason": risk.reason, "source": risk.source, "ask": asking})
-            if not asking:
+            risk = await classify_tool(server, tool, description, args, read_only, self.ask_model, self.request)
+            held = risk.failed or LEVELS.index(risk.level) >= LEVELS.index(self.ask_at or "high")
+            decision = "allowed" if not held else "blocked" if self.decide else "ask"
+            await self.emit("risk", {
+                "id": call_id, "level": risk.level, "reason": risk.reason, "source": risk.source, "ask": decision == "ask",
+                "decision": decision, "suggestion": risk.suggestion,
+            })
+            if decision == "allowed":
                 return None
+            if decision == "blocked":
+                return blocked("Not called.", risk)
             level, why = risk.level, f"Jammy rated it {risk.level} risk: {risk.reason}"
         choice = await self.approvals.ask(
             self.emit, unattended=self.unattended, call=call_id, tool=name, server=server, label=tool, args=args, level=level,

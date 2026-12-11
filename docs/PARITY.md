@@ -625,7 +625,7 @@ needs, for shell only: the sidecar's shell tool emits `approval` and waits on a 
 stays open while it waits, so nothing has to be stored or resumed. P17 should reuse it for MCP tools and add what is
 still missing there: approvals that survive the sidecar restarting (none do today), the History badge for chats opened
 on another device, and Continue on another device carrying the card. Settings are env vars (`SHELL_RISK`,
-`RISK_MODEL_NAME`) plus an Auto/Off choice in the page kept by the server (`/api/safety`), rather than the P16 policy file, which doesn't exist yet; fold them into it when P16 lands. A
+`RISK_MODEL_NAME`) plus an Auto/Approval/Off choice in the page (Auto blocks risky calls by itself with a safer suggestion, Approval asks; the classifier sees the user's own recent messages as the remit) kept by the server (`/api/safety`), rather than the P16 policy file, which doesn't exist yet; fold them into it when P16 lands. A
 classifier failure holds the command for approval whatever `ask_at` is (stricter than "rate it medium"). Each shell call's rating shows on its tool card and tool group. Not done: Turbo (P18). Scheduled jobs (P22) call the same `/reply` with `job: true`
 and wait for approval like any reply ([P25](#p25-unattended-runs-and-approvals)). See [tool-safety.md](tool-safety.md).
 

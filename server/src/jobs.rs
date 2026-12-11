@@ -158,7 +158,7 @@ fn cut_to_limit(mut content: String) -> String {
 fn request_body(conn: &Connection, job: &Job, run_id: &str) -> Value {
     let (profile, effort) = profile(&job.level).unwrap_or_default();
     let system = format!(
-        "This is the scheduled job \"{}\", started by Jammy's scheduler, not by a person typing. It runs unattended: nobody is there to answer questions, so don't ask any; make sensible choices and say which you made. A risky command or tool call may wait for the user to approve it later; if it is denied or nobody answers in time, carry on without it and say so. Earlier runs of this job, if any, come before this one in the conversation: use them to notice what changed and don't repeat work that is already done. Finish with a short report of what you did and found, written for someone who reads it later.\n{profile}",
+        "This is the scheduled job \"{}\", started by Jammy's scheduler, not by a person typing. It runs unattended: nobody is there to answer questions, so don't ask any; make sensible choices and say which you made. Jammy's safety check may block a risky command or tool call, with a safer way to try, or hold it for the user to approve later; if it is blocked, denied or nobody answers in time, try the safer way if it still does the job, otherwise carry on without it and say so. Earlier runs of this job, if any, come before this one in the conversation: use them to notice what changed and don't repeat work that is already done. Finish with a short report of what you did and found, written for someone who reads it later.\n{profile}",
         job.name
     );
     let chat_id: Option<String> = conn.query_row("SELECT chat_id FROM jobs WHERE id = ?1", [&job.id], |r| r.get(0)).optional().ok().flatten().flatten();

@@ -501,7 +501,18 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
                         }
                         let source = text_of("source");
                         let source = if ["rules", "model", "error"].contains(&source.as_str()) { source } else { "model".into() };
-                        let risk = json!({ "level": level, "reason": cut(&text_of("reason"), 300), "source": source, "ask": data["ask"] == true });
+                        let decision = text_of("decision");
+                        let decision = if ["allowed", "blocked", "ask"].contains(&decision.as_str()) {
+                            decision
+                        } else if data["ask"] == true {
+                            "ask".into()
+                        } else {
+                            "allowed".into()
+                        };
+                        let risk = json!({
+                            "level": level, "reason": cut(&text_of("reason"), 300), "source": source, "ask": data["ask"] == true,
+                            "decision": decision, "suggestion": cut(&text_of("suggestion"), 300),
+                        });
                         match b.index.get(&text_of("id")) {
                             Some(k) => {
                                 b.risk.insert(k.to_string(), risk);
@@ -926,10 +937,10 @@ mod tests {
             safety.set(Some("off")).unwrap();
             let workspace = Arc::new(Arc::try_unwrap(workspace).ok().unwrap().with_safety(safety));
             let client = client_with(Some(workspace)).await;
-            client.post("/api/reply").header(id()).body(r#"{"chat_id":"c1","message_id":"m2","shell_risk":"auto"}"#).dispatch().await;
+            client.post("/api/reply").header(id()).body(r#"{"chat_id":"c1","message_id":"m2","shell_risk":"approval"}"#).dispatch().await;
             client.get("/api/reply?offset=0").header(id()).dispatch().await.into_string().await.unwrap();
             let request = seen.await.unwrap();
-            assert!(request.contains(r#""shell_risk":"off""#) && !request.contains(r#""shell_risk":"auto""#), "{request}");
+            assert!(request.contains(r#""shell_risk":"off""#) && !request.contains(r#""shell_risk":"approval""#), "{request}");
         })
         .await
         .unwrap();
@@ -977,6 +988,7 @@ mod tests {
             assert!(message["reasoning"].as_str().unwrap().starts_with("Look first.\n\u{2063}💻 shell: ls"));
             assert_eq!(message["out"]["0"]["text"], "hello.txt");
             assert_eq!(message["risk"]["0"]["level"], "low");
+            assert_eq!(message["risk"]["0"]["decision"], "allowed", "an older workspace's event without a decision");
             assert!(message["full"]["0"].as_str().unwrap().contains("\"command\": \"ls\""));
             assert_eq!(message["tt"].as_array().unwrap().len(), 1);
             assert!(message.get("error").is_none());
