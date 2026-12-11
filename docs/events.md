@@ -6,6 +6,7 @@ The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has on
 | Event | JSON fields | Meaning |
 | --- | --- | --- |
 | `route` | `route`, `model`, optional `error` and `effort` | Sent first when the server asked for auto routing (`route: true` on the chat's first reply) and the router is on. `model` answers this chat from now on; `route` is the route's name, or null when the router failed and `MODEL_NAME` answers (then `error` says why). The server keeps it on the reply as `routed` and sends that model for the chat's later replies. `effort` (low, medium or high) is the router's pick, sent only when the request had `effort_auto`; the server keeps it and uses it while effort stays on Auto. |
+| `model` | `model`, optional `effort` | Sent before the reply's text: the model that answers it, after any routing (or the router's fallback to `MODEL_NAME`), and the reasoning effort it was sent with. The server keeps it on the reply as `by` and the page shows it as a small label under the reply. Replies from before this event have no `by` and no label. |
 | `text` | `delta` | Text to append to the reply. |
 | `reasoning` | `delta` | Text to append to the thinking panel. |
 | `tool.start` | `id`, `tool`, `emoji`, `label`, `args` | A tool call. The short label is ready for display and arguments are an object. |

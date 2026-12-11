@@ -86,7 +86,7 @@ export async function replayReply(m, start, info, push, sink) {
               if (event.type === "start") {
                 ({ status } = event);
                 if (status >= 200 && status < 300) {
-                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.out; delete m.risk; delete m.shellJobs; delete m.routed; info.approvals.clear();
+                  m.content = ""; m.tt = []; delete m.reasoning; delete m.tk; delete m.full; delete m.out; delete m.risk; delete m.shellJobs; delete m.routed; delete m.by; info.approvals.clear();
                 }
               } else if (event.type === "data") {
                 sink.now = m.t + event.ms;
@@ -158,6 +158,12 @@ function handleEvent(block, push, sink) {
       // The model the workspace's router picked for this chat (route null: the router failed and MODEL_NAME answers).
       const { route, model, error } = JSON.parse(data.slice(6));
       if (typeof model === "string" && model) sink.route({ model: model.slice(0, 200), route: typeof route === "string" ? route.slice(0, 32) : null, ...(typeof error === "string" ? { error: error.slice(0, 300) } : {}) });
+      break;
+    }
+    case "event: model": {
+      // The model (and effort) answering this reply, after any routing: shown as a label under the reply.
+      const { model, effort } = JSON.parse(data.slice(6));
+      if (typeof model === "string" && model) sink.by({ model: model.slice(0, 200), ...(effort in { low: 1, medium: 1, high: 1 } ? { effort } : {}) });
       break;
     }
     case "event: approval.resolved":

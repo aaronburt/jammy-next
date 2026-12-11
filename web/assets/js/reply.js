@@ -117,6 +117,7 @@ export async function run(c, previous) {
     answered: (id) => { info.approvals.delete(id); renderHistory(); paint(); },
     job: (id) => { (m.shellJobs ||= []).push(id); save(); paint(); },
     route: (routed) => { m.routed = routed; save(); renderModelPicker(); },
+    by: (by) => { m.by = by; },
   };
   try {
     // The server builds the model request from the stored chat, so the chat (with this reply's message) goes first.

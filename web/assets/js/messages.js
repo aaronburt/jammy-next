@@ -259,6 +259,13 @@ export function fillBot(d, m, isLast) {
   const files = serveOutputs(m.outputs);
   if (files) foot.before(files);
   if (m.ms) { const s = document.createElement("span"); s.className = "stats"; s.textContent = secs(m.ms) + (parts.toolCount ? ` · ${parts.toolCount} tool${parts.toolCount > 1 ? "s" : ""}` : ""); foot.appendChild(s); }
+  // Which model wrote the reply (older replies don't know): the name after the provider prefix, full name on hover.
+  if (typeof m.by?.model === "string" && m.by.model) {
+    const by = document.createElement("span"); by.className = "by";
+    by.textContent = m.by.model.split("/").pop() + (m.by.effort ? ` · ${m.by.effort}` : "");
+    by.title = `Written by ${m.by.model}${m.by.effort ? ` with ${m.by.effort} reasoning effort` : ""}`;
+    foot.appendChild(by);
+  }
   const copy = document.createElement("button"); copy.type = "button"; copy.innerHTML = `<svg width="14" height="14"><use href="#i-copy"/></svg><span>Copy</span>`;
   copy.onclick = () => copyText(stripTools(m.content || ""), copy.querySelector("span")); foot.appendChild(copy);
   const answer = stripTools(m.content || "");

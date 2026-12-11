@@ -155,6 +155,8 @@ class ReplyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Right now it is Thursday 10 December 2026, 11:31 (Europe/London, UTC+00:00).", text)
         self.assertIn("`opencode-go/glm`", text)
         self.assertNotIn("`", run_context(None))
+        self.assertIn("`opencode-go/glm` with `high` reasoning effort", run_context("opencode-go/glm", effort="high"))
+        self.assertNotIn("reasoning effort", text)
 
     async def test_remember_and_recall_use_the_memory_folder(self):
         model, _ = scripted(

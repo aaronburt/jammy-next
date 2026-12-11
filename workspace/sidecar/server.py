@@ -182,6 +182,11 @@ def create_app(backend: Any = None) -> Starlette:
                         else:
                             print(f"jammy-workspace: no route, using MODEL_NAME: {why}", file=sys.stderr)
                             await queue.put(sse("route", route=None, model=backend.model_name, error=why, **extra))
+                    # The model and effort that answer, after routing (or its fallback to MODEL_NAME): the server
+                    # keeps them on the reply as `by`, and the page labels the reply with them.
+                    effort = reply_settings.get("openai_reasoning_effort")
+                    if answering := model_name or getattr(backend, "model_name", None):
+                        await queue.put(sse("model", model=answering, **({"effort": effort} if effort else {})))
                     agent = build_agent(backend.model(model_name), jobs=jobs, browser=browser, scheduler=scheduler, web=Web.from_env())
                     async for frame in stream_reply(
                         agent, backend.memory, body["messages"], reply_settings, scheduler is not None, make_gate, servers, make_tool_gate,

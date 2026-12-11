@@ -435,6 +435,7 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
         early_risk: HashMap<String, Value>,
         shell_jobs: Vec<Value>,
         routed: Option<Value>,
+        by: Option<Value>,
     }
     let close = |timings: &mut Vec<(i64, Option<i64>)>, at: i64| timings.iter_mut().filter(|t| t.1.is_none()).for_each(|t| t.1 = Some(at));
     let mut b = Built::default();
@@ -536,6 +537,17 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
                             b.routed = Some(routed);
                         }
                     }
+                    "event: model" => {
+                        // The model (and effort) that answered, shown as a label on the reply.
+                        let model = text_of("model");
+                        if !model.is_empty() {
+                            let mut by = json!({ "model": cut(&model, 200) });
+                            if let Some(effort) = data["effort"].as_str().filter(|e| request::EFFORTS.contains(e)) {
+                                by["effort"] = json!(effort);
+                            }
+                            b.by = Some(by);
+                        }
+                    }
                     "event: tool.end" => {
                         if let Some(k) = b.index.get(&text_of("id")) {
                             let result = json!({ "ok": data["ok"] != false, "text": text_of("output"), "cut": data["truncated"] == true });
@@ -589,6 +601,9 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
     }
     if let Some(routed) = b.routed {
         meta.insert("routed".into(), routed);
+    }
+    if let Some(by) = b.by {
+        meta.insert("by".into(), by);
     }
     (b.content, meta)
 }
@@ -1058,6 +1073,22 @@ mod tests {
             Some(json!({ "model": "glm-5", "route": null, "error": "the router failed" }))
         );
         assert_eq!(routed(r#"{"route":"general"}"#), None, "a route without a model is left out");
+    }
+
+    #[test]
+    fn the_model_that_answered_is_kept_with_the_reply() {
+        let by = |data: &str| {
+            let frames = [
+                frame(json!({ "type": "start", "status": 200, "sse": true })),
+                frame(json!({ "type": "data", "text": format!("event: model\ndata: {data}\n\n"), "ms": 1 })),
+                frame(json!({ "type": "data", "text": "event: text\ndata: {\"delta\":\"Hi\"}\n\n", "ms": 2 })),
+                frame(json!({ "type": "done", "ms": 3 })),
+            ];
+            build_reply(&frames, 0).1.get("by").cloned()
+        };
+        assert_eq!(by(r#"{"model":"opencode-go/glm-5.3","effort":"high"}"#), Some(json!({ "model": "opencode-go/glm-5.3", "effort": "high" })));
+        assert_eq!(by(r#"{"model":"glm-5","effort":"ultra"}"#), Some(json!({ "model": "glm-5" })), "an unknown effort is left out");
+        assert_eq!(by(r#"{"effort":"low"}"#), None, "no model, no label");
     }
 
     #[rocket::async_test]
