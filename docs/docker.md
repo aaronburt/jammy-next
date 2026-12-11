@@ -1,6 +1,6 @@
 # Jammy in Docker
 
-Four containers by default. Only `jammy` publishes a port.
+Five containers by default. Only `jammy` publishes a port.
 
 ```
 browser ──► jammy :8080 ──► /              the page
@@ -11,17 +11,23 @@ browser ──► jammy :8080 ──► /              the page
                         ├─► /api/outputs   generated files
                         ├─► /api/jobs      scheduled jobs (the scheduler runs in this container)
                         └─► workspace :9000   (internal only, shared token)
-                               Ubuntu box with sudo: the Pydantic AI agent, its shell, and its memory
-                               ├─► llm :4000   (internal only) LiteLLM proxy ──► your model provider
+                               Ubuntu box with sudo: the Pydantic AI agent, its shell, and its memory,
+                               inside the firewall container's network (public internet yes, host and LAN no)
+                               ├─► llm :4000   (internal only, workspace key) LiteLLM proxy ──► your model provider
                                └─► searxng :8080  (internal only) web search ──► search engines
 ```
 
 - **jammy** serves the page and relays each reply from the workspace to the browser. It has no provider keys.
 - **workspace** is long-lived. The agent runs bash there as `agent`, who has passwordless `sudo`, so it can install
-  anything it needs. There is no Docker socket in it, so it cannot reach the host. It holds the proxy's key, not your
-  provider key.
+  anything it needs. There is no Docker socket and no host folder in it, only named volumes. It holds its own proxy
+  key (`LITELLM_WORKSPACE_KEY`), which can only list and call models, not your provider key or the proxy's master key.
+  See [What the workspace can reach](#what-the-workspace-can-reach).
+- **firewall** owns the workspace's network. The workspace joins it (`network_mode: service:firewall`), and only this
+  container may change its rules, which keep the workspace off the Docker host and your LAN. See
+  [Workspace firewall](#workspace-firewall).
 - **llm** is a [LiteLLM](https://docs.litellm.ai/) proxy. It holds the provider key and forwards the workspace's
-  OpenAI-style calls to the provider, which is what lets the model endpoint be anything.
+  OpenAI-style calls to the provider, which is what lets the model endpoint be anything. Only the workspace can
+  reach it.
 - **searxng** is a self-hosted [SearXNG](https://docs.searxng.org/) metasearch engine behind the agent's `web_search`
   tool. Only the workspace can reach it. See [Web search](#web-search).
 
@@ -38,7 +44,8 @@ jammy-next/
 ├── server/                   the Rocket server (Cargo.toml, Cargo.lock, src/)
 ├── workspace/                the workspace image: Dockerfile, the agent sidecar (sidecar/) and its tests
 ├── browser/                  the optional Camofox browser image
-├── litellm/config.yaml       the LLM proxy's routes
+├── litellm/                  the LLM proxy's routes (config.yaml) and who may call it (workspace_auth.py)
+├── firewall/policy.conf      what the workspace may reach on the host and LAN (read only by the firewall container)
 ├── searxng/settings.yml      the web search container's settings
 ├── scripts/jammy-updater.py  the host-side updater behind Settings -> App updates
 ├── Dockerfile                multi-stage: Rust build -> alpine runtime
@@ -54,7 +61,7 @@ jammy-next/
 
 ```sh
 cd jammy-next
-cp .env.example .env        # then fill in .env: the model endpoint and two secrets
+cp .env.example .env        # then fill in .env: the model endpoint and three secrets
 docker compose up -d
 ```
 
@@ -70,11 +77,12 @@ To update the published images: `docker compose pull && docker compose up -d`.
 Open http://localhost:8080. It asks for a password: set `JAMMY_PASSWORD` in `.env` first (see [Sign-in](#sign-in)).
 
 Settings come from `.env`, never the page. After editing `.env`, run
-`docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` (starts with `sk-`),
+`docker compose up -d` to apply it. Required: `WORKSPACE_TOKEN`, `LITELLM_MASTER_KEY` and `LITELLM_WORKSPACE_KEY` (both start with `sk-`),
 `LLM_API_BASE`, `LLM_API_KEY` and `MODEL_NAME`, plus one way to [sign in](#sign-in) (`JAMMY_PASSWORD` for most). Optional: `JAMMY_TIMEZONE` (for example `Europe/London`, default
 UTC), the zone the agent reports for the current time and scheduled jobs use; `SHELL_RISK` and `RISK_MODEL_NAME`
 ([shell risk classifier](tool-safety.md)); `JAMMY_UPLOAD_LIMIT_MIB` and `JAMMY_UPLOAD_KEEP_DAYS` (see [Attached files](#attached-files)); and
-`CAMOFOX_ACCESS_KEY` for the [browser tools](#browser-tools). See `.env.example`.
+`CAMOFOX_ACCESS_KEY` for the [browser tools](#browser-tools); `WORKSPACE_FIREWALL=off` to let the workspace reach
+the host and LAN ([Workspace firewall](#workspace-firewall)). See `.env.example`.
 
 After changing anything in `web/`, rebuild with the two-file command above. To
 work on the page without rebuilding, run the server from `server/` with
@@ -277,8 +285,9 @@ database as jobs (the `data` volume), so it applies on every device and to sched
 `JAMMY_DATA_DIR` like jobs do. Nothing goes in `.env`.
 
 - **URL** servers (streamable HTTP, or SSE for older servers) are reached from the `workspace` container, so the URL
-  must work from there: a LAN name or IP, a public URL, or `http://host.docker.internal:<port>` for something on the
-  Docker host (add `extra_hosts: ["host.docker.internal:host-gateway"]` to `workspace` on Linux). Put tokens in
+  must work from there: a public URL, or a LAN name or IP, or `http://host.docker.internal:<port>` for something on
+  the Docker host. The [workspace firewall](#workspace-firewall) blocks the last two until you add an `allow` line
+  for them to `firewall/policy.conf`, such as `allow 192.168.1.20 8123`. Put tokens in
   **Headers**, such as `Authorization: Bearer …`.
 - **Command** servers (stdio) run inside the workspace as the `agent` user in `/workspace`, for example
   `npx -y @modelcontextprotocol/server-filesystem /workspace` or `uvx mcp-server-fetch`. Install anything else they
@@ -342,11 +351,13 @@ model call to write an update in that card. This works with the browser closed. 
 to skip the update, or ask Jammy for its status at any time. The workspace supports up to eight active jobs and
 keeps the latest 64 jobs in memory. Restarting the workspace ends its jobs and clears their logs.
 
-The shell's environment has none of the sidecar's secrets. By default nothing asks for approval: the container is the
-boundary. Turn on **Auto** for the shell safety check (next to the model selector, or in Settings) to have a second model rate
+The shell's environment has none of the sidecar's secrets, but the shell runs as the same user as the sidecar and
+has `sudo`, so it could read them from `/proc` if it tried (see [What the workspace can reach](#what-the-workspace-can-reach)).
+By default nothing asks for approval: the container is the boundary. Turn on **Auto** for the shell safety check (next to the model selector, or in Settings) to have a second model rate
 each command and hold risky ones for your approval. `SHELL_RISK` in `.env` sets the default
-([shell risk classifier](tool-safety.md)). It can use the internet and reach the other containers on the Compose network, but not the host. Anything
-it does inside the container is allowed, including with `sudo`.
+([shell risk classifier](tool-safety.md)). It can use the internet and the Jammy containers it works with (`jammy`,
+`llm`, `searxng`), but not the Docker host or your LAN unless [the firewall policy](#workspace-firewall) allows them.
+Anything it does inside the container is allowed, including with `sudo`.
 
 ## Generated files
 
@@ -411,6 +422,60 @@ page's own scripts and styles, which hold nothing private), and `/internal/*`, w
 
 See [Sign-in](#sign-in) first. The compose file binds to `127.0.0.1` only; put a reverse proxy with TLS in front before
 opening Jammy to a network. The workspace, proxy and SearXNG ports are not published; keep it that way.
+
+### What the workspace can reach
+
+The agent's shell has `sudo` and the internet, so treat anything in the workspace as something the model, or a page
+or file that talks the model round, can use. The compose file limits what that reaches:
+
+| | Can it? |
+| --- | --- |
+| The public internet, apt and pip | Yes, as before. |
+| `llm`, `searxng`, `jammy` (and `camofox` with the browser tools) | Yes. Each sits on a network shared with the workspace. |
+| The Docker host, your router, NAS and other LAN machines, Tailscale, link-local | No, unless `firewall/policy.conf` allows them ([Workspace firewall](#workspace-firewall)). |
+| Its firewall rules or network settings, even with `sudo` | No. The workspace has no `NET_ADMIN` or `NET_RAW`. |
+| Your provider key (`LLM_API_KEY`) or the proxy's master key | No. Only `llm` has them. |
+| Its own proxy key (`LITELLM_WORKSPACE_KEY`) and `WORKSPACE_TOKEN` | Yes, if it looks. The shell doesn't get them in its environment, but it runs as the same user as the sidecar and has `sudo`, so it can read them from `/proc`. The proxy key can only list and call models, and `WORKSPACE_TOKEN` only works on the workspace's own API and Jammy's `/internal` routes. |
+| Jammy's page and API | Only like any other client. With `JAMMY_PASSWORD` it needs the password. With `JAMMY_AUTH=off` or `JAMMY_AUTH_PROXY_HEADER` it can call the API directly, including answering its own approval cards, because those modes trust anything that reaches Jammy's port and the workspace can reach it for jobs. Use a password if that matters to you. |
+
+The proxy key is not capped: LiteLLM only enforces budgets with a database. Set a spending limit with your provider.
+`jammy` and `llm` can't reach each other.
+
+### Workspace firewall
+
+The workspace has no network of its own. It joins the `firewall` container's (`network_mode: service:firewall`), and
+that container applies outbound rules with `iptables` from `workspace/sidecar/firewall.py`. It runs the workspace
+image, as root with only `NET_ADMIN` and `NET_RAW`. The workspace runs without those rights, so nothing in it, `sudo`
+included, can change the rules, and it can't see the policy file.
+
+By default the rules let the workspace reach the public internet and the containers on its own networks. They refuse
+the networks' gateways (the Docker host), private ranges (`10/8`, `172.16/12`, `192.168/16`), `100.64/10`
+(Tailscale and CGNAT), link-local (`169.254/16`, `fe80::/10`), `fc00::/7` and multicast. Docker's DNS keeps working,
+including when it forwards to a resolver on your LAN, which stays reachable on port 53 only.
+
+Set `WORKSPACE_FIREWALL=off` in `.env` and run `docker compose up -d` to turn the rules off. To open only what you
+need, edit `firewall/policy.conf`, which is mounted read-only into the firewall container alone:
+
+```
+allow host.docker.internal 11434        # Ollama on the Docker host
+allow 192.168.1.20 8123                 # Home Assistant on the LAN
+allow 192.168.1.0/24                    # the whole LAN, every port
+block 203.0.113.7                       # this server's own public address
+```
+
+`allow` lines win over everything else; `block` lines close more. A port with no `/tcp` or `/udp` means both, and
+`8000-8100` is a range. Host names, `host.docker.internal` included, are looked up again every 10 seconds. Changes
+apply within 10 seconds with no restart: `docker compose logs firewall` says `rules updated`, and names any line it
+couldn't use. To see the rules: `docker compose exec firewall python3 -I /opt/jammy-workspace/sidecar/firewall.py show`.
+
+Things to know:
+
+- If Jammy runs on a server with a public address, the workspace can still reach the host through it. Add a `block`
+  line with that address.
+- If the rules can't be applied at start (for example a kernel without `nf_tables`), the firewall container never
+  turns healthy and the workspace doesn't start, rather than starting unprotected. The log says why.
+- Restarting only the firewall container (`docker compose restart firewall`) leaves the workspace without a network.
+  Use `docker compose up -d`, which recreates both, or restart both: `docker compose restart firewall workspace`.
 
 ## What the server does
 

@@ -28,9 +28,11 @@ change it from this repo's work.
 - `web/`: `index.html`, `login.html` and `assets/` (`jammy.css`, ES modules in `js/` with `sync.js` keeping chats in step with the server, vendored libraries and fonts).
 - `workspace/`: `Dockerfile`, `entrypoint.sh`, `sidecar/` (`server.py` HTTP side, `agent.py` agent and event stream,
   `shell.py`, `memory.py`, `jobs.py` for the scheduling tools, `risk.py` and `approvals.py` for the shell risk classifier,
-  `browser.py` for the optional Camofox tools and the monitor that notices Camofox restarts, `mcp.py` for user-added MCP servers, `compaction.py` for auto-compact, `packages.py` with the `bin/jammy-packages` apt/pip wrapper for reinstalling packages on rebuild) and `tests/`.
+  `browser.py` for the optional Camofox tools and the monitor that notices Camofox restarts, `mcp.py` for user-added MCP servers, `compaction.py` for auto-compact, `packages.py` with the `bin/jammy-packages` apt/pip wrapper for reinstalling packages on rebuild, `firewall.py` for the
+  `firewall` container that owns the workspace's network and its outbound rules) and `tests/`.
 - `browser/`: the Camofox image, with `watchdog.mjs` (restarts it when it hangs) and `plugins/jammy` (`/jammy/status`).
-- `litellm/config.yaml`: the proxy's routes. `scripts/jammy-updater.py`: the host-side updater.
+- `litellm/config.yaml`: the proxy's routes; `litellm/workspace_auth.py`: its keys (the workspace's key may only list
+  and call models). `firewall/policy.conf`: what the workspace may reach on the host and LAN. `scripts/jammy-updater.py`: the host-side updater.
 
 ## Checks
 

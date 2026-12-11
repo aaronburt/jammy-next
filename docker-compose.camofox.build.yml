@@ -9,3 +9,6 @@ services:
     build: browser
     image: jammy-camofox:local
     pull_policy: never
+  firewall:
+    image: jammy-workspace:camofox
+    pull_policy: never

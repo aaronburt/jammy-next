@@ -5,11 +5,15 @@ services:
     environment:
       CAMOFOX_BASE_URL: http://camofox:9377
       CAMOFOX_ACCESS_KEY: ${CAMOFOX_ACCESS_KEY:?set CAMOFOX_ACCESS_KEY in .env}
-    networks:
-      - default
-      - browser
     depends_on:
       - camofox
+
+  # The workspace uses the firewall container's network, so that is what joins the browser network. It runs the same
+  # image as the workspace, so nothing extra is pulled.
+  firewall:
+    image: ghcr.io/aaronburt/jammy-next-workspace-camofox:${JAMMY_TAG:-latest}
+    networks:
+      browser:
 
   camofox:
     image: ghcr.io/aaronburt/jammy-next-camofox:${JAMMY_TAG:-latest}
