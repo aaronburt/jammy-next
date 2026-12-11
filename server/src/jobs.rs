@@ -1,6 +1,6 @@
 use super::chats;
 use super::replies::{self, build_reply, Log, Replies};
-use super::request::{self, profile};
+use super::request;
 use super::store::Store;
 use super::workspace::Workspace;
 use super::{env_var, outputs::Outputs, random_id, valid_token};
@@ -34,7 +34,8 @@ pub struct Job {
     schedule: String,
     timezone: String,
     prompt: String,
-    level: String,
+    /// The reasoning effort, `None` for Auto.
+    effort: Option<&'static str>,
     once: bool,
     enabled: bool,
     next_run: Option<i64>,
@@ -45,6 +46,8 @@ pub struct Job {
     chat_id: Option<String>,
 }
 
+/// The `level` column holds the effort (`auto`, `low`, `medium` or `high`). Jobs saved before the effort picker hold
+/// a thinking level (`quick`, `deep` or `critical`), which reads as low, medium or high.
 const COLUMNS: &str = "id, name, schedule, timezone, prompt, level, once, enabled, next_run, created, last_run, last_status, last_run_id, chat_id";
 
 fn job_from(row: &Row) -> rusqlite::Result<Job> {
@@ -54,7 +57,7 @@ fn job_from(row: &Row) -> rusqlite::Result<Job> {
         schedule: row.get(2)?,
         timezone: row.get(3)?,
         prompt: row.get(4)?,
-        level: row.get(5)?,
+        effort: request::parse_effort(&row.get::<_, String>(5)?).flatten(),
         once: row.get(6)?,
         enabled: row.get(7)?,
         next_run: row.get(8)?,
@@ -91,7 +94,7 @@ struct Fields {
     schedule: String,
     timezone: String,
     prompt: String,
-    level: String,
+    effort: &'static str,
     once: bool,
     enabled: bool,
 }
@@ -122,6 +125,14 @@ fn flag(body: &Value, key: &str, old: bool) -> Result<bool, String> {
     }
 }
 
+/// `effort` (auto, low, medium or high), or `level` (quick, deep or critical) from callers older than the effort picker.
+fn effort_field(body: &Value, old: Option<&'static str>) -> Result<&'static str, String> {
+    let key = if body.get("effort").is_some() { "effort" } else { "level" };
+    let Some(value) = body.get(key) else { return Ok(old.unwrap_or("auto")) };
+    let effort = value.as_str().and_then(request::parse_effort).ok_or(format!("{key} must be auto, low, medium or high."))?;
+    Ok(effort.unwrap_or("auto"))
+}
+
 fn read_fields(body: &Value, old: Option<&Job>, default_zone: &str) -> Result<Fields, String> {
     if !body.is_object() {
         return Err("The request must be a JSON object.".into());
@@ -131,13 +142,10 @@ fn read_fields(body: &Value, old: Option<&Job>, default_zone: &str) -> Result<Fi
         schedule: text_field(body, "schedule", old.map(|j| j.schedule.as_str()), 100, true)?,
         timezone: text_field(body, "timezone", Some(old.map_or(default_zone, |j| j.timezone.as_str())), 64, true)?,
         prompt: text_field(body, "prompt", old.map(|j| j.prompt.as_str()), 8000, false)?,
-        level: text_field(body, "level", Some(old.map_or("quick", |j| j.level.as_str())), 16, true)?,
+        effort: effort_field(body, old.and_then(|j| j.effort))?,
         once: flag(body, "once", old.is_some_and(|j| j.once))?,
         enabled: flag(body, "enabled", old.is_none_or(|j| j.enabled))?,
     };
-    if profile(&fields.level).is_none() {
-        return Err("level must be quick, deep or critical.".into());
-    }
     next_after(&fields.schedule, &fields.timezone, 0).map(drop)?;
     Ok(fields)
 }
@@ -156,10 +164,11 @@ fn cut_to_limit(mut content: String) -> String {
 
 /// The run's request: the job's instructions, its earlier runs (from the job's chat) as history, then its prompt.
 fn request_body(conn: &Connection, job: &Job, run_id: &str) -> Value {
-    let (profile, effort) = profile(&job.level).unwrap_or_default();
+    let (effort, line) = request::effort(job.effort);
     let system = format!(
-        "This is the scheduled job \"{}\", started by Jammy's scheduler, not by a person typing. It runs unattended: nobody is there to answer questions, so don't ask any; make sensible choices and say which you made. Jammy's safety check may block a risky command or tool call, with a safer way to try, or hold it for the user to approve later; if it is blocked, denied or nobody answers in time, try the safer way if it still does the job, otherwise carry on without it and say so. Earlier runs of this job, if any, come before this one in the conversation: use them to notice what changed and don't repeat work that is already done. Finish with a short report of what you did and found, written for someone who reads it later.\n{profile}",
-        job.name
+        "This is the scheduled job \"{}\", started by Jammy's scheduler, not by a person typing. It runs unattended: nobody is there to answer questions, so don't ask any; make sensible choices and say which you made. Jammy's safety check may block a risky command or tool call, with a safer way to try, or hold it for the user to approve later; if it is blocked, denied or nobody answers in time, try the safer way if it still does the job, otherwise carry on without it and say so. Earlier runs of this job, if any, come before this one in the conversation: use them to notice what changed and don't repeat work that is already done. Finish with a short report of what you did and found, written for someone who reads it later.{}",
+        job.name,
+        line.map(|l| format!("\n{l}")).unwrap_or_default()
     );
     let chat_id: Option<String> = conn.query_row("SELECT chat_id FROM jobs WHERE id = ?1", [&job.id], |r| r.get(0)).optional().ok().flatten().flatten();
     json!({
@@ -291,7 +300,7 @@ impl Jobs {
         let run = self.running.lock().unwrap().get(&job.id).cloned();
         json!({
             "id": job.id, "name": job.name, "schedule": job.schedule, "timezone": job.timezone, "prompt": job.prompt,
-            "level": job.level, "once": job.once, "enabled": job.enabled, "next_run": job.next_run, "created": job.created,
+            "effort": job.effort.unwrap_or("auto"), "once": job.once, "enabled": job.enabled, "next_run": job.next_run, "created": job.created,
             "last_run": job.last_run, "last_status": job.last_status, "last_run_id": job.last_run_id, "chat_id": job.chat_id,
             "running": run.is_some(),
             "waiting": run.is_some_and(|run| self.replies.waiting(&run)),
@@ -307,7 +316,7 @@ impl Jobs {
             .execute(
                 "INSERT INTO jobs (id, name, schedule, timezone, prompt, level, once, enabled, next_run, created)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![id, fields.name, fields.schedule, fields.timezone, fields.prompt, fields.level, fields.once, fields.enabled, next, now()],
+                params![id, fields.name, fields.schedule, fields.timezone, fields.prompt, fields.effort, fields.once, fields.enabled, next, now()],
             )
             .map_err(|e| e.to_string())?;
         self.get(&id).map_err(|e| e.to_string())?.ok_or_else(|| "The job vanished.".into())
@@ -321,7 +330,7 @@ impl Jobs {
             .execute(
                 "UPDATE jobs SET name = ?2, schedule = ?3, timezone = ?4, prompt = ?5, level = ?6, once = ?7, enabled = ?8, next_run = ?9
                  WHERE id = ?1",
-                params![old.id, fields.name, fields.schedule, fields.timezone, fields.prompt, fields.level, fields.once, fields.enabled, next],
+                params![old.id, fields.name, fields.schedule, fields.timezone, fields.prompt, fields.effort, fields.once, fields.enabled, next],
             )
             .map_err(|e| e.to_string())?;
         self.get(&old.id).map_err(|e| e.to_string())?.ok_or_else(|| "The job vanished.".into())

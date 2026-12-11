@@ -130,6 +130,7 @@ fn bad_schedules_zones_and_settings_are_refused_with_a_reason() {
     assert!(refused(json!({ "schedule": "61 * * * *" })).contains("valid schedule"));
     assert!(refused(json!({ "schedule": "0 9 31 2 *" })).contains("never comes up"));
     assert!(refused(json!({ "timezone": "Mars/Base" })).contains("time zone"));
+    assert!(refused(json!({ "effort": "max" })).contains("effort"));
     assert!(refused(json!({ "level": "max" })).contains("level"));
     assert!(refused(json!({ "prompt": "  " })).contains("prompt is required"));
     assert!(refused(json!({ "name": "two\nlines" })).contains("single line"));
@@ -142,20 +143,34 @@ fn bad_schedules_zones_and_settings_are_refused_with_a_reason() {
 fn a_job_is_created_in_the_servers_zone_and_editing_keeps_what_isnt_changed() {
     let jobs = jobs_on(Store::memory(), None, "Europe/London".parse().unwrap());
     let job = jobs.create(&job_body()).unwrap();
-    assert_eq!((job.timezone.as_str(), job.level.as_str(), job.enabled), ("Europe/London", "quick", true));
+    assert_eq!((job.timezone.as_str(), job.effort, job.enabled), ("Europe/London", None, true));
     assert!(job.next_run.unwrap() > now());
     let paused = jobs.update(&job, &json!({ "enabled": false })).unwrap();
     assert_eq!((paused.name.as_str(), paused.prompt.as_str(), paused.next_run), ("Backups", "Check the backups.", None));
     let resumed = jobs.update(&paused, &json!({ "enabled": true, "schedule": "*/5 * * * *", "timezone": "Asia/Tokyo" })).unwrap();
     assert_eq!((resumed.schedule.as_str(), resumed.timezone.as_str()), ("*/5 * * * *", "Asia/Tokyo"));
     assert!(resumed.next_run.unwrap() <= now() + 300);
+    assert_eq!(jobs.update(&resumed, &json!({ "effort": "high" })).unwrap().effort, Some("high"));
+}
+
+#[test]
+fn jobs_saved_or_sent_with_a_thinking_level_get_the_matching_effort() {
+    let store = Store::memory();
+    store.conn().execute("INSERT INTO jobs (id, name, schedule, timezone, prompt, level, created) VALUES ('old','n','@daily','UTC','p','critical',1)", []).unwrap();
+    let jobs = jobs_on(store, None, "UTC".parse().unwrap());
+    let old = jobs.get("old").unwrap().unwrap();
+    assert_eq!(old.effort, Some("high"));
+    assert_eq!(jobs.view(&old)["effort"], "high");
+    let mut body = job_body();
+    body["level"] = json!("quick");
+    assert_eq!(jobs.create(&body).unwrap().effort, Some("low"));
 }
 
 #[rocket::async_test]
 async fn a_run_collects_the_reply_and_sends_the_job_as_an_unattended_request() {
     let (workspace, seen) = mock(DONE, false).await;
     let jobs = jobs_with(Some(workspace));
-    let job = jobs.create(&json!({ "name": "Backups", "schedule": "0 9 * * *", "prompt": "Check the backups.", "level": "deep" })).unwrap();
+    let job = jobs.create(&json!({ "name": "Backups", "schedule": "0 9 * * *", "prompt": "Check the backups.", "effort": "medium" })).unwrap();
     let id = job.id.clone();
     jobs.start(job).unwrap();
     finished(&jobs, &id).await;
@@ -177,7 +192,7 @@ async fn a_run_collects_the_reply_and_sends_the_job_as_an_unattended_request() {
     assert_eq!(body["chat_id"], job.last_run_id.unwrap());
     assert_eq!(body["messages"][1], json!({ "role": "user", "content": "Check the backups." }));
     let system = body["messages"][0]["content"].as_str().unwrap();
-    assert!(system.contains("unattended") && system.contains("Balanced"));
+    assert!(system.contains("unattended") && system.contains("Effort: medium."));
 }
 
 #[rocket::async_test]

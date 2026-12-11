@@ -52,7 +52,8 @@ pub struct Settings {
     approvers: HashSet<u64>,
     /// Channels where every message from an allowed user is answered. Elsewhere the bot must be mentioned (DMs always).
     channels: HashSet<u64>,
-    level: String,
+    /// `DISCORD_EFFORT`: the reasoning effort, `None` for Auto.
+    effort: Option<&'static str>,
     public_url: Option<String>,
 }
 
@@ -76,12 +77,14 @@ impl Settings {
         if approvers.is_empty() {
             approvers = allowed.clone();
         }
-        let level = env_var("DISCORD_LEVEL").unwrap_or_else(|| "quick".into());
-        if request::profile(&level).is_none() {
-            return Err(format!("DISCORD_LEVEL must be quick, deep or critical, not {level:?}"));
-        }
+        // DISCORD_LEVEL (quick, deep or critical) is the name from before the thinking levels became efforts.
+        let (name, value) = match env_var("DISCORD_EFFORT") {
+            Some(value) => ("DISCORD_EFFORT", value),
+            None => ("DISCORD_LEVEL", env_var("DISCORD_LEVEL").unwrap_or_default()),
+        };
+        let effort = request::parse_effort(&value).ok_or_else(|| format!("{name} must be auto, low, medium or high, not {value:?}"))?;
         let public_url = env_var("JAMMY_PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned());
-        Ok(Some(Self { token, allowed, approvers, channels: ids("DISCORD_CHANNELS")?, level, public_url }))
+        Ok(Some(Self { token, allowed, approvers, channels: ids("DISCORD_CHANNELS")?, effort, public_url }))
     }
 }
 
@@ -298,7 +301,7 @@ fn parse_custom_id(id: &str) -> Option<(&str, &str, &str)> {
 /// Appends a Discord message to its channel's chat (making the chat on the first message, or after `!new`) with an
 /// empty assistant message waiting for reply `reply_id`. Returns the workspace request for that reply, built the way
 /// the page's replies are ([`request::build`]), marked as coming from Discord, and the chat and message it answers.
-pub fn add_turn(conn: &mut Connection, channel: &str, text: &str, author: &str, reply_id: &str, level: &str) -> Result<(Value, (String, String)), String> {
+pub fn add_turn(conn: &mut Connection, channel: &str, text: &str, author: &str, reply_id: &str, effort: Option<&str>) -> Result<(Value, (String, String)), String> {
     let linked: Option<String> = conn
         .query_row("SELECT chat_id FROM discord_links WHERE channel_id = ?1", [channel], |r| r.get(0))
         .optional()
@@ -314,7 +317,7 @@ pub fn add_turn(conn: &mut Connection, channel: &str, text: &str, author: &str, 
         params![channel, chat_id],
     )
     .map_err(|e| e.to_string())?;
-    let mut body = request::build(conn, &chat_id, &message_id, level, None, None)?;
+    let mut body = request::build(conn, &chat_id, &message_id, None, effort)?;
     body["channel"] = json!("discord");
     Ok((body, (chat_id, message_id)))
 }
@@ -420,8 +423,8 @@ impl EventHandler for Bot {
             return;
         }
         let store = self.store.clone();
-        let (key, author, id, level) = (channel.to_string(), msg.author.name.clone(), reply_id.clone(), self.settings.level.clone());
-        let built = tokio::task::spawn_blocking(move || add_turn(&mut store.conn(), &key, &text, &author, &id, &level)).await;
+        let (key, author, id, effort) = (channel.to_string(), msg.author.name.clone(), reply_id.clone(), self.settings.effort);
+        let built = tokio::task::spawn_blocking(move || add_turn(&mut store.conn(), &key, &text, &author, &id, effort)).await;
         let started = match built {
             Ok(Ok((body, target))) => launch(&self.replies, self.outputs.clone(), self.workspace.clone(), reply_id.clone(), body, Some(target))
                 .map_err(|status| format!("Jammy couldn't start the reply ({status})."))
