@@ -25,7 +25,7 @@ fn store_fixture() -> (Store, Value) {
 #[test]
 fn the_server_builds_the_same_request_as_the_page_did() {
     let (store, fixture) = store_fixture();
-    let body = build(&store.conn(), "c1", "a3", fixture["level"].as_str().unwrap(), Some("gpt-x"), None).unwrap();
+    let body = build(&store.conn(), "c1", "a3", Some("gpt-x"), parse_effort(fixture["level"].as_str().unwrap()).unwrap()).unwrap();
     let expected: Value = serde_json::from_str(EXPECTED).unwrap();
     assert_eq!(body["messages"], expected);
     assert_eq!(body["reasoning_effort"], "medium");
@@ -36,34 +36,35 @@ fn the_server_builds_the_same_request_as_the_page_did() {
 }
 
 #[test]
-fn the_effort_follows_the_level_unless_the_person_picked_one() {
-    assert_eq!([effort("quick", None), effort("deep", None), effort("critical", None)], ["low", "medium", "high"]);
-    assert_eq!(effort("quick", Some("high")), "high");
-    assert_eq!(effort("critical", Some("low")), "low");
-    // Anything else is ignored, including values the models don't accept.
-    assert_eq!(effort("deep", Some("ultra")), "medium");
-    assert_eq!(effort("nonsense", None), "low");
+fn auto_effort_is_medium_with_no_prompt_line_and_old_levels_still_read() {
+    assert_eq!(effort(None), (AUTO_EFFORT, None));
+    assert_eq!(effort(Some("high")).0, "high");
+    // Anything else is Auto, including values the models don't accept.
+    assert_eq!(effort(Some("ultra")), ("medium", None));
+    assert_eq!(["quick", "deep", "critical"].map(parse_effort), [Some(Some("low")), Some(Some("medium")), Some(Some("high"))]);
+    assert_eq!(["auto", "", " High "].map(parse_effort), [Some(None), Some(None), Some(Some("high"))]);
+    assert_eq!(parse_effort("max"), None);
     let (store, _) = store_fixture();
-    let body = build(&store.conn(), "c1", "a3", "quick", None, Some("medium")).unwrap();
-    assert_eq!(body["reasoning_effort"], "medium");
-    assert!(body["messages"][0]["content"].as_str().unwrap().contains("Thinking profile: Quick."));
+    let system = |effort| build(&store.conn(), "c1", "a3", None, effort).unwrap()["messages"][0]["content"].as_str().unwrap().to_owned();
+    assert!(system(Some("low")).contains("Effort: low."));
+    assert!(!system(None).contains("Effort:"));
 }
 
 #[test]
 fn a_reply_needs_its_chat_and_message_saved_and_its_attachments_present() {
     let (store, _) = store_fixture();
-    assert!(build(&store.conn(), "nope", "a3", "quick", None, None).unwrap_err().contains("isn't saved"));
-    assert!(build(&store.conn(), "c1", "u4", "quick", None, None).unwrap_err().contains("isn't saved"));
-    let body = build(&store.conn(), "c1", "a3", "quick", Some("  "), None).unwrap();
+    assert!(build(&store.conn(), "nope", "a3", None, None).unwrap_err().contains("isn't saved"));
+    assert!(build(&store.conn(), "c1", "u4", None, None).unwrap_err().contains("isn't saved"));
+    let body = build(&store.conn(), "c1", "a3", Some("  "), None).unwrap();
     assert!(body.get("model").is_none());
-    assert_eq!(body["reasoning_effort"], "low");
+    assert_eq!(body["reasoning_effort"], "medium");
 
     // A file in the last turn that the server lost stops the reply; an older one is just left out.
     store.conn().execute("DELETE FROM attachments WHERE id = 'cccccccccccccccccccccccccccccccc'", []).unwrap();
-    let body = build(&store.conn(), "c1", "a3", "quick", None, None).unwrap();
+    let body = build(&store.conn(), "c1", "a3", None, None).unwrap();
     assert_eq!(body["messages"][1]["content"], "[Text attachment: \"old.txt\"]\n\nKeep this for later.");
     store.conn().execute("DELETE FROM attachments WHERE id = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'", []).unwrap();
-    assert!(build(&store.conn(), "c1", "a3", "quick", None, None).unwrap_err().contains("missing from the server"));
+    assert!(build(&store.conn(), "c1", "a3", None, None).unwrap_err().contains("missing from the server"));
 }
 
 #[test]
@@ -130,8 +131,8 @@ fn the_persona_defaults_until_saved_and_old_defaults_are_replaced() {
     Persona::from_value(&old).save(&store.conn()).unwrap();
     let saved = Persona::load(&store.conn()).unwrap().unwrap();
     assert_eq!(saved, Persona { on: false, prompt: DEFAULT_PERSONA.into(), name: "Sam".into() });
-    assert!(!saved.system("quick").contains("Sam"));
-    assert!(saved.system("quick").starts_with("Thinking profile: Quick."));
+    assert!(!saved.system(Some("low")).contains("Sam"));
+    assert!(saved.system(Some("low")).starts_with("Effort: low."));
 }
 
 #[rocket::async_test]
@@ -176,20 +177,28 @@ fn a_chat_is_routed_on_its_first_reply_and_keeps_the_route() {
 
     // The first reply asks the workspace to route; a picked model skips the router.
     save("c1", vec![user("u1"), reply("a1", json!({}))]);
-    let body = build(&store.conn(), "c1", "a1", "quick", None, None).unwrap();
+    let body = build(&store.conn(), "c1", "a1", None, None).unwrap();
     assert_eq!((body["route"].clone(), body.get("model")), (json!(true), None));
-    let body = build(&store.conn(), "c1", "a1", "quick", Some("kimi-k2"), None).unwrap();
+    let body = build(&store.conn(), "c1", "a1", Some("kimi-k2"), None).unwrap();
     assert_eq!((body.get("route"), body["model"].clone()), (None, json!("kimi-k2")));
 
     // Later replies use the route the first one got, and a picked model still wins.
     let routed = json!({ "routed": { "model": "opencode-go/glm-5.3", "route": "private" } });
     save("c2", vec![user("u1"), reply("a1", routed), user("u2"), reply("a2", json!({}))]);
-    let body = build(&store.conn(), "c2", "a2", "quick", None, None).unwrap();
+    let body = build(&store.conn(), "c2", "a2", None, None).unwrap();
     assert_eq!((body.get("route"), body["model"].clone()), (None, json!("opencode-go/glm-5.3")));
-    assert_eq!(build(&store.conn(), "c2", "a2", "quick", Some("kimi-k2"), None).unwrap()["model"], "kimi-k2");
+    assert_eq!(build(&store.conn(), "c2", "a2", Some("kimi-k2"), None).unwrap()["model"], "kimi-k2");
+
+    // On Auto the router's effort for the chat is used; a picked effort wins, and the workspace is told which it is.
+    let routed = json!({ "routed": { "model": "m", "route": "hard", "effort": "high" } });
+    save("c4", vec![user("u1"), reply("a1", routed), user("u2"), reply("a2", json!({}))]);
+    let auto = build(&store.conn(), "c4", "a2", None, None).unwrap();
+    assert_eq!((auto["reasoning_effort"].clone(), auto["effort_auto"].clone()), (json!("high"), json!(true)));
+    let picked = build(&store.conn(), "c4", "a2", None, Some("low")).unwrap();
+    assert_eq!((picked["reasoning_effort"].clone(), picked.get("effort_auto")), (json!("low"), None));
 
     // A chat whose first reply had no route (routing was off, or a model was picked) stays on MODEL_NAME.
     save("c3", vec![user("u1"), reply("a1", json!({})), user("u2"), reply("a2", json!({}))]);
-    let body = build(&store.conn(), "c3", "a2", "quick", None, None).unwrap();
+    let body = build(&store.conn(), "c3", "a2", None, None).unwrap();
     assert_eq!((body.get("route"), body.get("model")), (None, None));
 }

@@ -5,7 +5,7 @@ The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has on
 
 | Event | JSON fields | Meaning |
 | --- | --- | --- |
-| `route` | `route`, `model`, optional `error` | Sent first when the server asked for auto routing (`route: true` on the chat's first reply) and the router is on. `model` answers this chat from now on; `route` is the route's name, or null when the router failed and `MODEL_NAME` answers (then `error` says why). The server keeps it on the reply as `routed` and sends that model for the chat's later replies. |
+| `route` | `route`, `model`, optional `error` and `effort` | Sent first when the server asked for auto routing (`route: true` on the chat's first reply) and the router is on. `model` answers this chat from now on; `route` is the route's name, or null when the router failed and `MODEL_NAME` answers (then `error` says why). The server keeps it on the reply as `routed` and sends that model for the chat's later replies. `effort` (low, medium or high) is the router's pick, sent only when the request had `effort_auto`; the server keeps it and uses it while effort stays on Auto. |
 | `text` | `delta` | Text to append to the reply. |
 | `reasoning` | `delta` | Text to append to the thinking panel. |
 | `tool.start` | `id`, `tool`, `emoji`, `label`, `args` | A tool call. The short label is ready for display and arguments are an object. |
@@ -28,10 +28,11 @@ available, a successful `done` record includes the file manifest in `outputs`. A
 `code` and `message`.
 
 The page starts a reply with `POST /api/reply` (header `X-Jammy-Reply`, a fresh 32-hex id), sending
-`{chat_id, message_id, level, model?, effort?}`: the stored chat, the assistant message that waits for the reply (the
-message carries the same id in `reply`), the thinking level, an optional model and an optional reasoning `effort`
-(`low`, `medium` or `high`; without it the level decides: Quick low, Balanced medium, Smart high). The server sends the
-effort to the workspace as `reasoning_effort`, and the workspace sends it to the proxy as is. The page saves the chat first; the server
+`{chat_id, message_id, model?, effort?}`: the stored chat, the assistant message that waits for the reply (the
+message carries the same id in `reply`), an optional model and an optional reasoning `effort` (`low`, `medium` or
+`high`; without it effort is Auto). Older pages send `level` (`quick`, `deep` or `critical`), read as low, medium and
+high. On Auto the server sends `effort_auto: true` and the router's effort for the chat (`routed.effort`), or medium.
+The server sends the effort to the workspace as `reasoning_effort`, and the workspace sends it to the proxy as is. The page saves the chat first; the server
 builds the model request from it (`server/src/request.rs`) and answers 409 with an `error` if the chat or message
 isn't stored or an attachment of the last turn is missing. When the reply ends, the server waits 15 seconds for the page to save the finished
 message; if the stored message still carries the reply's id after that, the server rebuilds the message from the replay
@@ -83,7 +84,7 @@ A completed command can have `reply_pending: true` while Jammy writes its update
 
 Jobs are stored by the `jammy` server (SQLite, `JAMMY_DATA_DIR/jammy.db`) and run by its scheduler. A job is a name, a
 five-field cron `schedule`, a `timezone` (an IANA name; `JAMMY_TIMEZONE` or `TZ` when omitted), a `prompt`, a thinking
-`level` (`quick`, `deep` or `critical`) and optional `once` and `enabled` flags.
+`effort` (`auto`, `low`, `medium` or `high`; the older `level` names quick, deep and critical still work) and optional `once` and `enabled` flags.
 
 A run sends the prompt to the workspace's `POST /reply` like any reply, with `"job": true` in the request. The sidecar
 leaves out the job tools for a request like that, so a job can't create jobs. The server reads the same events as the
@@ -96,7 +97,7 @@ The page uses `/api/jobs`; the agent's tools use the same routes at `/internal/j
 | Route | Meaning |
 | --- | --- |
 | `GET /jobs` | `{timezone, jobs: [...]}`. Times are unix seconds; each job has `next_run`, `last_run`, `last_status`, `last_run_id` and `running`. |
-| `POST /jobs` | Create a job from `name`, `schedule`, `prompt` and optional `timezone`, `level`, `once`, `enabled`. 201 with the job, or 400 `{error}` saying what to fix. |
+| `POST /jobs` | Create a job from `name`, `schedule`, `prompt` and optional `timezone`, `effort`, `once`, `enabled`. 201 with the job, or 400 `{error}` saying what to fix. |
 | `PATCH /jobs/<id>` | Change any of those fields. |
 | `DELETE /jobs/<id>` | Delete the job, its runs, and stop a run in progress. |
 | `POST /jobs/<id>/run` | Run now. 202 `{run_id}`, or 409 if it is already running. |

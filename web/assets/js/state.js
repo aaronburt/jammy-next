@@ -2,8 +2,8 @@ import { store } from "./storage.js";
 import { saveChats } from "./sync.js";
 
 export let settings = Object.assign({
-  model: "", effort: "", // effort: "" follows the thinking level, or low / medium / high
-  persona: true, prompt: "", name: "", aiGreet: true, aiFollow: true, thinkView: "auto", mood: "quick", flavour: "raspberry",
+  model: "", effort: "", // effort: "" is Auto, or low / medium / high
+  persona: true, prompt: "", name: "", aiGreet: true, aiFollow: true, thinkView: "auto", flavour: "raspberry",
 }, store.get("settings", {}));
 export const persist = () => store.set("settings", settings);
 const REMOVED_SETTINGS = ["endpoint", "key", "demo", "_ok"];

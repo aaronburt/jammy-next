@@ -7,7 +7,7 @@ fn settings() -> Settings {
         allowed: HashSet::from([1, 2]),
         approvers: HashSet::from([1]),
         channels: HashSet::from([100]),
-        level: "quick".into(),
+        effort: None,
         public_url: None,
     }
 }
@@ -26,7 +26,7 @@ fn only_allowed_users_are_answered_in_dms_listed_channels_their_threads_or_when_
 
 #[test]
 fn settings_need_an_allow_list_and_approvers_default_to_it() {
-    let vars = ["DISCORD_TOKEN", "DISCORD_ALLOWED_USERS", "DISCORD_APPROVERS", "DISCORD_CHANNELS", "DISCORD_LEVEL"];
+    let vars = ["DISCORD_TOKEN", "DISCORD_ALLOWED_USERS", "DISCORD_APPROVERS", "DISCORD_CHANNELS", "DISCORD_LEVEL", "DISCORD_EFFORT"];
     let clear = || vars.iter().for_each(|v| std::env::remove_var(v));
     clear();
     assert_eq!(Settings::from_env(), Ok(None));
@@ -40,8 +40,13 @@ fn settings_need_an_allow_list_and_approvers_default_to_it() {
     std::env::set_var("DISCORD_CHANNELS", "general");
     assert!(Settings::from_env().unwrap_err().contains("DISCORD_CHANNELS"));
     std::env::remove_var("DISCORD_CHANNELS");
-    std::env::set_var("DISCORD_LEVEL", "turbo");
-    assert!(Settings::from_env().unwrap_err().contains("DISCORD_LEVEL"));
+    assert_eq!(Settings::from_env().unwrap().unwrap().effort, None);
+    std::env::set_var("DISCORD_LEVEL", "critical");
+    assert_eq!(Settings::from_env().unwrap().unwrap().effort, Some("high"));
+    std::env::set_var("DISCORD_EFFORT", "low");
+    assert_eq!(Settings::from_env().unwrap().unwrap().effort, Some("low"));
+    std::env::set_var("DISCORD_EFFORT", "turbo");
+    assert!(Settings::from_env().unwrap_err().contains("DISCORD_EFFORT"));
     clear();
 }
 
@@ -156,10 +161,10 @@ fn button_ids_carry_the_reply_and_the_request() {
 fn each_channel_is_one_discord_chat_until_new_is_sent() {
     let store = Store::memory();
     let mut conn = store.conn();
-    let (first, target) = add_turn(&mut conn, "100", "What's on the NAS?", "aaron", "r1", "quick").unwrap();
+    let (first, target) = add_turn(&mut conn, "100", "What's on the NAS?", "aaron", "r1", None).unwrap();
     assert_eq!((first["chat_id"].as_str(), first["message_id"].as_str()), (Some(target.0.as_str()), Some(target.1.as_str())));
     assert_eq!(first["channel"], "discord");
-    assert_eq!(first["reasoning_effort"], "low");
+    assert_eq!(first["reasoning_effort"], "medium");
     let chat_id = first["chat_id"].as_str().unwrap().to_owned();
     let chat = chats::load(&conn, &chat_id).unwrap().unwrap();
     assert_eq!((chat["source"].as_str(), chat["title"].as_str()), (Some("discord"), Some("What's on the NAS?")));
@@ -174,15 +179,15 @@ fn each_channel_is_one_discord_chat_until_new_is_sent() {
         ("Checking.\n`💻 shell: ls /nas`\nTwo folders.".into(), serde_json::Map::new())
     })
     .unwrap();
-    let (second, _) = add_turn(&mut conn, "100", "And the second?", "aaron", "r2", "quick").unwrap();
+    let (second, _) = add_turn(&mut conn, "100", "And the second?", "aaron", "r2", None).unwrap();
     assert_eq!(second["chat_id"].as_str(), Some(chat_id.as_str()));
     let sent: Vec<_> = second["messages"].as_array().unwrap().iter().map(|m| (m["role"].as_str().unwrap(), m["content"].as_str().unwrap())).collect();
     assert_eq!(&sent[1..], &[("user", "What's on the NAS?"), ("assistant", "Checking.\n\nTwo folders."), ("user", "And the second?")]);
 
     unlink(&conn, "100").unwrap();
-    let (third, _) = add_turn(&mut conn, "100", "Fresh start", "aaron", "r3", "quick").unwrap();
+    let (third, _) = add_turn(&mut conn, "100", "Fresh start", "aaron", "r3", None).unwrap();
     assert_ne!(third["chat_id"].as_str(), Some(chat_id.as_str()));
     assert!(chats::load(&conn, &chat_id).unwrap().is_some(), "the old chat stays in History");
-    let (other, _) = add_turn(&mut conn, "200", "Hi", "aaron", "r4", "quick").unwrap();
+    let (other, _) = add_turn(&mut conn, "200", "Hi", "aaron", "r4", None).unwrap();
     assert_ne!(other["chat_id"], third["chat_id"]);
 }

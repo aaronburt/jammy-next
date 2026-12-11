@@ -1,6 +1,6 @@
-// The model picker and reasoning effort. Both live at the end of the Quick / Balanced / Smart pill: 🎛️ opens a menu
-// with the models the LiteLLM proxy lists (GET /api/models) and the effort. Auto effort follows the level (Quick low,
-// Balanced medium, Smart high). The choices are kept per device in `settings.model` ("" is the server default,
+// The model picker and reasoning effort. The model button in the composer opens a menu with the models the LiteLLM proxy lists
+// (GET /api/models) and the effort. With effort on Auto the router names one for the chat, and without a router (or
+// an answer from it) the server uses medium. The choices are kept per device in `settings.model` ("" is the server default,
 // MODEL_NAME in .env) and `settings.effort`, and the server sends them with each reply. Starred models (favourites) are
 // kept on the server, so every device shares them.
 //
@@ -13,12 +13,10 @@ import { active, persist, settings } from "./state.js";
 import { $ } from "./util.js";
 
 export const EFFORTS = ["low", "medium", "high"];
-const AUTO_EFFORT = { quick: "low", deep: "medium", critical: "high" };
-const LEVEL_NAMES = { quick: "Quick", deep: "Balanced", critical: "Smart" };
 const FILTER_FROM = 8;
 
 const button = $("modelBtn"), label = $("modelLabel"), menu = $("modelMenu"), list = $("modelList"), filter = $("modelFilter");
-const more = $("modelMore"), note = $("modelNote"), efforts = $("efforts"), effortNote = $("effortNote");
+const more = $("modelMore"), note = $("modelNote"), efforts = $("efforts");
 let info = null, loading = null, problem = "";
 
 const shortName = (name) => name.split("/").pop();
@@ -68,20 +66,23 @@ function automatic() {
   return { label: shortName(routed.model), detail: `this chat: ${shortName(routed.model)} (${routed.route})`, title: `${routed.model}, picked by the router as ${routed.route} for this chat` };
 }
 
+// What Auto effort means for the open chat: the router's pick if it made one, else medium.
+function autoEffort(routed) {
+  if (typeof routed?.effort === "string") return `Auto (${routed.effort}, picked by the router)`;
+  return info?.router && !routed ? "Auto (the router picks)" : "Auto (medium)";
+}
+
 export function renderModelPicker() {
-  const effort = chosenEffort(), level = LEVEL_NAMES[settings.mood] ? settings.mood : "quick";
+  const effort = chosenEffort(), routed = chatRoute();
   const model = settings.model || "";
   const auto = automatic();
   const parts = [model ? shortName(model) : auto.label, effort ? effort[0].toUpperCase() + effort.slice(1) : ""].filter(Boolean);
   label.textContent = parts.join(" · ");
   button.classList.toggle("custom", parts.length > 0);
-  const title = `Model: ${model || auto.title}. Reasoning effort: ${effort || `Auto (${AUTO_EFFORT[level]} for ${LEVEL_NAMES[level]})`}.`;
+  const title = `Model: ${model || auto.title}. Reasoning effort: ${effort || autoEffort(routed)}.`;
   button.title = title;
   button.setAttribute("aria-label", "Choose model and reasoning effort. " + title);
   efforts.querySelectorAll(".effort").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.e === effort)));
-  effortNote.textContent = effort
-    ? `Every level uses ${effort}. Models that can't reason ignore it.`
-    : `Follows the level: Quick is low, Balanced medium, Smart high. Now ${AUTO_EFFORT[level]}.`;
   if (!menu.hidden) renderList();
 }
 

@@ -73,7 +73,7 @@ class Scheduler:
         @agent.tool
         async def schedule_job(
             ctx: RunContext[Any], name: str, schedule: str, prompt: str, timezone: str = "", once: bool = False,
-            level: Literal["quick", "deep", "critical"] = "quick",
+            effort: Literal["auto", "low", "medium", "high"] = "auto",
         ) -> str:
             """Schedule a prompt to run later or on a repeating schedule, as a new unattended conversation.
 
@@ -85,9 +85,9 @@ class Scheduler:
                 prompt: Everything the job needs, written as if to a fresh conversation that cannot ask questions. It does not see this chat, but memory notes still apply.
                 timezone: An IANA zone such as 'Europe/London'. Leave empty for Jammy's own time zone, which is the zone to assume when the user names none.
                 once: True to run a single time and then switch itself off.
-                level: How hard the job should think.
+                effort: How hard the job should think. Leave it on auto unless the user asks.
             """
-            body: dict[str, Any] = {"name": name, "schedule": schedule, "prompt": prompt, "once": once, "level": level}
+            body: dict[str, Any] = {"name": name, "schedule": schedule, "prompt": prompt, "once": once, "effort": effort}
             try:
                 await guarded(ctx, "schedule_job", f"{name} ({schedule})", body)
             except ToolRefused as e:

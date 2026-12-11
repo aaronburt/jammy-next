@@ -1,4 +1,4 @@
-//! Builds the model request for a reply from a stored chat: the system prompt (persona, thinking profile, question
+//! Builds the model request for a reply from a stored chat: the system prompt (persona, effort line, question
 //! cards), the earlier turns as text, attachments as parts and `@` chat transcripts. The page used to do this in
 //! `reply.js`; the server does it now so scheduled jobs and other places with no page can build the same request.
 
@@ -27,24 +27,38 @@ const STEER_NOTE: &str = "[I sent this while you were still working, so I interr
 const ATTACHMENT_BUDGET: f64 = 12.0 * 1024.0 * 1024.0;
 const PROMPT_REF_KINDS: &[&str] = &["chat", "image", "file", "upload", "quote"];
 
-/// The thinking profile line for a level and the reasoning effort that goes with it.
-pub fn profile(level: &str) -> Option<(&'static str, &'static str)> {
-    Some(match level {
-        "quick" => ("Thinking profile: Quick. Answer directly and briefly. Skip preamble and caveats unless they change the answer.", "low"),
-        "deep" => ("Thinking profile: Balanced. Reason step by step before answering. Consider edge cases and say what you're unsure about.", "medium"),
-        "critical" => ("Thinking profile: Smart. Think as hard as you can. Question assumptions and look for failure modes and counterarguments. Before you answer, check your work: re-verify every fact, calculation, command and line of code, test your conclusion against the strongest objection, and fix anything that doesn't hold up. Be honest about weak spots and anything you couldn't verify.", "high"),
+/// The reasoning efforts a reply can ask for; LiteLLM drops the setting for models it knows can't reason.
+pub const EFFORTS: &[&str] = &["low", "medium", "high"];
+/// The effort sent when the person leaves effort on Auto.
+pub const AUTO_EFFORT: &str = "medium";
+
+/// Reads an effort: `low`, `medium` or `high`, or `auto` (or empty) for `Some(None)`. The thinking levels that came
+/// before (`quick`, `deep`, `critical`) still read as low, medium and high, so old jobs, settings and callers keep
+/// working. `None` when it is none of these.
+pub fn parse_effort(value: &str) -> Option<Option<&'static str>> {
+    Some(match value.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => None,
+        "low" | "quick" => Some("low"),
+        "medium" | "deep" => Some("medium"),
+        "high" | "critical" => Some("high"),
         _ => return None,
     })
 }
 
-/// The reasoning efforts a reply can ask for; LiteLLM drops the setting for models it knows can't reason.
-pub const EFFORTS: &[&str] = &["low", "medium", "high"];
+/// The system prompt line for an effort the person picked. Auto adds none.
+fn effort_line(effort: Option<&str>) -> Option<&'static str> {
+    Some(match effort? {
+        "low" => "Effort: low. Answer directly and briefly. Skip preamble and caveats unless they change the answer.",
+        "medium" => "Effort: medium. Reason step by step before answering. Consider edge cases and say what you're unsure about.",
+        "high" => "Effort: high. Think as hard as you can. Question assumptions and look for failure modes and counterarguments. Before you answer, check your work: re-verify every fact, calculation, command and line of code, test your conclusion against the strongest objection, and fix anything that doesn't hold up. Be honest about weak spots and anything you couldn't verify.",
+        _ => return None,
+    })
+}
 
-/// The reasoning effort for a reply: the one the person picked, or the one that goes with the thinking level.
-pub fn effort(level: &str, chosen: Option<&str>) -> &'static str {
-    chosen
-        .and_then(|c| EFFORTS.iter().find(|e| **e == c).copied())
-        .unwrap_or_else(|| profile(level).map_or("low", |p| p.1))
+/// The `reasoning_effort` to send, and the system prompt line that goes with it.
+pub fn effort(chosen: Option<&str>) -> (&'static str, Option<&'static str>) {
+    let picked = chosen.and_then(|c| EFFORTS.iter().find(|e| **e == c).copied());
+    (picked.unwrap_or(AUTO_EFFORT), effort_line(picked))
 }
 
 /// Settings → Personality, kept on the server so every device and every reply uses the same persona.
@@ -94,12 +108,12 @@ impl Persona {
         Ok(())
     }
 
-    fn system(&self, level: &str) -> String {
+    fn system(&self, effort: Option<&str>) -> String {
         let mut sys = if self.on { self.prompt.trim().to_owned() } else { String::new() };
         if !sys.is_empty() && !self.name.is_empty() {
             sys.push_str(&format!("\nThe person you're talking to is called {}.", self.name));
         }
-        if let Some((line, _)) = profile(level) {
+        if let Some(line) = effort_line(effort) {
             if !sys.is_empty() {
                 sys.push('\n');
             }
@@ -114,8 +128,8 @@ impl Persona {
 
 /// The full `/reply` body for the assistant message `message_id` of a stored chat: every message before it is the
 /// history. Errors are written for the person.
-/// `effort` is the person's reasoning-effort pick; `None` follows the level.
-pub fn build(conn: &Connection, chat_id: &str, message_id: &str, level: &str, model: Option<&str>, effort: Option<&str>) -> Result<Value, String> {
+/// `effort` is the person's reasoning-effort pick (`low`, `medium` or `high`); `None` is Auto.
+pub fn build(conn: &Connection, chat_id: &str, message_id: &str, model: Option<&str>, effort: Option<&str>) -> Result<Value, String> {
     let chat = chats::load(conn, chat_id).map_err(|e| format!("The chat database failed: {e}"))?.ok_or("This chat isn't saved on the server yet.")?;
     let messages = chat["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
     let at = messages
@@ -124,15 +138,19 @@ pub fn build(conn: &Connection, chat_id: &str, message_id: &str, level: &str, mo
         .ok_or("This reply's message isn't saved on the server yet.")?;
     let persona = Persona::load(conn).map_err(|e| format!("The settings database failed: {e}"))?.unwrap_or_default();
     let read = |key: &str| chats::get_attachment(conn, key);
-    let mut out = vec![json!({ "role": "system", "content": persona.system(level) })];
+    let mut out = vec![json!({ "role": "system", "content": persona.system(effort) })];
     out.extend(history(&messages[..at], read)?);
     let mut body = json!({
         "chat_id": chat_id,
         "message_id": message_id,
         "messages": out,
         "stream": true,
-        "reasoning_effort": self::effort(level, effort),
+        "reasoning_effort": self::effort(effort.or_else(|| routed_effort(&messages[..at]))).0,
     });
+    if effort.is_none() {
+        // Auto: on a routed first reply the router names the effort, and later replies keep it (see `routed_effort`).
+        body["effort_auto"] = json!(true);
+    }
     if let Some(model) = model.map(str::trim).filter(|m| !m.is_empty()) {
         body["model"] = json!(model);
     } else if let Some(routed) = routed_model(&messages[..at]) {
@@ -153,6 +171,15 @@ fn routed_model(earlier: &[Value]) -> Option<&str> {
         .rev()
         .filter(|m| m["role"] == "assistant")
         .find_map(|m| m["routed"]["model"].as_str().map(str::trim).filter(|m| !m.is_empty() && m.len() <= 200))
+}
+
+/// The effort the router named for this chat (`routed.effort`), used while the person leaves effort on Auto.
+fn routed_effort(earlier: &[Value]) -> Option<&'static str> {
+    earlier
+        .iter()
+        .rev()
+        .filter(|m| m["role"] == "assistant")
+        .find_map(|m| m["routed"]["effort"].as_str().and_then(|e| EFFORTS.iter().find(|x| **x == e).copied()))
 }
 
 /// How many earlier messages of a job's chat (two per run) go with the next run.

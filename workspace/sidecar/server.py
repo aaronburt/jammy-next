@@ -167,19 +167,24 @@ def create_app(backend: Any = None) -> Starlette:
 
             async def produce() -> None:
                 try:
-                    model_name = body.get("model")
+                    model_name, reply_settings = body.get("model"), settings
                     if routing:
                         asker = risk_asker(backend.model(routing.model), helper_settings, routing_instructions(routing.routes))
-                        route, why = await routing.choose(body["messages"], asker)
+                        route, why, effort = await routing.choose(body["messages"], asker)
+                        # `effort_auto`: the person left effort on Auto, so the router's effort is used.
+                        picked = effort if body.get("effort_auto") is True else None
+                        if picked:
+                            reply_settings = model_settings(body.get("chat_id"), picked)
+                        extra = {"effort": picked} if picked else {}
                         if route:
                             model_name = route.model
-                            await queue.put(sse("route", route=route.name, model=route.model))
+                            await queue.put(sse("route", route=route.name, model=route.model, **extra))
                         else:
                             print(f"jammy-workspace: no route, using MODEL_NAME: {why}", file=sys.stderr)
-                            await queue.put(sse("route", route=None, model=backend.model_name, error=why))
+                            await queue.put(sse("route", route=None, model=backend.model_name, error=why, **extra))
                     agent = build_agent(backend.model(model_name), jobs=jobs, browser=browser, scheduler=scheduler, web=Web.from_env())
                     async for frame in stream_reply(
-                        agent, backend.memory, body["messages"], settings, scheduler is not None, make_gate, servers, make_tool_gate,
+                        agent, backend.memory, body["messages"], reply_settings, scheduler is not None, make_gate, servers, make_tool_gate,
                         compaction, channel="discord" if discord else None, make_guard=make_guard,
                     ):
                         await queue.put(frame)

@@ -10,7 +10,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from starlette.testclient import TestClient
 
 from sidecar.memory import Memory
-from sidecar.router import Route, Router, first_message, instructions, parse_routes, pick
+from sidecar.router import Route, Router, first_message, instructions, parse_routes, pick, pick_effort
 from sidecar.server import create_app
 
 from .test_agent import TOKEN, frames, scripted
@@ -64,6 +64,7 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(pick("Route: Private.", routes).name, "private")
         self.assertIsNone(pick("I can't decide", routes))
         self.assertIsNone(pick("", routes))
+        self.assertEqual([pick_effort(a) for a in ("code high", "general, Low.", "hard")], ["high", "low", None])
 
     def test_the_instructions_list_the_routes_in_order(self):
         text = instructions(parse_routes("private=a, my_work=b, general=c"))
@@ -114,6 +115,18 @@ class ReplyTests(unittest.TestCase):
         self.assertEqual(backend.seen[0][1].model_settings["openai_reasoning_effort"], "high")
         self.assertIn("my blood test results", str(backend.asked[0][0]))
         self.assertIn("- private:", str(backend.asked[0][0]))
+
+    def test_on_auto_effort_the_router_picks_the_effort(self):
+        backend = RoutingBackend(self.memory, "private high")
+        events = self.reply(backend, route=True, effort_auto=True, reasoning_effort="medium")
+        self.assertEqual(events[0], ("route", {"route": "private", "model": "opencode-go/glm-5.3", "effort": "high"}))
+        self.assertEqual(backend.seen[0][1].model_settings["openai_reasoning_effort"], "high")
+        # Without an effort from the router, or when the person picked one, the request's effort stays.
+        for answer, extra in (("private", {"effort_auto": True}), ("private low", {})):
+            backend = RoutingBackend(self.memory, answer)
+            events = self.reply(backend, route=True, **extra)
+            self.assertNotIn("effort", events[0][1])
+            self.assertEqual(backend.seen[0][1].model_settings["openai_reasoning_effort"], "high")
 
     def test_a_failed_router_falls_back_to_model_name(self):
         for answer in (RuntimeError("provider down"), "dunno"):

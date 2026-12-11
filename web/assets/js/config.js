@@ -1,5 +1,5 @@
 export const STEP_MARK = "\u2063";
-export const LEVEL_LABELS = { quick: "Quick", deep: "Balanced", critical: "Smart" };
+export const EFFORT_LABELS = { auto: "Auto", low: "Low", medium: "Medium", high: "High" };
 export const QUESTION_FENCE = "\x60\x60\x60jammy-question";
 export const STARTERS = [
   ["💻", "Check my system", "What's using the most disk space on this machine?"],

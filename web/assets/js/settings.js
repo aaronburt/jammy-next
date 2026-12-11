@@ -41,7 +41,6 @@ document.addEventListener("visibilitychange", () => {
 scrim.onclick = () => { closeSettings(); closeNav(); syncScrim(); };
 $("homeBtn").onclick = () => { open(null); closeNav(); input.focus(); };
 $("search").addEventListener("input", (e) => { state.query = e.target.value; renderHistory(); });
-$("moods").addEventListener("click", (e) => { const b = e.target.closest(".mood"); if (!b) return; settings.mood = b.dataset.m; persist(); renderChrome(); input.focus(); });
 $("themeBtn").onclick = () => { state.theme = { system: "light", light: "dark", dark: "system" }[state.theme]; store.set("theme", state.theme); renderChrome(); };
 addEventListener("resize", () => { renderChrome(); syncScrim(); });
 document.addEventListener("keydown", (e) => {

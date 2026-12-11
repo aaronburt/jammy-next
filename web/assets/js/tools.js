@@ -1,14 +1,13 @@
 import { newConv } from "./chats.js";
 import { complete } from "./backend.js";
-import { LEVEL_LABELS } from "./config.js";
+import { EFFORT_LABELS } from "./config.js";
 import { input } from "./dom.js";
 import { draft, isAttachment } from "./drafts.js";
 import { renderEmpty } from "./greetings.js";
 import { open } from "./history.js";
 import { transcriptOf } from "./mentions.js";
-import { renderChrome } from "./render.js";
 import { chatText } from "./reply.js";
-import { active, activeReply, persist, replies, settings } from "./state.js";
+import { active, activeReply, replies, settings } from "./state.js";
 import { store } from "./storage.js";
 import { showJobs } from "./jobs.js";
 import { $, uid } from "./util.js";
@@ -58,8 +57,6 @@ function saveTasks(next) {
 }
 
 export function useTask(task) {
-  settings.mood = Object.hasOwn(LEVEL_LABELS, task.mood) ? task.mood : "quick";
-  persist(); renderChrome();
   if (workDialog.open) workDialog.close();
   setDraft(task.prompt, true);
 }
@@ -73,8 +70,7 @@ function savedTaskDialog() {
     const row = document.createElement("li");
     const use = actionButton(task.name, () => useTask(task));
     use.classList.add("task-use");
-    use.title = LEVEL_LABELS[task.mood];
-    const schedule = actionButton("Schedule…", () => { workDialog.close(); showJobs({ name: task.name, prompt: task.prompt, level: task.mood }); });
+    const schedule = actionButton("Schedule…", () => { workDialog.close(); showJobs({ name: task.name, prompt: task.prompt }); });
     schedule.setAttribute("aria-label", "Schedule task " + task.name);
     const remove = actionButton("Delete", () => {
       try { saveTasks(savedTasks.filter((t) => t.id !== task.id)); savedTaskDialog(); }
@@ -87,17 +83,13 @@ function savedTaskDialog() {
   form.className = "task-form";
   const name = document.createElement("input"); name.type = "text"; name.required = true; name.maxLength = 60;
   const prompt = document.createElement("textarea"); prompt.required = true; prompt.maxLength = 8000; prompt.value = input.value;
-  const level = document.createElement("select");
-  for (const [key, label] of Object.entries(LEVEL_LABELS)) level.add(new Option(label, key));
-  level.value = settings.mood;
   const submit = actionButton("Save task", null, true); submit.type = "submit";
-  form.append(workField("taskName", "Name", name), workField("taskPrompt", "Prompt", prompt),
-    workField("taskThinking", "Thinking level", level), submit);
+  form.append(workField("taskName", "Name", name), workField("taskPrompt", "Prompt", prompt), submit);
   form.onsubmit = (e) => {
     e.preventDefault();
     if (!name.value.trim() || !prompt.value.trim()) { status.textContent = "Enter a name and a prompt."; return; }
     try {
-      saveTasks([...savedTasks, { id: uid(), name: name.value.trim(), prompt: prompt.value.trim(), mood: level.value }]);
+      saveTasks([...savedTasks, { id: uid(), name: name.value.trim(), prompt: prompt.value.trim() }]);
       savedTaskDialog();
       [...workContent.querySelectorAll(".task-use")].at(-1)?.focus();
     } catch (err) { status.textContent = err.message; }
@@ -109,7 +101,7 @@ function savedTaskDialog() {
 function previewContext() {
   const attachments = draft().refs;
   openWork("Preview context");
-  workContent.appendChild(textElement("p", "Thinking level · " + LEVEL_LABELS[settings.mood]));
+  workContent.appendChild(textElement("p", "Reasoning effort · " + EFFORT_LABELS[settings.effort || "auto"]));
   if (!attachments.length) {
     workContent.appendChild(textElement("p", "There are no attachments on your next message."));
     return;
