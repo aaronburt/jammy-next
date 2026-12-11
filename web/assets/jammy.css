@@ -387,6 +387,10 @@ button { cursor: pointer; }
 .composer.file-drop .inner { outline: 2px dashed var(--accent); outline-offset: -3px; }
 .file-status { color: var(--err); font-size: 13px; overflow-wrap: anywhere; }
 .file-status:empty { display: none; }
+.cmd-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 4px 4px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.cmd-note[hidden] { display: none; }
+.cmd-note.err { color: var(--err); }
+.cmd-note button { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .composer-controls { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .moods { display: flex; min-width: 0; gap: 2px; background: var(--accent-soft); border-radius: 999px; padding: 3px; }
 .mood-label { display: inline-block; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width .22s ease, margin .22s ease, opacity .16s ease; }
@@ -668,6 +672,8 @@ button { cursor: pointer; }
 .mention .opt .t { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention .opt .d { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention .note { padding: 8px 10px; font-size: 13px; color: var(--muted); }
+.slash .opt .t { font-family: var(--f-mono); font-size: 13px; }
+.slash[hidden] { display: none; }
 
 .thought { align-self: flex-start; max-width: 100%; min-width: 0; }
 .thought.open { align-self: stretch; }

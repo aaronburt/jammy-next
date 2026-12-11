@@ -1,4 +1,5 @@
 import { newConv, titleFrom } from "./chats.js";
+import { handles, runTyped, slashOpen } from "./commands.js";
 import { composer, input, sendBtn } from "./dom.js";
 import { draft, messageText, moveDraft, refsBlocked, saveDrafts } from "./drafts.js";
 import { selectChat } from "./history.js";
@@ -20,13 +21,13 @@ export function updateSend() {
   if (reply && !text) { sendBtn.disabled = false; sendBtn.innerHTML = `<svg width="17" height="17"><use href="#i-stop"/></svg>`; sendBtn.setAttribute("aria-label", "Stop"); sendBtn.title = "Stop"; }
   else if (reply) { sendBtn.disabled = !has; sendBtn.innerHTML = `<svg width="19" height="19"><use href="#i-up"/></svg>`; sendBtn.setAttribute("aria-label", "Add message"); sendBtn.title = "Add to this reply. Ctrl+Enter steers now."; }
   else { sendBtn.disabled = !has; sendBtn.innerHTML = `<svg width="19" height="19"><use href="#i-up"/></svg>`; sendBtn.setAttribute("aria-label", "Send"); sendBtn.title = "Send"; }
-  input.placeholder = reply ? "Add another message…" : isPhone() ? "Ask Jammy anything…" : "Ask Jammy anything… (type @ to add an earlier chat)";
+  input.placeholder = reply ? "Add another message…" : isPhone() ? "Ask Jammy anything…" : "Ask Jammy anything… (type / for commands, @ for an earlier chat)";
 }
 export const autosize = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 220) + "px"; };
 $("stopReplyBtn").onclick = () => stop(activeReply());
 input.addEventListener("input", () => { draft().text = input.value; saveDrafts(); autosize(); updateSend(); });
 input.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.shiftKey || e.isComposing || (state.mention && state.mention.items.length)) return;
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing || (state.mention && state.mention.items.length) || slashOpen()) return;
   e.preventDefault();
   if (!activeReply()) { composer.requestSubmit(); return; }
   if (!messageText() || refsBlocked()) return;
@@ -34,6 +35,8 @@ input.addEventListener("keydown", (e) => {
 });
 composer.addEventListener("submit", (e) => {
   e.preventDefault(); const v = messageText();
+  // A slash command the page runs itself (see commands.js) is never sent, even during a reply.
+  if (handles(v)) { runTyped(v); return; }
   const blocked = refsBlocked();
   if (activeReply()) { if (v) { if (!blocked) enqueue(v, takeRefs()); } else stop(activeReply()); return; }
   if (v && !blocked) send(v, takeRefs());

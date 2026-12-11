@@ -3,6 +3,7 @@ extern crate rocket;
 
 mod auth;
 mod chats;
+mod commands;
 mod discord;
 mod handoff;
 mod jobs;

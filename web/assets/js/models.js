@@ -86,6 +86,33 @@ function autoEffort(routed) {
   return info?.router && !routed ? "Auto (the router picks)" : "Auto (medium)";
 }
 
+// For the /model and /effort commands. `pickModel` takes a full or short model name, or any part of one that only one
+// model has; "auto" or "default" goes back to the server default (and the router, when it is on). It says what
+// happened, or throws with why not.
+export async function pickModel(query) {
+  const q = query.trim().toLowerCase();
+  if (!q || q === "auto" || q === "default") {
+    settings.model = ""; persist(); renderModelPicker();
+    return info?.router ? "Model: Auto. The router picks one for each new chat." : `Model: the server default${info?.default ? ` (${shortName(info.default)})` : ""}.`;
+  }
+  await loadModels();
+  const models = [...new Set([info?.default, ...(info?.models || [])].filter(Boolean))];
+  if (!models.length) throw new Error(problem || "The proxy lists no models, so replies use the server default.");
+  const exact = models.filter((m) => m.toLowerCase() === q || shortName(m).toLowerCase() === q);
+  const found = exact.length ? exact : models.filter((m) => m.toLowerCase().includes(q));
+  if (!found.length) throw new Error(`No model matches “${query.trim()}”. Open the model menu to see them all.`);
+  if (found.length > 1) throw new Error(`${found.length} models match “${query.trim()}”: ${found.slice(0, 5).map(shortName).join(", ")}${found.length > 5 ? "…" : ""}. Type more of the name.`);
+  settings.model = found[0] === info?.default ? "" : found[0]; persist(); renderModelPicker();
+  return `Model: ${shortName(found[0])}.`;
+}
+export function modelNames() { return [...new Set([info?.default, ...(info?.models || [])].filter(Boolean))]; }
+export function pickEffort(value) {
+  const e = value.trim().toLowerCase();
+  if (e && e !== "auto" && !EFFORTS.includes(e)) throw new Error("Effort is auto, low, medium or high.");
+  settings.effort = e === "auto" ? "" : e; persist(); renderModelPicker();
+  return `Reasoning effort: ${e && e !== "auto" ? e : "Auto"}.`;
+}
+
 export function renderModelPicker() {
   const effort = chosenEffort(), routed = chatRoute();
   const model = settings.model || "";

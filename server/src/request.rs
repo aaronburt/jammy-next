@@ -3,6 +3,7 @@
 //! `reply.js`; the server does it now so scheduled jobs and other places with no page can build the same request.
 
 use super::chats;
+use super::commands;
 use super::jobs::{fail, reply, JsonResponse};
 use rocket::data::{Data, ToByteUnit};
 use rocket::http::Status;
@@ -218,7 +219,10 @@ pub fn history(messages: &[Value], read: impl Fn(&str) -> rusqlite::Result<Optio
             if steer {
                 noted = true;
             }
-            let text = format!("{}{note}{}{}", if in_user { "\n\n" } else { "" }, ref_prefix(m, &uploads), m["content"].as_str().unwrap_or_default());
+            // A slash command the agent carries out is sent as its instruction; the chat keeps what was typed.
+            let typed = m["content"].as_str().unwrap_or_default();
+            let said = commands::expand(typed);
+            let text = format!("{}{note}{}{}", if in_user { "\n\n" } else { "" }, ref_prefix(m, &uploads), said.as_deref().unwrap_or(typed));
             let images: Vec<Value> = refs(m)
                 .filter(|r| r["kind"] == "image")
                 .filter_map(|r| uploads.get(r["key"].as_str()?))

@@ -122,7 +122,7 @@ function previewContext() {
   workContent.appendChild(list);
 }
 
-async function freshSummary(c) {
+export async function freshSummary(c) {
   openWork("Start fresh with a summary");
   const status = textElement("p", "Writing a summary…"); status.setAttribute("role", "status");
   const text = document.createElement("textarea"); text.className = "summary-text"; text.maxLength = 12000;

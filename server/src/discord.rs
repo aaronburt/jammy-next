@@ -11,6 +11,7 @@
 //! Every request for approval becomes a card with Approve once / Deny buttons that only trusted users can press.
 
 use super::chats;
+use super::commands;
 use super::outputs::Outputs;
 use super::replies::{launch, Log, Replies};
 use super::request;
@@ -42,6 +43,84 @@ const ATTACH_LIMIT: u64 = 8 * 1024 * 1024;
 const ATTACH_MAX: usize = 10;
 const TITLE_CHARS: usize = 60;
 const NEW_CHAT: &str = "!new";
+/// The slash commands the bot answers itself; the agent's own (see [`commands::AGENT_COMMANDS`]) go to the agent.
+const OWN_COMMANDS: &[(&str, &str, &str)] = &[
+    ("new", "", "Start a new chat in this channel"),
+    ("why", "", "Why the last reply used its model and effort"),
+    ("help", "", "List the commands"),
+];
+/// The page's commands, which change the page or its settings, so the bot doesn't run them.
+const PAGE_COMMANDS: &[&str] = &["retry", "compact", "clear", "model", "effort", "mode", "files"];
+
+/// What the bot does with a message that starts with a slash.
+#[derive(Debug, PartialEq)]
+enum Command {
+    New,
+    Why,
+    Help,
+    PageOnly(String),
+}
+
+fn own_command(text: &str) -> Option<Command> {
+    if text == NEW_CHAT {
+        return Some(Command::New);
+    }
+    let (name, _) = commands::parse(text)?;
+    match name.as_str() {
+        "new" => Some(Command::New),
+        "why" => Some(Command::Why),
+        "help" => Some(Command::Help),
+        _ if PAGE_COMMANDS.contains(&name.as_str()) => Some(Command::PageOnly(name)),
+        _ => None,
+    }
+}
+
+fn help_text() -> String {
+    format!("**Commands**\n{}\n-# Anything else you type goes to Jammy as a message.", commands::help_lines(OWN_COMMANDS))
+}
+
+/// `/why`: the model, route and effort of the chat's latest reply that names its model, as the page's panel under
+/// the model label says them.
+pub fn why_text(chat: Option<&Value>) -> String {
+    let reply = chat
+        .and_then(|c| c["messages"].as_array())
+        .and_then(|m| m.iter().rev().find(|m| m["role"] == "assistant" && m["by"]["model"].as_str().is_some_and(|s| !s.is_empty())));
+    let Some(m) = reply else { return "There's no reply in this chat yet that says which model wrote it.".into() };
+    let mut lines = vec![format!("**Model** {}", m["by"]["model"].as_str().unwrap_or_default())];
+    let r = &m["routed"];
+    let reason = r["reason"].as_str().filter(|s| !s.is_empty()).map(|s| format!(" “{s}”")).unwrap_or_default();
+    let route = r["route"].as_str();
+    lines.push(if r["model"].as_str().is_none() {
+        "**Route** not routed: picked in the model menu, or auto routing was off for this chat.".into()
+    } else if route.is_none() {
+        match r["error"].as_str() {
+            Some(e) => format!("**Route** none, the server default. The router failed: {e}"),
+            None => "**Route** none, the server default.".into(),
+        }
+    } else if r["change"] == "up" {
+        format!("**Route** {}, moved up from {} by the last message.{reason}", route.unwrap_or_default(), r["from"].as_str().unwrap_or("the default"))
+    } else if r["change"] == "stay" {
+        format!("**Route** {}, kept. A chat only moves up.{reason}", route.unwrap_or_default())
+    } else {
+        format!("**Route** {}, picked from the first message.{reason}", route.unwrap_or_default())
+    });
+    let raised: Vec<&Value> = m["raised"].as_array().into_iter().flatten().filter(|x| x["to"].is_string()).collect();
+    for x in &raised {
+        let why = x["reason"].as_str().filter(|s| !s.is_empty()).map(|s| format!(" “{s}”")).unwrap_or_default();
+        lines.push(format!("**Effort** {} → {}, raised by Jammy.{why}", x["from"].as_str().unwrap_or("medium"), x["to"].as_str().unwrap_or_default()));
+    }
+    if raised.is_empty() {
+        if let Some(effort) = m["by"]["effort"].as_str() {
+            lines.push(format!("**Effort** {effort}{}", if r["effort"].is_string() { ", picked by the router." } else { "" }));
+        }
+    }
+    lines.join("\n")
+}
+
+fn linked_chat(conn: &Connection, channel: &str) -> Option<Value> {
+    let id: String = conn.query_row("SELECT chat_id FROM discord_links WHERE channel_id = ?1", [channel], |r| r.get(0)).optional().ok()??;
+    chats::load(conn, &id).ok().flatten()
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -402,11 +481,19 @@ impl EventHandler for Bot {
             return;
         }
         let say = |words: &str| CreateMessage::new().content(words).reference_message(&msg);
-        if text == NEW_CHAT {
+        if let Some(command) = own_command(&text) {
             let store = self.store.clone();
             let key = channel.to_string();
-            let _ = tokio::task::spawn_blocking(move || unlink(&store.conn(), &key)).await;
-            let _ = msg.channel_id.send_message(&ctx.http, say("Started a new chat. The old one stays in Jammy's History.")).await;
+            let answer = match command {
+                Command::New => {
+                    let _ = tokio::task::spawn_blocking(move || unlink(&store.conn(), &key)).await;
+                    "Started a new chat. The old one stays in Jammy's History.".to_owned()
+                }
+                Command::Why => tokio::task::spawn_blocking(move || why_text(linked_chat(&store.conn(), &key).as_ref())).await.unwrap_or_default(),
+                Command::Help => help_text(),
+                Command::PageOnly(name) => format!("`/{name}` works in the Jammy page only. Type `/help` for what works here."),
+            };
+            let _ = msg.channel_id.send_message(&ctx.http, say(&answer)).await;
             return;
         }
         if self.workspace.is_none() {

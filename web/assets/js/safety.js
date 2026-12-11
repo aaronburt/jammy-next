@@ -58,8 +58,8 @@ export async function loadSafety() {
   renderSafety();
 }
 
-async function choose(mode) {
-  if (busy || !state.safety) return;
+export async function choose(mode) {
+  if (busy || !state.safety) return busy ? "The shell safety mode is still changing." : "Shell safety isn’t available: Jammy has no backend.";
   busy = true; problem = ""; renderSafety();
   try {
     const res = await fetch("/api/safety", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }), signal: AbortSignal.timeout(12000) });
@@ -70,6 +70,7 @@ async function choose(mode) {
   } finally {
     busy = false; renderSafety();
   }
+  return problem;
 }
 
 function openMenu() {

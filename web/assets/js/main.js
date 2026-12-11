@@ -19,6 +19,7 @@ import "./chats.js";
 import "./composer.js";
 import "./drafts.js";
 import "./mentions.js";
+import "./commands.js";
 import "./reply.js";
 import "./stream.js";
 import "./persona.js";

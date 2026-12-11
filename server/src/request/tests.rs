@@ -220,3 +220,18 @@ fn a_chat_is_routed_on_its_first_reply_and_keeps_the_route() {
     let body = build(&store.conn(), "c3", "a2", None, None).unwrap();
     assert_eq!((body.get("route"), body.get("model")), (None, None));
 }
+
+#[test]
+fn agent_slash_commands_reach_the_model_as_instructions_and_stay_as_typed_in_the_chat() {
+    let read = |_: &str| Ok(None);
+    let messages = json!([
+        { "role": "user", "content": "/sh df -h /" },
+        { "role": "assistant", "content": "Done." },
+        { "role": "user", "content": "/etc/fstab looks odd" },
+    ]);
+    let out = history(messages.as_array().unwrap(), read).unwrap();
+    let first = out[0]["content"].as_str().unwrap();
+    assert!(first.starts_with("(Typed as /sh.)") && first.contains("```sh\ndf -h /\n```"), "{first}");
+    assert_eq!(out[2]["content"], "/etc/fstab looks odd");
+    assert_eq!(messages[0]["content"], "/sh df -h /");
+}

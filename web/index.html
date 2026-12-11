@@ -100,6 +100,7 @@
       <button class="jump-latest" id="jumpLatest" type="button" hidden><svg width="15" height="15" aria-hidden="true"><use href="#i-up"/></svg>Jump to latest</button>
       <form class="composer" id="composer">
         <div class="mention" id="mention" role="listbox" aria-label="Attach an earlier chat" hidden></div>
+        <div class="mention slash" id="slash" role="listbox" aria-label="Commands" hidden></div>
         <div class="model-menu" id="modelMenu" role="dialog" aria-label="Model and reasoning effort" hidden>
           <div class="eyebrow" id="modelMenuHead">Model</div>
           <input class="model-filter" id="modelFilter" type="text" placeholder="Search models" aria-label="Search models" spellcheck="false" hidden>
@@ -126,6 +127,7 @@
         <div class="inner">
           <div class="refs" id="refs" hidden></div>
           <div class="file-status" id="fileStatus" role="status"></div>
+          <div class="cmd-note" id="cmdNote" role="status" hidden></div>
           <textarea id="input" rows="1" placeholder="Ask Jammy anything…" aria-label="Message Jammy"></textarea>
           <div class="bar">
             <button class="icon-btn attach-file" id="attachFiles" type="button" aria-label="Attach files" title="Attach files"><svg width="20" height="20" aria-hidden="true"><use href="#i-attach"/></svg></button>
