@@ -34,6 +34,7 @@
     <symbol id="i-clock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4M15 3v4M6.5 7h11v3.5a5.5 5.5 0 0 1-11 0V7ZM12 16v5"/></g></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-10Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-memory" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h9l3 3v13H6z"/><path d="M9 10h6M9 14h6M9 18h3"/></g></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6l-7-2.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="m9 12 2.2 2.2L15.5 10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-shield-off" viewBox="0 0 24 24"><path d="M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6l-7-2.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
@@ -49,6 +50,7 @@
     <button class="dock-btn" id="jobsTab" type="button" aria-label="Scheduled jobs" aria-pressed="false"><svg width="20" height="20"><use href="#i-clock"/></svg><span class="tip">Scheduled jobs</span></button>
     <button class="dock-btn" id="mcpTab" type="button" aria-label="MCP servers" aria-pressed="false"><svg width="20" height="20"><use href="#i-plug"/></svg><span class="tip">MCP servers</span></button>
     <button class="dock-btn" id="filesTab" type="button" aria-label="Uploaded files" aria-pressed="false" hidden><svg width="20" height="20"><use href="#i-folder"/></svg><span class="tip">Uploaded files</span></button>
+    <button class="dock-btn" id="memoryTab" type="button" aria-label="Memory" aria-pressed="false"><svg width="20" height="20"><use href="#i-memory"/></svg><span class="tip">Memory</span></button>
     <div class="spacer"></div>
     <button class="dock-btn" id="themeBtn" type="button" aria-label="Theme"><svg width="19" height="19"><use href="#i-moon"/></svg><span class="tip" id="themeTip">Theme: system</span></button>
     <button class="dock-btn" id="openSettings" type="button" aria-label="Settings"><svg width="19" height="19"><use href="#i-gear"/></svg><span class="tip">Settings</span></button>
@@ -61,11 +63,13 @@
       <h1 class="title" id="jobsTitle">Scheduled jobs</h1>
       <h1 class="title" id="mcpTitle">MCP servers</h1>
       <h1 class="title" id="filesTitle">Uploads</h1>
+      <h1 class="title" id="memoryTitle">Memory</h1>
       <button class="icon-btn handoff-button" id="handoffBtn" type="button" aria-label="Continue on another device" title="Continue on another device" hidden><svg width="20" height="20" aria-hidden="true"><use href="#i-handoff"/></svg></button>
       <details class="chat-tools" id="chatTools">
         <summary class="icon-btn" aria-label="Chat tools" title="Chat tools"><svg width="20" height="20" aria-hidden="true"><use href="#i-more"/></svg></summary>
         <div class="chat-tools-menu">
           <button id="savedTasksBtn" type="button">Saved tasks</button>
+          <button id="memoryBtn" type="button">Memory</button>
           <button id="contextPreviewBtn" type="button">Preview context</button>
           <button id="freshSummaryBtn" type="button" disabled>Start fresh with a summary</button>
         </div>
@@ -95,6 +99,16 @@
         <div class="files-summary" id="filesSummary"></div>
         <div id="filesList"></div>
         <p class="jobs-status" id="filesStatus" role="status"></p>
+      </div>
+    </section>
+    <section class="jobs-view memory-view" id="memoryView" aria-labelledby="memoryTitle" tabindex="-1">
+      <div class="jobs-inner">
+        <p class="jobs-intro">Notes Jammy keeps across chats. It sees each one's line in its memory index on every reply, and opens the ones that fit what you ask. Edit or delete any that are wrong.</p>
+        <div class="files-summary memory-summary" id="memorySummary"></div>
+        <div id="memoryList"></div>
+        <div id="memoryForm"></div>
+        <div id="memoryRecent"></div>
+        <p class="jobs-status" id="memoryStatus" role="status"></p>
       </div>
     </section>
     <div class="scroll" id="scroll" role="region" aria-label="Conversation" tabindex="-1"><div class="column" id="column"></div></div>

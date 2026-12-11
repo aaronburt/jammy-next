@@ -1,6 +1,7 @@
 import { open } from "./history.js";
 import { showJobs } from "./jobs.js";
 import { showFiles } from "./files.js";
+import { showMemory } from "./memory.js";
 import { showMcp } from "./mcp.js";
 import { active } from "./state.js";
 import { pull, saveNow } from "./sync.js";
@@ -93,6 +94,7 @@ export function openFromLocation() {
   if (location.hash === "#jobs") { showJobs(undefined, { push: false }); return; }
   if (location.hash === "#mcp") { showMcp({ push: false }); return; }
   if (location.hash === "#files") { showFiles({ push: false }); return; }
+  if (location.hash === "#memory") { showMemory({ push: false }); return; }
   const id = new URLSearchParams(location.hash.slice(1)).get("chat");
   if (id && state.convs.some((c) => c.id === id)) { open(id, undefined, true); return; }
   open(null, undefined, true);

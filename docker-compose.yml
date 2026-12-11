@@ -46,6 +46,7 @@ services:
       ROUTES: ${ROUTES:-}
       REROUTE: ${REROUTE:-}
       EFFORT_MAX: ${EFFORT_MAX:-}
+      MEMORY_MODEL: ${MEMORY_MODEL:-}
       CONTEXT_WINDOW: ${CONTEXT_WINDOW:-}
       JAMMY_URL: http://jammy:8080
       SEARXNG_URL: http://searxng:8080
