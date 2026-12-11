@@ -123,8 +123,8 @@ function toolCard(it, full, out, dur, running, risk) {
   return el;
 }
 
-// Pages the browser tools opened, as cards with the page title and site.
-const PAGE_TOOLS = new Set(["browser_open", "browser_navigate"]);
+// Pages the browser tools and read_page opened, as cards with the page title and site.
+const PAGE_TOOLS = new Set(["browser_open", "browser_navigate", "read_page"]);
 function pageTitle(text) {
   try { const value = JSON.parse(text); const title = value?.title ?? value?.tab?.title; return typeof title === "string" ? title : ""; } catch {}
   return /^title:\s*(.+)$/im.exec(text || "")?.[1] || "";
