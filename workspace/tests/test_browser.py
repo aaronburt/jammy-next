@@ -8,7 +8,9 @@ from pydantic_ai import BinaryContent
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
 
 from sidecar.agent import build_agent, stream_reply
-from sidecar.browser import Camofox, web_url
+from collections import deque
+
+from sidecar.browser import BrowserMonitor, Camofox, web_url
 from sidecar.memory import Memory
 from tests.test_agent import frames, scripted
 
@@ -67,3 +69,58 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         browser.client.direct_call_tool.side_effect = OSError("internal diagnostic")
         with self.assertRaisesRegex(ToolFailed, "Camofox is unavailable"):
             await browser.call("list_tabs")
+
+
+class BrowserMonitorTests(unittest.IsolatedAsyncioTestCase):
+    def status(self, boot="a", restarts=(), previous=None, started=1_000):
+        return {"boot": boot, "startedAt": started, "previous": previous, "restarts": list(restarts)}
+
+    def test_restarts_are_recorded_and_outages_reported(self):
+        monitor = BrowserMonitor("http://camofox:9377", "secret")
+        self.assertEqual(monitor.view()["state"], "unknown")
+        monitor.observe(self.status(previous={"at": 1, "reason": "old"}))
+        self.assertEqual((monitor.view()["state"], monitor.events), ("ok", deque(maxlen=20)))
+        monitor.observe(self.status(restarts=[{"at": 2_000, "reason": "health probe failed"}]))
+        monitor.observe(None, now=3_000)
+        monitor.observe(None, now=4_000)
+        self.assertEqual((monitor.view()["state"], monitor.view()["down_since"]), ("down", 3_000))
+        self.assertIn("since 00:00 UTC", monitor.unavailable())
+        monitor.observe(self.status(boot="b", started=5_000, previous={"at": 4_500, "reason": "Watchdog restarted it."}))
+        self.assertEqual(monitor.view()["state"], "ok")
+        self.assertEqual(list(monitor.events), [
+            {"at": 2_000, "text": "Camofox restarted its browser (health probe failed)."},
+            {"at": 5_000, "text": "Watchdog restarted it."},
+        ])
+        self.assertEqual(monitor.generation, 2)
+
+    async def test_a_chat_that_used_the_browser_is_told_once_that_its_tabs_are_gone(self):
+        monitor = BrowserMonitor("http://camofox:9377", "secret")
+        monitor.observe(self.status())
+        browser = Camofox("http://camofox:9377", "secret", "chat-1", None, monitor)
+        other = Camofox("http://camofox:9377", "secret", "chat-2", None, monitor)
+        browser.client = AsyncMock()
+        other.client = AsyncMock()
+        browser.client.direct_call_tool.side_effect = [{"tabs": []}, {"tabs": []}, ToolFailed("Tab not found"), "ok"]
+        other.client.direct_call_tool.return_value = {"tabs": []}
+        self.assertEqual(await browser.call("list_tabs"), {"tabs": []})
+        monitor.observe(self.status(boot="b", previous={"at": 1, "reason": "Camofox stopped responding."}))
+        self.assertEqual(await other.call("list_tabs"), {"tabs": []})
+        result = await browser.call("list_tabs")
+        self.assertIn("browser restarted", result[0])
+        self.assertIn("Camofox stopped responding.", result[0])
+        self.assertEqual(result[1], {"tabs": []})
+        monitor.observe(self.status(boot="b", restarts=[{"at": 9, "reason": "health probe failed"}]))
+        with self.assertRaisesRegex(ToolFailed, "(?s)tabs? was closed.*Tab not found"):
+            await browser.call("snapshot", tabId="tab-1")
+        self.assertEqual(await browser.call("list_tabs"), "ok")
+
+    async def test_the_status_route_needs_the_key(self):
+        monitor = BrowserMonitor("http://camofox:9377/", "secret")
+        client = AsyncMock()
+        client.get.return_value = type("R", (), {"status_code": 200, "json": lambda self: {"boot": "x", "restarts": []}})()
+        await monitor.check(client)
+        client.get.assert_awaited_with("http://camofox:9377/jammy/status", headers={"Authorization": "Bearer secret"})
+        self.assertEqual(monitor.boot, "x")
+        client.get.side_effect = OSError("down")
+        await monitor.check(client)
+        self.assertEqual(monitor.view()["state"], "down")

@@ -187,6 +187,15 @@ This pulls the published `jammy-next-workspace-camofox` and `jammy-next-camofox`
 docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.camofox.yml -f docker-compose.camofox.build.yml up -d --build
 ```
 
+**When the browser hangs.** Camofox restarts a hung browser on its own, but not when its own server stops answering
+or that restart fails, and Docker never restarts a container just for being unhealthy. So the Camofox image starts
+through `browser/watchdog.mjs`, which checks `/health` every 15 seconds and, after about 90 seconds without a healthy
+answer, kills Camofox and its browser and exits; `restart: unless-stopped` then starts the container again. The image
+also has a Docker `HEALTHCHECK`, so `docker ps` shows the state. A restart closes every tab, so the workspace polls
+Camofox's `/jammy/status` (added by `browser/plugins/jammy`) and, when it sees one, tells the next browser call of each
+chat that used the browser that its tabs are gone, and the page shows a "Browser restarted" notice (or "Browser not
+responding" while it is down).
+
 The Camofox API is reachable by the workspace on the Docker network. Cookies and tabs are temporary. Restarting
 the Camofox service closes its tabs. Only screenshots the agent chooses to deliver use Jammy's shared generated-file volume.
 

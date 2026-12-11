@@ -166,6 +166,7 @@ fn rocket() -> _ {
         .mount("/api/safety", routes![safety::read, safety::write])
         .manage(mcp)
         .mount("/api/mcp", routes![mcp::list, mcp::create, mcp::update, mcp::remove, mcp::test])
+        .mount("/api/browser", routes![workspace::browser])
         .mount("/api/shell-jobs", routes![workspace::read_shell_job, workspace::cancel_shell_job])
         .manage(chats::Chats::new(store.clone()))
         .mount("/api/chats", routes![chats::index, chats::read, chats::write, chats::remove])

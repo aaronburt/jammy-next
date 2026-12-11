@@ -1,5 +1,10 @@
+import asyncio
+import logging
 import os
 import re
+import time
+from collections import OrderedDict, deque
+from datetime import datetime, timezone
 from functools import cached_property
 from pathlib import Path
 from typing import Literal
@@ -14,6 +19,100 @@ TAB_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 ELEMENT_REF = re.compile(r"e[0-9]+")
 OUTPUT_ID = re.compile(r"[a-f0-9]{32}")
 ADAPTER = "/opt/camofox/node_modules/.bin/camofox-browser-mcp"
+TABS_GONE = "Every open browser tab was closed, so open the pages again with browser_open."
+
+log = logging.getLogger(__name__)
+
+
+def clock(ms: int) -> str:
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%H:%M UTC")
+
+
+class BrowserMonitor:
+    """Polls Camofox's `/jammy/status` (browser/plugins/jammy) to notice restarts, which close every tab.
+
+    The Camofox container's watchdog restarts it when it hangs; this is how the agent and the page hear about it.
+    `generation` goes up with each restart, so a chat that used the browser before can be told its tabs are gone.
+    """
+
+    def __init__(self, url: str, key: str, every: float = 15.0) -> None:
+        self.url = url.rstrip("/")
+        self.key = key
+        self.every = every
+        self.boot: str | None = None
+        self.restarts = 0
+        self.down_since: int | None = None
+        self.checked = False
+        self.generation = 0
+        self.events: deque[dict] = deque(maxlen=20)
+        self.seen: OrderedDict[str, int] = OrderedDict()
+
+    @classmethod
+    def from_env(cls) -> "BrowserMonitor | None":
+        url = os.environ.get("CAMOFOX_BASE_URL")
+        key = os.environ.get("CAMOFOX_ACCESS_KEY")
+        return cls(url, key) if url and key else None
+
+    def record(self, at: int, text: str) -> None:
+        self.generation += 1
+        self.events.append({"at": at, "text": text})
+        log.warning("browser restarted: %s", text)
+
+    def observe(self, status: dict | None, now: int | None = None) -> None:
+        """Takes one `/jammy/status` answer, or None when Camofox did not answer."""
+        now = now or int(time.time() * 1000)
+        self.checked = True
+        if not isinstance(status, dict) or not isinstance(status.get("boot"), str):
+            self.down_since = self.down_since or now
+            return
+        restarts = [r for r in status.get("restarts") or [] if isinstance(r, dict)]
+        if self.boot is not None and status["boot"] != self.boot:
+            previous = status.get("previous") if isinstance(status.get("previous"), dict) else {}
+            reason = str(previous.get("reason") or "The Camofox container restarted.")
+            started = status.get("startedAt")
+            self.record(started if isinstance(started, int) else now, reason)
+        elif self.boot is not None:
+            for restart in restarts[self.restarts:]:
+                at = restart.get("at") if isinstance(restart.get("at"), int) else now
+                self.record(at, f"Camofox restarted its browser ({str(restart.get('reason', 'unknown'))[:200]}).")
+        self.boot, self.restarts, self.down_since = status["boot"], len(restarts), None
+
+    async def check(self, client) -> None:
+        try:
+            response = await client.get(self.url + "/jammy/status", headers={"Authorization": f"Bearer {self.key}"})
+            status = response.json() if response.status_code == 200 else None
+        except Exception:  # noqa: BLE001  any failure means Camofox did not answer
+            status = None
+        self.observe(status)
+
+    async def run(self) -> None:
+        import httpx2 as httpx
+
+        async with httpx.AsyncClient(timeout=10) as client:
+            while True:
+                await self.check(client)
+                await asyncio.sleep(self.every)
+
+    def view(self) -> dict:
+        state = "unknown" if not self.checked else "down" if self.down_since else "ok"
+        return {"enabled": True, "state": state, "down_since": self.down_since, "events": list(self.events)}
+
+    def note_for(self, session_id: str) -> str | None:
+        """What to tell a chat whose earlier tabs a restart closed since its last browser call; None otherwise."""
+        last = self.seen.pop(session_id, None)
+        self.seen[session_id] = self.generation
+        while len(self.seen) > 1000:
+            self.seen.popitem(last=False)
+        if last is None or last == self.generation or not self.events:
+            return None
+        event = self.events[-1]
+        return f"Note: the browser restarted at {clock(event['at'])} since this chat last used it. {event['text']} {TABS_GONE}"
+
+    def unavailable(self) -> str:
+        if self.down_since:
+            return (f"Camofox has not answered since {clock(self.down_since)}. Its watchdog restarts it after about 90 "
+                    "seconds, which closes every tab. The chat can continue without a browser.")
+        return "Camofox is unavailable. The chat can continue without a browser."
 
 
 def web_url(url: str) -> str:
@@ -38,7 +137,8 @@ def web_url(url: str) -> str:
 
 
 class Camofox:
-    def __init__(self, url: str, key: str, session_id: str, output_id: object) -> None:
+    def __init__(self, url: str, key: str, session_id: str, output_id: object, monitor: BrowserMonitor | None = None) -> None:
+        self.monitor = monitor
         self.url = url
         self.key = key
         self.session_id = session_id
@@ -46,10 +146,10 @@ class Camofox:
         self.output_dir = Path("/files") / output_id if isinstance(output_id, str) and OUTPUT_ID.fullmatch(output_id) else None
 
     @classmethod
-    def from_env(cls, session_id: str, output_id: object) -> "Camofox | None":
+    def from_env(cls, session_id: str, output_id: object, monitor: BrowserMonitor | None = None) -> "Camofox | None":
         url = os.environ.get("CAMOFOX_BASE_URL")
         key = os.environ.get("CAMOFOX_ACCESS_KEY")
-        return cls(url, key, session_id, output_id) if url and key else None
+        return cls(url, key, session_id, output_id, monitor) if url and key else None
 
     @cached_property
     def client(self):
@@ -71,12 +171,21 @@ class Camofox:
         tab_id = args.get("tabId")
         if tab_id is not None and not TAB_ID.fullmatch(tab_id):
             raise ModelRetry("Use a tab ID returned by the browser.")
+        note = self.monitor.note_for(self.session_id) if self.monitor else None
         try:
-            return await self.client.direct_call_tool("camofox_" + action, args)
-        except ToolFailed:
+            result = await self.client.direct_call_tool("camofox_" + action, args)
+        except ToolFailed as error:
+            if note:
+                raise ToolFailed(f"{note}\n\n{error}") from error
             raise
         except Exception as error:
-            raise ToolFailed("Camofox is unavailable. The chat can continue without a browser.") from error
+            message = self.monitor.unavailable() if self.monitor else "Camofox is unavailable. The chat can continue without a browser."
+            raise ToolFailed(f"{note}\n\n{message}" if note else message) from error
+        if note is None:
+            return result
+        if isinstance(result, str):
+            return f"{note}\n\n{result}"
+        return [note, *result] if isinstance(result, list) else [note, result]
 
     def register(self, agent) -> None:
         @agent.tool_plain
@@ -122,6 +231,9 @@ class Camofox:
             if directory is None:
                 raise ToolFailed("Screenshot downloads require Jammy's generated-file folder.")
             result = await self.call("screenshot", tabId=tab_id)
+            note = ""
+            if isinstance(result, list) and len(result) == 2 and isinstance(result[0], str):
+                note, result = result[0] + "\n\n", result[1]
             if not isinstance(result, BinaryContent) or result.media_type != "image/png" or len(result.data) > 8 * 1024 * 1024:
                 raise ToolFailed("Camofox did not return a supported screenshot.")
             directory.mkdir(parents=True, exist_ok=True)
@@ -129,5 +241,5 @@ class Camofox:
             with (directory / name).open("xb") as file:
                 file.write(result.data)
             if deliver:
-                return f"Saved {name}. Jammy will attach it to this reply."
-            return f"Saved {directory / name}. It is not attached to the reply; call again with deliver=true to attach one."
+                return f"{note}Saved {name}. Jammy will attach it to this reply."
+            return f"{note}Saved {directory / name}. It is not attached to the reply; call again with deliver=true to attach one."

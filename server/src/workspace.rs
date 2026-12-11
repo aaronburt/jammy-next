@@ -169,6 +169,38 @@ pub async fn models(workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson
     Ok(RawJson(out.to_string()))
 }
 
+/// Whether the optional Camofox browser is answering and when it last restarted, for the page's notice:
+/// `{"enabled": false}` without Camofox, else `{"enabled": true, "state", "down_since", "events": [{"at", "text"}]}`.
+#[get("/")]
+pub async fn browser(workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson<String>, Status> {
+    let workspace = workspace.inner().as_ref().ok_or(Status::ServiceUnavailable)?;
+    let response = workspace
+        .client
+        .get(format!("{}/browser", workspace.url))
+        .bearer_auth(&workspace.token)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| Status::BadGateway)?;
+    if !response.status().is_success() {
+        return Err(Status::BadGateway);
+    }
+    let value: Value = serde_json::from_str(&response.text().await.map_err(|_| Status::BadGateway)?).map_err(|_| Status::BadGateway)?;
+    if value["enabled"] != json!(true) {
+        return Ok(RawJson(json!({ "enabled": false }).to_string()));
+    }
+    let events: Vec<Value> = value["events"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|e| Some(json!({ "at": e["at"].as_i64()?, "text": e["text"].as_str()?.chars().take(300).collect::<String>() })))
+                .collect()
+        })
+        .unwrap_or_default();
+    let state = value["state"].as_str().filter(|state| matches!(*state, "ok" | "down")).unwrap_or("unknown");
+    Ok(RawJson(json!({ "enabled": true, "state": state, "down_since": value["down_since"].as_i64(), "events": events }).to_string()))
+}
+
 #[get("/<id>")]
 pub async fn read_shell_job(id: &str, workspace: &State<Option<Arc<Workspace>>>) -> Result<RawJson<String>, Status> {
     shell_job(id, reqwest::Method::GET, workspace).await
@@ -249,6 +281,23 @@ mod tests {
         let (status, body) = get(Some(sidecar("200 OK", r#"{"default":"glm-5","models":["glm-5","kimi-k2"]}"#).await)).await;
         assert_eq!(status, Status::Ok);
         assert_eq!(serde_json::from_str::<Value>(&body).unwrap(), json!({ "default": "glm-5", "models": ["glm-5", "kimi-k2"] }));
+    }
+
+    #[rocket::async_test]
+    async fn the_browser_status_is_passed_on_without_extra_fields() {
+        let body = r#"{"enabled":true,"state":"down","down_since":1700000000000,"events":[{"at":1690000000000,"text":"Camofox stopped responding.","x":1},{"at":"bad"}],"secret":"no"}"#;
+        let client = rocket::local::asynchronous::Client::tracked(
+            rocket::build().manage(Some(sidecar("200 OK", body).await)).mount("/api/browser", routes![browser]),
+        )
+        .await
+        .unwrap();
+        let response = client.get("/api/browser").dispatch().await;
+        assert_eq!(response.status(), Status::Ok);
+        let value: Value = serde_json::from_str(&response.into_string().await.unwrap()).unwrap();
+        assert_eq!(
+            value,
+            json!({ "enabled": true, "state": "down", "down_since": 1700000000000i64, "events": [{ "at": 1690000000000i64, "text": "Camofox stopped responding." }] })
+        );
     }
 
     #[rocket::async_test]
