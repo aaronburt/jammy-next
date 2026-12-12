@@ -22,8 +22,9 @@ values stay in the `jammy` server's database, and the page and the workspace onl
      asked whether the script could put a secret in its output or send it anywhere but the service it is for. A
      script it flags is blocked without asking you, and the agent is told why. It sees the script and the names,
      never a value.
-   - shows you a card with the script, the secrets it uses and the leak check's verdict: **Run once**, **Always
-     allow this script** or **Deny**.
+   - shows you a card with the script, the secrets it uses and the leak check's verdict as a light: green (no leak
+     found) or amber (the model isn't sure, or the check couldn't run), with a few words of why. Red scripts are
+     blocked before they get a card. The buttons are **Run once**, **Always allow** (this exact script) and **Deny**.
 5. The server makes the run only with the id of a card you approved for exactly that script and those secrets
    (once, within 15 minutes), or for a script you trust. It saw the card go out in the reply and your answer come
    back, so a shell that skips the sidecar and calls the server itself can't run anything you didn't approve.
@@ -32,11 +33,14 @@ values stay in the `jammy` server's database, and the page and the workspace onl
    output.
 7. Before the output goes back, every secret's value is replaced with `[hidden]`, along with its base64, hex and
    URL-encoded forms, its long words or lines on their own (the token in `Bearer <token>`), and for a URL its host.
+8. Files the script saved directly in `$OUT_DIR` (up to 10 files, 20 MB each, 25 MB in all) come back scrubbed the
+   same way and are attached to the reply as downloads, so a camera snapshot never goes through the model. With
+   `attach: false` they're saved under `/workspace/secret-runs/` for the agent to work on instead.
 
 ## What protects the values
 
 - **Your approval** is the guarantee. The agent writes the script, so read what it does with each secret before you
-  approve it. **Always allow this script** trusts that exact text with those secrets: any change, even a space, asks
+  approve it. **Always allow** trusts that exact text with those secrets: any change, even a space, asks
   again. Trusted scripts are listed under **Secrets → Trusted scripts**, where **Stop trusting** removes one.
 - **The leak check** is a filter in front of your approval, not a replacement. It runs in the workspace, where the
   agent's sudo shell could interfere with it, and a model can miss a leak that's well disguised (printing a token
@@ -65,6 +69,12 @@ Without `RUNNER_TOKEN` the Secrets section says the runner isn't set up, and run
    ```bash
    curl -s -X POST -H "Authorization: Bearer $HA_TOKEN" -H "Content-Type: application/json" \
      -d '{"entity_id": "light.kitchen"}' "$HA_URL/api/services/light/turn_on"
+   ```
+
+4. For a camera snapshot the script saves the image instead of printing it:
+
+   ```bash
+   curl -s -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/camera_proxy/camera.front_door" -o "$OUT_DIR/front.jpg"
    ```
 
 ## Limits

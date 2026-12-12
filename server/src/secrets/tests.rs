@@ -45,7 +45,12 @@ async fn runner() -> (String, rocket::tokio::sync::mpsc::UnboundedReceiver<Strin
                 token.bytes().map(|b| format!("{b:02x}")).collect::<String>(),
                 url.trim_start_matches("http://"),
             );
-            let answer = json!({ "exit": 0, "output": output, "truncated": false, "timed_out": false }).to_string();
+            let picture = [b"\x89PNG..".as_slice(), token.as_bytes(), b"..end"].concat();
+            let answer = json!({
+                "exit": 0, "output": output, "truncated": false, "timed_out": false,
+                "files": [{ "name": "front.png", "size": picture.len(), "data": base64(&picture, STANDARD, true) }], "skipped": [],
+            })
+            .to_string();
             let response = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
             let _ = socket.write_all(response.as_bytes()).await;
         }
@@ -118,6 +123,10 @@ fn values_are_hidden_in_their_plain_and_encoded_forms() {
     assert_eq!(base64(b"Man", STANDARD, true), "TWFu");
     assert_eq!(base64(b"Ma", STANDARD, true), "TWE=");
     assert_eq!(base64(b"M", STANDARD, false), "TQ");
+    for sample in [b"".as_slice(), b"M", b"Ma", b"Man", b"\x00\xff\x10 binary"] {
+        assert_eq!(unbase64(&base64(sample, STANDARD, true)).unwrap(), sample);
+    }
+    assert!(unbase64("not base64!").is_none());
 }
 
 #[rocket::async_test]
@@ -172,6 +181,9 @@ async fn a_script_runs_only_with_the_users_approval_and_its_output_hides_the_sec
     assert_eq!(status, Status::Ok, "{answer}");
     let output = answer["output"].as_str().unwrap();
     assert_eq!(output, "token=[hidden] b64=[hidden] hex=[hidden] url=[hidden]/api host=[hidden]");
+    let file = &answer["files"][0];
+    assert_eq!(file["name"], "front.png");
+    assert_eq!(unbase64(file["data"].as_str().unwrap()).unwrap(), b"\x89PNG..[hidden]..end".to_vec());
     let request = seen.recv().await.unwrap();
     assert!(request.to_ascii_lowercase().contains("authorization: bearer runner-token"), "{request}");
     assert!(request.contains(TOKEN) && request.contains(r#""script":"curl"#), "{request}");

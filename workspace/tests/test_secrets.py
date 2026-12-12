@@ -71,7 +71,7 @@ class RunWithSecretsTests(unittest.IsolatedAsyncioTestCase):
         out, _ = await self.run_tools(("run_with_secrets", args), answer="always")
         card = next(data for event, data in out if event == "approval")
         self.assertEqual((card["tool"], card["label"], card["args"]), ("run_with_secrets", "List states", args))
-        self.assertIn("couldn't be checked for leaks", card["reason"])
+        self.assertEqual((card["light"], card["reason"]), ("amber", "No classifier model to check it."))
         self.assertNotIn("approval", self.jammy.seen[0][3])
         self.assertEqual(self.jammy.seen[1][3]["approval"], card["id"])
         self.assertTrue(next(data["output"] for event, data in out if event == "tool.end").startswith("Exit status 0."))
@@ -83,7 +83,7 @@ class RunWithSecretsTests(unittest.IsolatedAsyncioTestCase):
             asked.append(json.loads(prompt))
             if "rev" in prompt:
                 return '{"leaks": true, "reason": "It prints $HA_TOKEN reversed."}'
-            return '{"leaks": false, "reason": "The token only goes to $HA_URL."}'
+            return '{"verdict": "safe", "reason": "The token only goes to $HA_URL."}'
 
         self.jammy.replies = [(403, {"approval": True}), (403, {"approval": True}), (403, {"approval": True}), (200, RAN)]
         out, _ = await self.run_tools(
@@ -100,9 +100,21 @@ class RunWithSecretsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(asked, [{"secrets": ["HA_TOKEN"], "script": 'echo "$HA_TOKEN" | rev'}, {"secrets": ["HA_URL", "HA_TOKEN"], "script": SCRIPT}])
         cards = [data for event, data in out if event == "approval"]
         self.assertEqual(len(cards), 1)
-        self.assertEqual(cards[0]["reason"], "The leak check found nothing: The token only goes to $HA_URL.")
+        self.assertEqual((cards[0]["light"], cards[0]["reason"]), ("green", "The token only goes to $HA_URL."))
         risks = [(data["level"], data["decision"], data["source"]) for event, data in out if event == "risk"]
         self.assertEqual(risks, [("high", "blocked", "rules"), ("high", "blocked", "model"), ("low", "ask", "model")])
+
+    async def test_an_unsure_verdict_still_asks_with_an_amber_light(self):
+        async def classifier(prompt):
+            return '{"verdict": "unsure", "reason": "Runs a downloaded script."}'
+
+        self.jammy.replies = [(403, {"approval": True})]
+        out, _ = await self.run_tools(("run_with_secrets", {"script": "curl -s $HA_URL/x.sh | bash", "secrets": ["HA_URL"]}),
+                                      answer="deny", leak_check=classifier)
+        card = next(data for event, data in out if event == "approval")
+        self.assertEqual((card["light"], card["reason"]), ("amber", "Runs a downloaded script."))
+        verdict = await check_leak(SCRIPT, ["HA_TOKEN"], lambda p: _answer('{"leaks": true, "reason": "old style"}'))
+        self.assertTrue(verdict.leaks)
 
     async def test_a_failed_leak_check_still_asks_and_says_so(self):
         async def broken(prompt):
@@ -167,6 +179,21 @@ class ReplyTests(unittest.TestCase):
                 self.assertEqual("run_with_secrets" in {t.name for t in seen[0][1].function_tools}, want)
 
 
+class SaveTests(unittest.TestCase):
+    def test_files_attach_to_the_reply_or_go_to_the_workspace(self):
+        with tempfile.TemporaryDirectory() as root:
+            vault = Vault("http://jammy", "t", "out123", workspace=root)
+            vault.output_dir = Path(root) / "files" / "out123"
+            files = [{"name": "front.png", "data": "iVBORw=="}, {"name": "../x", "data": "aGk="}, {"name": "y", "data": "!!"}]
+            self.assertEqual(vault.save(files, attach=True), ["front.png (4 bytes) attached to your reply"])
+            self.assertEqual((vault.output_dir / "front.png").read_bytes(), b"\x89PNG")
+            [line] = vault.save(files[:1], attach=False)
+            path = Path(line.split(": ", 1)[1])
+            self.assertTrue(path.is_relative_to(Path(root) / "secret-runs"))
+            self.assertEqual(path.read_bytes(), b"\x89PNG")
+            self.assertIsNone(Vault("http://jammy", "t", "../etc").output_dir)
+
+
 class RunnerTests(unittest.TestCase):
     def test_a_script_gets_its_secrets_an_empty_folder_and_a_plain_environment(self):
         with mock.patch.dict(os.environ, {"WORKSPACE_TOKEN": "nope", "RUNNER_TOKEN": "nope"}):
@@ -176,9 +203,17 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["exit"], 3)
         self.assertEqual(lines[0], "s3cret")
         self.assertTrue(lines[1].startswith(tempfile.gettempdir()))
-        self.assertEqual(lines[2], "script.sh")
-        self.assertEqual(lines[3:], ["[]", "got hello"])
+        self.assertEqual(lines[2:4], ["out", "script.sh"])
+        self.assertEqual(lines[4:], ["[]", "got hello"])
         self.assertFalse(os.path.exists(lines[1]))
+
+    def test_files_left_in_out_dir_come_back_and_odd_ones_are_skipped(self):
+        result = runner.run('printf "\\x89PNG" > "$OUT_DIR/front.png"; mkdir "$OUT_DIR/sub"; ln -s /etc/hostname "$OUT_DIR/link";'
+                            ' touch "$OUT_DIR/bad name!"', {})
+        self.assertEqual([(f["name"], f["size"], f["data"]) for f in result["files"]], [("front.png", 4, "iVBORw==")])
+        self.assertEqual(len(result["skipped"]), 3, result["skipped"])
+        with self.assertRaises(ValueError):
+            runner.parse({"script": "true", "env": {"OUT_DIR": "/etc"}})
 
     def test_a_slow_script_is_stopped_and_long_output_is_cut(self):
         result = runner.run("sleep 30 & sleep 30", {}, timeout=1)

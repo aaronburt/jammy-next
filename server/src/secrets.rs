@@ -40,7 +40,7 @@ const CARD_SECONDS: u64 = 13 * 3600;
 const MAX_GRANTS: usize = 500;
 pub const HIDDEN: &str = "[hidden]";
 /// Names the runner sets itself, or that would change how bash or the loader behave.
-const RESERVED: [&str; 10] = ["PATH", "HOME", "USER", "SHELL", "PWD", "LANG", "TZ", "IFS", "ENV", "TMPDIR"];
+const RESERVED: [&str; 11] = ["PATH", "HOME", "USER", "SHELL", "PWD", "LANG", "TZ", "IFS", "ENV", "TMPDIR", "OUT_DIR"];
 
 fn valid_name(name: &str) -> bool {
     name.len() <= 64
@@ -126,6 +126,53 @@ pub fn variants(values: &[&str]) -> Vec<String> {
     }
     found.sort_by_key(|s| std::cmp::Reverse(s.len()));
     found
+}
+
+fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut buffer, mut bits) = (0u32, 0u32);
+    for byte in text.bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            _ => return None,
+        };
+        buffer = buffer << 6 | value as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buffer >> bits) as u8);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// Replaces every one of `secrets` in a file's bytes with `[hidden]`, text or not.
+fn scrub_bytes(data: &[u8], secrets: &[String]) -> Vec<u8> {
+    let mut out = data.to_vec();
+    for secret in secrets.iter().map(String::as_bytes) {
+        if out.len() < secret.len() || !out.windows(secret.len()).any(|w| w == secret) {
+            continue;
+        }
+        let mut next = Vec::with_capacity(out.len());
+        let mut i = 0;
+        while i < out.len() {
+            if out[i..].starts_with(secret) {
+                next.extend_from_slice(HIDDEN.as_bytes());
+                i += secret.len();
+            } else {
+                next.push(out[i]);
+                i += 1;
+            }
+        }
+        out = next;
+    }
+    out
 }
 
 /// Replaces every one of `secrets` in `text` with `[hidden]`.
@@ -364,7 +411,22 @@ impl Secrets {
         if !status.is_success() {
             return Err(scrub(result["error"].as_str().unwrap_or("The runner refused the script."), &hidden));
         }
+        // Files the script left in $OUT_DIR, with the secrets hidden in their bytes too.
+        let files: Vec<Value> = result["files"]
+            .as_array()
+            .map(|files| {
+                files
+                    .iter()
+                    .filter_map(|file| {
+                        let data = scrub_bytes(&unbase64(file["data"].as_str()?)?, &hidden);
+                        Some(json!({ "name": file["name"].as_str()?, "size": data.len(), "data": base64(&data, STANDARD, true) }))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(json!({
+            "files": files,
+            "skipped": result["skipped"].as_array().cloned().unwrap_or_default(),
             "exit": result["exit"],
             "timed_out": result["timed_out"].as_bool().unwrap_or(false),
             "truncated": result["truncated"].as_bool().unwrap_or(false),
