@@ -1,0 +1,6 @@
+services:
+  privacy:
+    build:
+      context: privacy
+    image: jammy-privacy:local
+    pull_policy: never

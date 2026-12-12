@@ -10,6 +10,7 @@ mod jobs;
 mod mcp;
 mod memory;
 mod outputs;
+mod privacy;
 mod replies;
 mod request;
 mod routing;
@@ -63,8 +64,8 @@ fn render_slot(html: &str, config: &serde_json::Value) -> Result<String, String>
     Ok(html.replace(CONFIG_SLOT, &block))
 }
 
-fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64, version: &str, sign_out: bool) -> Result<String, String> {
-    let config = serde_json::json!({ "backend": backend, "appUpdates": app_updates, "uploadLimit": upload_limit, "version": version, "signOut": sign_out });
+fn render_page(html: &str, backend: bool, app_updates: bool, upload_limit: u64, version: &str, sign_out: bool, privacy: bool) -> Result<String, String> {
+    let config = serde_json::json!({ "backend": backend, "appUpdates": app_updates, "uploadLimit": upload_limit, "version": version, "signOut": sign_out, "privacyShield": privacy });
     render_slot(html, &config)
 }
 
@@ -125,9 +126,11 @@ fn rocket() -> _ {
     println!("{}", auth.describe());
     let safety = safety::Safety::new(store.clone());
     let mcp = mcp::Mcp::new(store.clone());
-    let workspace = or_exit(workspace::Workspace::from_env()).map(|w| Arc::new(w.with_safety(safety.clone()).with_mcp(mcp.clone())));
+    let privacy = privacy::Privacy::from_env(store.clone());
+    let workspace = or_exit(workspace::Workspace::from_env())
+        .map(|w| Arc::new(w.with_safety(safety.clone()).with_mcp(mcp.clone()).with_privacy(privacy.clone())));
     let uploads = or_exit(uploads::Uploads::from_env(store.clone())).map(Arc::new);
-    let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version(), auth.sign_out()));
+    let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version(), auth.sign_out(), privacy.enabled()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
     let zone = or_exit(jobs::Jobs::zone_from_env());
     let idle = or_exit(memory::idle_from_env());
@@ -172,6 +175,8 @@ fn rocket() -> _ {
         .manage(safety)
         .mount("/api/models", routes![workspace::models, request::read_favourites, request::write_favourites])
         .mount("/api/safety", routes![safety::read, safety::write])
+        .manage(privacy)
+        .mount("/api/privacy", routes![privacy::read, privacy::create, privacy::update, privacy::remove])
         .manage(mcp)
         .mount("/api/mcp", routes![mcp::list, mcp::create, mcp::update, mcp::remove, mcp::test])
         .mount("/api/browser", routes![workspace::browser])
@@ -220,12 +225,12 @@ mod tests {
     #[test]
     fn the_config_block_is_filled_in_once_and_cannot_break_out_of_its_script() {
         let page = format!("<head>{CONFIG_SLOT}</head>");
-        let rendered = render_page(&page, false, true, 0, "abc123", true).unwrap();
+        let rendered = render_page(&page, false, true, 0, "abc123", true, false).unwrap();
         assert_eq!(
             rendered,
-            r#"<head><script id="jammy-config" type="application/json">{"appUpdates":true,"backend":false,"signOut":true,"uploadLimit":0,"version":"abc123"}</script></head>"#
+            r#"<head><script id="jammy-config" type="application/json">{"appUpdates":true,"backend":false,"privacyShield":false,"signOut":true,"uploadLimit":0,"version":"abc123"}</script></head>"#
         );
-        assert!(render_page("<head></head>", false, false, 0, "dev", false).is_err());
-        assert!(render_page(&format!("{CONFIG_SLOT}{CONFIG_SLOT}"), false, false, 0, "dev", false).is_err());
+        assert!(render_page("<head></head>", false, false, 0, "dev", false, false).is_err());
+        assert!(render_page(&format!("{CONFIG_SLOT}{CONFIG_SLOT}"), false, false, 0, "dev", false, false).is_err());
     }
 }

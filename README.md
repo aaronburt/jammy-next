@@ -228,6 +228,7 @@ few settings its agent uses, so its `sudo` shell never sees your provider key or
 | `JAMMY_UPLOAD_KEEP_DAYS` | no | Days to keep an attached file no chat mentions (default `7`, `0` keeps them). |
 | `SEARXNG_SECRET` | no | SearXNG's secret key. Empty makes a random one at each start, which is fine since only the workspace uses it. |
 | `WORKSPACE_FIREWALL` | no | `on` (default) keeps the workspace off the Docker host and your LAN, apart from what `firewall/policy.conf` allows. `off` lets it reach them. [Details](docs/docker.md#workspace-firewall). |
+| `PRIVACY_SHIELD` | no | `on` swaps private details for placeholders like `{{HOME_ADDRESS}}` before anything reaches the model provider. Default `off`. [Details](docs/privacy-shield.md). |
 | `CAMOFOX_ACCESS_KEY` | for browser tools | A random key shared by the workspace and the Camofox container. |
 | `JAMMY_UPDATER_URL`, `JAMMY_UPDATER_TOKEN` | no | Enable **Settings → App updates**. Set both or neither. |
 | Provider keys such as `ANTHROPIC_API_KEY` | no | Any key that `litellm/config.yaml` names as `os.environ/...`. The `llm` container reads it straight from `.env`. |
@@ -246,6 +247,14 @@ docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
 Each chat gets its own browser session. See [Browser tools](docs/docker.md#browser-tools).
 
 **Shell safety.** Pick **Auto**, **Approval** or **Off** under **Shell safety** in the model menu, or set the default with `SHELL_RISK` in `.env`. See [tool-safety.md](docs/tool-safety.md).
+
+**Privacy shield.** Set `PRIVACY_SHIELD=on` and, for names and addresses as well as fixed formats, add OpenAI's Privacy Filter running locally:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.privacy.yml up -d
+```
+
+Private details reach the cloud model as placeholders such as `{{HOME_ADDRESS}}` and are put back on your side. Teach it details in **Settings → Privacy shield**; new ones it spots in a message wait for your **Hide it** or **Send as is**. See [privacy-shield.md](docs/privacy-shield.md).
 
 **Generated files.** Files the agent writes to `/files` appear under the reply with downloads and previews. [Set up the shared output folder](docs/docker.md#generated-files).
 
@@ -275,6 +284,7 @@ Coding agents: start with [AGENTS.md](AGENTS.md). The roadmap is [docs/PARITY.md
 | [docs/docker.md](docs/docker.md) | Containers, volumes, choosing a model endpoint, browser tools, files, security, and what the server does |
 | [docs/events.md](docs/events.md) | The reply event format, approvals, background jobs and the scheduled-jobs API |
 | [docs/tool-safety.md](docs/tool-safety.md) | The shell risk classifier and approval cards |
+| [docs/privacy-shield.md](docs/privacy-shield.md) | The privacy shield: placeholders for private details, its cards and the local detector |
 | [docs/auto-compact.md](docs/auto-compact.md) | How long chats are shortened before they reach the model |
 | [docs/PARITY.md](docs/PARITY.md) | The roadmap: what's built, what's next, ground rules |
 | [AGENTS.md](AGENTS.md) | Notes for coding agents working in this repo |

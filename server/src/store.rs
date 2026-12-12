@@ -102,6 +102,15 @@ const MIGRATIONS: &[&str] = &[
         model TEXT,
         error TEXT
     );",
+    // The privacy shield's details: hidden (with their placeholder label) or allowed, everywhere or in one chat.
+    "CREATE TABLE privacy_facts (
+        id INTEGER PRIMARY KEY,
+        action TEXT NOT NULL,
+        label TEXT,
+        value TEXT NOT NULL,
+        chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+        created INTEGER NOT NULL
+    );",
 ];
 
 pub struct Store(Mutex<Connection>);

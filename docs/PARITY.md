@@ -109,6 +109,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] [P17 Approval cards that pause and resume a reply](#p17-approval-cards-that-pause-and-resume-a-reply) · L · after P2, P16
 - [ ] [P18 Auto and Turbo permissions per reply](#p18-auto-and-turbo-permissions-per-reply) · S · after P17
 - [x] [P33 Shell command risk classifier](#p33-shell-command-risk-classifier) · M · after P16, P17 (see its note: built with the approval plumbing it needs)
+- [x] [P36 Privacy shield](#p36-privacy-shield) · M (new, not in old Jammy)
 
 **Compaction and pinning**
 
@@ -399,6 +400,22 @@ keeps its main text as Markdown.
 **Done when:** a chat, a scheduled job and a Discord reply can each search and read a page; `read_page` refuses
 private hosts and addresses (also after a redirect); a deployment without `SEARXNG_URL` has `read_page` but no
 `web_search`.
+
+### P36 Privacy shield
+
+**What:** New, at the owner's request: private details are swapped for placeholders such as `{{HOME_ADDRESS}}` before
+anything reaches the model provider and swapped back locally. Known details come from a list the user teaches;
+details found in a new message (rules, plus OpenAI's Privacy Filter running locally) wait for the user's hide or allow.
+The owner allowed the detector, a token classifier rather than a chat model, as the one exception to "every model call
+goes through LiteLLM".
+
+**Where:** `workspace/sidecar/privacy.py` (the swap on the HTTP connection to the proxy, screening, cards),
+`privacy/` (the detector image), `docker-compose.privacy.yml`, `server/src/privacy.rs` (the list, `/api/privacy`),
+`web/assets/js/privacy.js` and the privacy card in `approvals.js`. See `docs/privacy-shield.md`.
+
+**Done when:** with `PRIVACY_SHIELD=on`, a taught detail never appears in a request to the proxy, the reply and tool
+calls get the real value, a new email address in a message waits for Hide it or Send as is and the answer is
+remembered, and with the shield off requests are unchanged.
 
 ## Server-side chats and history
 

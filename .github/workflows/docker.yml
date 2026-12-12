@@ -46,6 +46,11 @@ jobs:
             file: browser/Dockerfile
             target: ""
             suffix: "-camofox"
+          - name: privacy
+            context: privacy
+            file: privacy/Dockerfile
+            target: ""
+            suffix: "-privacy"
     steps:
       - uses: actions/checkout@v7
 

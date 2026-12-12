@@ -791,3 +791,16 @@ body.login-page { overflow: auto; min-height: 100dvh; }
 .login-card input[aria-invalid="true"] { border-color: var(--err); }
 .login-error { margin: -4px 0 0; color: var(--err); font-size: 13.5px; font-weight: 500; }
 @media (pointer: coarse) { .model-star { width: 44px; height: 44px; opacity: .7; } }
+/* Settings -> Privacy shield, and the shield note under a reply. */
+.privacy-settings { display: grid; gap: 16px; }
+.privacy-settings .btn { min-height: 44px; }
+.privacy-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.privacy-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.field .privacy-list input.privacy-label { flex: 0 0 auto; width: 9.5rem; max-width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 5px 8px; font: 12px var(--f-mono); }
+.privacy-list .privacy-value { flex: 1 1 0; min-width: 6rem; min-width: 0; overflow-wrap: anywhere; }
+.privacy-list .privacy-allowed { flex: 0 0 auto; font: 12px var(--f-mono); color: var(--muted); width: 9.5rem; padding-left: 9px; }
+.privacy-list small { color: var(--muted); font-size: 12px; }
+.link-btn { background: none; border: 0; padding: 6px 4px; min-height: 32px; color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.link-btn:hover { text-decoration: underline; }
+.foot .shield-note { display: inline-flex; align-items: center; gap: 4px; }
+.privacy-card pre { font-size: 13px; }
