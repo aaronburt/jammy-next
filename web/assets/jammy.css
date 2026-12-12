@@ -619,6 +619,17 @@ button { cursor: pointer; }
 #memoryRecent:not(:empty) { grid-column: 1 / -1; }
 #memoryRecent a { color: var(--accent); font-weight: 600; }
 .mcp-secrets-help { margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.conn-section { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 8px 32px; align-items: start; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
+.conn-section > .conn-title { grid-column: 1 / -1; }
+.jobs-view .conn-title { margin: 0 0 4px; font-size: 17px; }
+.conn-section .jobs-intro code { font: 12.5px var(--f-mono); }
+.conn-scripts { grid-column: 1 / -1; }
+.conn-scripts:empty { display: none; }
+.conn-scripts > p { margin: 4px 0 8px; color: var(--muted); font-size: 13px; }
+.secret-name { font: 600 13.5px var(--f-mono); }
+.conn-script { margin: 0 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--glass); font: 12px/1.5 var(--f-mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+.script-card pre { max-height: 360px; overflow: auto; }
+.conn-section h3 { margin: 0 0 4px; font: 700 14px var(--f-display); letter-spacing: -.02em; }
 .task-form { display: grid; }
 .task-shortcuts { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 .task-shortcuts .btn { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }

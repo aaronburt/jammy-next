@@ -13,6 +13,7 @@ export function renderApprovals(box, m, pending) {
       card.className = "approval-card";
       card.dataset.approval = id;
       if (request.privacy) privacyCard(card, request);
+      else if (request.tool === "run_with_secrets") scriptCard(card, request);
       else toolCard(card, request);
       for (const button of card.querySelectorAll("button")) button.onclick = () => decide(m, id, button.dataset.choice);
       box.appendChild(card);
@@ -33,6 +34,23 @@ function toolCard(card, request) {
     : tool ? `Let ${request.server || "this MCP server"} run ${request.label}?` : "Run this command?";
   card.querySelector("pre").textContent = tool ? JSON.stringify(request.args, null, 2) : request.command;
   card.querySelector(".approval-reason").textContent = request.level ? `Rated ${request.level} risk: ${request.reason}` : request.reason;
+  waitNote(card, request);
+}
+
+// A script that would run with saved secrets. The values never reach the page; the script is what to read, since the
+// agent wrote it and it could print or send them. "Always" trusts this exact script with these secrets from now on.
+function scriptCard(card, request) {
+  card.classList.add("script-card");
+  card.setAttribute("aria-label", "Script approval");
+  card.innerHTML = '<h3></h3><p class="approval-reason"></p><p class="approval-wait" hidden></p><pre></pre><div class="question-options"><button type="button" class="btn" data-choice="once">Run once</button><button type="button" class="btn" data-choice="always">Always allow this script</button><button type="button" class="btn" data-choice="deny">Deny</button></div><p class="approval-error" role="status" hidden></p>';
+  const names = request.secrets.length ? request.secrets.join(", ") : "no secrets";
+  card.querySelector("h3").textContent = `Run ${request.label && request.label !== "a script" ? `“${request.label}”` : "this script"} with ${names}?`;
+  card.querySelector("pre").textContent = request.script;
+  card.querySelector(".approval-reason").textContent = `${request.reason ? request.reason + " " : ""}Check that it only sends ${request.secrets.length > 1 ? "these secrets" : "this secret"} where it should: it runs with the real values. Always allow saves it under Connections → Secrets, where you can remove it.`;
+  waitNote(card, request);
+}
+
+function waitNote(card, request) {
   if (request.unattended && request.expires) {
     const until = new Date(request.expires * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
     const wait = card.querySelector(".approval-wait");

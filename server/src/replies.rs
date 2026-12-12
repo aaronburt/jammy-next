@@ -168,7 +168,13 @@ async fn run_backend(
             let (event, payload) = block.split_once('\n').unwrap_or((&block, ""));
             match event {
                 "event: done" => return Ok(()),
-                "event: approval" | "event: approval.resolved" => reply.waiting.lock().unwrap().note(event, payload),
+                "event: approval" | "event: approval.resolved" => {
+                    reply.waiting.lock().unwrap().note(event, payload);
+                    // A connection call that needs approval is only made with the user's answer to this card.
+                    if event == "event: approval" {
+                        workspace.secrets().note_card(payload);
+                    }
+                }
                 // What the user decided on a privacy card: kept by the server, not shown in the chat.
                 "event: privacy.learn" => {
                     workspace.privacy().learn(chat.as_deref(), payload.strip_prefix("data: ").unwrap_or(payload));
@@ -386,12 +392,18 @@ impl Replies {
         let Some(workspace) = workspace else {
             return Status::ServiceUnavailable;
         };
-        match workspace.approval(body).await {
+        // Noted before it is passed on: the workspace makes an approved connection call as soon as it has the answer.
+        workspace.secrets().note_answer(&body);
+        let status = match workspace.approval(body.clone()).await {
             Ok(response) if response.status().is_success() => Status::NoContent,
             Ok(response) if response.status() == reqwest::StatusCode::NOT_FOUND => Status::Gone,
             Ok(response) if response.status().is_client_error() => Status::BadRequest,
             _ => Status::BadGateway,
+        };
+        if status != Status::NoContent {
+            workspace.secrets().forget(&body);
         }
+        status
     }
 }
 

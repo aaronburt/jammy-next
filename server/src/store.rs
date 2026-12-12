@@ -111,6 +111,23 @@ const MIGRATIONS: &[&str] = &[
         chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
         created INTEGER NOT NULL
     );",
+    // Secrets for scripts the agent runs in the runner container, and the scripts the user allowed to use them for good
+    // (see secrets.rs). Neither the page nor the workspace ever gets a value back.
+    "CREATE TABLE secrets (
+        name TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created INTEGER NOT NULL,
+        updated INTEGER NOT NULL
+    );
+    CREATE TABLE trusted_scripts (
+        hash TEXT PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        script TEXT NOT NULL,
+        secrets TEXT NOT NULL,
+        created INTEGER NOT NULL,
+        last_run INTEGER
+    );",
 ];
 
 pub struct Store(Mutex<Connection>);

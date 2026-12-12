@@ -48,7 +48,7 @@
     <button class="home" id="homeBtn" type="button" aria-label="New chat" title="New chat"></button>
     <button class="dock-btn" id="histBtn" type="button" aria-label="Chat history" aria-pressed="false"><svg width="20" height="20"><use href="#i-hist"/></svg><span class="tip">History</span></button>
     <button class="dock-btn" id="jobsTab" type="button" aria-label="Scheduled jobs" aria-pressed="false"><svg width="20" height="20"><use href="#i-clock"/></svg><span class="tip">Scheduled jobs</span></button>
-    <button class="dock-btn" id="mcpTab" type="button" aria-label="MCP servers" aria-pressed="false"><svg width="20" height="20"><use href="#i-plug"/></svg><span class="tip">MCP servers</span></button>
+    <button class="dock-btn" id="mcpTab" type="button" aria-label="MCP servers and secrets" aria-pressed="false"><svg width="20" height="20"><use href="#i-plug"/></svg><span class="tip">MCP servers and secrets</span></button>
     <button class="dock-btn" id="filesTab" type="button" aria-label="Uploaded files" aria-pressed="false" hidden><svg width="20" height="20"><use href="#i-folder"/></svg><span class="tip">Uploaded files</span></button>
     <button class="dock-btn" id="memoryTab" type="button" aria-label="Memory" aria-pressed="false"><svg width="20" height="20"><use href="#i-memory"/></svg><span class="tip">Memory</span></button>
     <div class="spacer"></div>
@@ -61,7 +61,7 @@
     <div class="topbar">
       <div class="title" id="chatTitle">New chat</div>
       <h1 class="title" id="jobsTitle">Scheduled jobs</h1>
-      <h1 class="title" id="mcpTitle">MCP servers</h1>
+      <h1 class="title" id="mcpTitle">Connections</h1>
       <h1 class="title" id="filesTitle">Uploads</h1>
       <h1 class="title" id="memoryTitle">Memory</h1>
       <button class="icon-btn handoff-button" id="handoffBtn" type="button" aria-label="Continue on another device" title="Continue on another device" hidden><svg width="20" height="20" aria-hidden="true"><use href="#i-handoff"/></svg></button>
@@ -93,6 +93,14 @@
         <div id="mcpList"></div>
         <div id="mcpForm"></div>
         <p class="jobs-status" id="mcpStatus" role="status"></p>
+        <section class="conn-section" aria-labelledby="secretsTitle">
+          <h2 class="conn-title" id="secretsTitle">Secrets</h2>
+          <p class="jobs-intro">Keys and addresses the agent's scripts can use without the agent ever seeing them, such as a Home Assistant token. The agent writes a bash script that uses <code>$HA_TOKEN</code>; you read it and approve it; a separate container runs it with the real values, and they're hidden in what comes back.</p>
+          <div id="secretsList"></div>
+          <div id="secretsForm"></div>
+          <div class="conn-scripts" id="scriptsList"></div>
+          <p class="jobs-status" id="secretsStatus" role="status"></p>
+        </section>
       </div>
     </section>
     <section class="jobs-view files-view" id="filesView" aria-labelledby="filesTitle" tabindex="-1">

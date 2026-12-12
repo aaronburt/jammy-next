@@ -262,6 +262,8 @@ export async function showMcp({ push = true } = {}) {
     return true;
   };
   if (await load()) showForm({});
+  // The secrets below the servers (secrets.js).
+  view.dispatchEvent(new Event("jammy:shown"));
 }
 
 $("mcpTab").onclick = () => { if (state.view === "mcp") open(state.activeId); else showMcp().then(() => view.focus({ preventScroll: true })); };

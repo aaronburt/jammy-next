@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::secrets::Secrets;
 use super::mcp::Mcp;
 use super::privacy::Privacy;
 use super::safety::Safety;
@@ -19,6 +20,7 @@ pub struct Workspace {
     safety: Safety,
     mcp: Mcp,
     privacy: Privacy,
+    secrets: Secrets,
 }
 
 impl Workspace {
@@ -28,7 +30,7 @@ impl Workspace {
             .read_timeout(Duration::from_secs(120))
             .build()
             .expect("a plain HTTP client always builds");
-        Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client, safety: Safety::default(), mcp: Mcp::default(), privacy: Privacy::default() }
+        Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client, safety: Safety::default(), mcp: Mcp::default(), privacy: Privacy::default(), secrets: Secrets::default() }
     }
 
     pub fn from_env() -> Result<Option<Self>, String> {
@@ -57,6 +59,16 @@ impl Workspace {
         self
     }
 
+    /// Adds the names of the saved secrets and the trusted scripts (never a value) to every reply.
+    pub fn with_secrets(mut self, secrets: Secrets) -> Self {
+        self.secrets = secrets;
+        self
+    }
+
+    pub fn secrets(&self) -> &Secrets {
+        &self.secrets
+    }
+
     pub fn privacy(&self) -> &Privacy {
         &self.privacy
     }
@@ -67,7 +79,7 @@ impl Workspace {
     }
 
     pub async fn reply(&self, body: Vec<u8>) -> reqwest::Result<Response> {
-        self.post("/reply", self.privacy.apply(self.mcp.apply(self.safety.apply(body)))).send().await
+        self.post("/reply", self.privacy.apply(self.secrets.apply(self.mcp.apply(self.safety.apply(body))))).send().await
     }
 
     /// The classifier's default mode, threshold and model as the workspace has them (`SHELL_RISK`, `RISK_MODEL_NAME`).
