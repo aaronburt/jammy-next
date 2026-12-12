@@ -47,7 +47,8 @@ class ShieldTests(unittest.TestCase):
     def test_facts_are_swapped_whatever_the_case_or_spacing_and_only_as_whole_words(self):
         text = "Post it to 12 rose lane,\n  Leeds for SAM ORTIZ, not Sam Ortizzi."
         redacted = self.shield.redact(text)
-        self.assertEqual(redacted, "Post it to {{ADDRESS_A}} for {{PERSON_A}}, not Sam Ortizzi.")
+        # "Sam" on its own is part of a hidden name, so it is hidden too; "Ortizzi" isn't "Ortiz".
+        self.assertEqual(redacted, "Post it to {{ADDRESS_A}} for {{PERSON_A}}, not {{PERSON_A_PART_A}} Ortizzi.")
         self.assertEqual(self.shield.restore("{{ ADDRESS_A }} and {{PERSON_A}} and {{UNKNOWN_A}}"),
                          "12 Rose Lane, Leeds and Sam Ortiz and {{UNKNOWN_A}}")
 
@@ -82,6 +83,20 @@ class ShieldTests(unittest.TestCase):
             ("IBAN", "GB82 WEST 1234 5698 7654 32"), ("SORT_CODE", "12-34-56"),
         })
 
+    def test_words_of_a_hidden_name_and_street_are_hidden_too(self):
+        shield = Shield.parse({"facts": [{"label": "PERSON_A", "value": "Rosalind Fairweather-Imbe"},
+                                         {"label": "ADDRESS_A", "value": "31 Calloway Terrace, Ashbourne"},
+                                         {"label": "PERSON_B", "value": "May Lee"}]})
+        self.assertEqual(shield.redact("Rosalind's from Calloway; Fairweather-Imbe at 31 Calloway Terrace, Ashbourne"),
+                         "{{PERSON_A_PART_A}}'s from {{ADDRESS_A_PART_A}}; {{PERSON_A_PART_B}}-{{PERSON_A_PART_C}} at {{ADDRESS_A}}")
+        # Parts match only as written, so a first name that is also a word doesn't hide the word; "Lee" is too short
+        # to matter either way, and the whole name still matches in any case.
+        self.assertEqual(shield.redact("you may ask May, or may lee"), "you may ask {{PERSON_B_PART_A}}, or {{PERSON_B}}")
+        self.assertEqual(shield.restore("hi {{PERSON_A_PART_A}}"), "hi Rosalind")
+        # A part hidden later in the request gets its pieces too.
+        shield.hide("Tobias Wren", "PERSON")
+        self.assertEqual(shield.redact("ask Tobias"), "ask {{PERSON_C_PART_A}}")
+
     def test_rules_find_street_addresses(self):
         text = ("I live at 123 Jury Lane, she's at 4b St John's road and he's on 10 Downing St. "
                 "It's a 10 minute walk past the 5 car park, and 3 more ways to do it.")
@@ -115,6 +130,10 @@ class FakeApprovals:
     async def ask(self, emit, **details):
         self.asked.append(details)
         return self.answers.pop(0)
+
+
+async def _found(*candidates):
+    return list(candidates)
 
 
 class ProtectTests(unittest.TestCase):
@@ -152,12 +171,13 @@ class ProtectTests(unittest.TestCase):
         self.assertEqual(events[0][1]["scope"], "chat")
 
     def test_part_of_a_hidden_detail_is_hidden_without_a_card(self):
+        # "Sam" is a word of the hidden "Sam Ortiz", so it is already hidden: no card, nothing new to learn.
         shield, events, approvals = self.run_protect("Sam said hi")
-        self.assertEqual(approvals.asked, [])
-        self.assertEqual(events, [
-            ("privacy.learn", {"action": "hide", "value": "Sam", "label": "PERSON_A_PART_A", "scope": "chat"}),
-            ("privacy", {"hidden": ["PERSON_A_PART_A"]})])
+        self.assertEqual((events, approvals.asked), ([], []))
         self.assertEqual(shield.redact("Sam and Sam Ortiz"), "{{PERSON_A_PART_A}} and {{PERSON_A}}")
+        # A part the word rule doesn't cover ("Leeds" from a hidden address) is learned for the chat when spotted.
+        found, _ = asyncio.run(screen(shield, "Leeds", lambda t: _found(Candidate("Leeds", "ADDRESS", "model"))))
+        self.assertEqual([(c.value, c.part_of) for c in found], [("Leeds", "ADDRESS_A")])
 
     def test_nothing_new_means_no_events(self):
         _, events, approvals = self.run_protect("Sam Ortiz lives at 12 Rose Lane, Leeds")
