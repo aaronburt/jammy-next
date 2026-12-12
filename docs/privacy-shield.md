@@ -42,7 +42,8 @@ shell runs echo "12 Rose Lane, Leeds" > label.txt
   formats (email addresses, phone numbers, card numbers that pass the Luhn check, IBANs, UK postcodes, National
   Insurance numbers, sort codes) and by the local detector when it is running. Each detail it doesn't know yet is put
   to you on a card before anything is sent: **Hide it** or **Send as is**. Jammy remembers either answer, so it asks
-  once per detail. A detail that is part of one already hidden (`Leeds` inside a hidden address) isn't asked about.
+  once per detail. A detail that is part of one already hidden (`Sam` when `Sam Ortiz` is, `Leeds` from a hidden
+  address) is hidden for that chat without a card, since only the whole value would otherwise be swapped.
 - **Without anyone watching**, in scheduled jobs and Discord, or when a card isn't answered within 10 minutes, a new
   detail is hidden for that chat only. Settings lists those as "only in …", with **Hide everywhere** to keep them.
 

@@ -49,6 +49,8 @@ class Candidate:
     value: str
     kind: str
     source: str = "rules"
+    # The placeholder of a hidden detail this is part of ("Sam" in a hidden "Sam Ortiz"), hidden without asking.
+    part_of: str | None = None
 
 
 def _norm(value: str) -> str:
@@ -238,7 +240,8 @@ def strip_plumbing(text: str) -> str:
 async def screen(shield: Shield, text: str, detect: Detect | None = None) -> tuple[list[Candidate], str | None]:
     """The details in `text` that the shield neither hides nor allows yet, at most MAX_SCREENED, and why the local
     detector failed when it did (the rules' finds still count)."""
-    text = strip_plumbing(text)
+    # What is already hidden is swapped out first, so only what would still reach the model is looked at.
+    text = shield.redact(strip_plumbing(text))
     found = rule_candidates(text)
     error = None
     if detect is not None and text.strip():
@@ -251,13 +254,15 @@ async def screen(shield: Shield, text: str, detect: Detect | None = None) -> tup
     for c in found:
         value = c.value.strip()
         key = _norm(value)
-        if len(value) < 3 or key in seen or shield.known(value) or PLACEHOLDER.fullmatch(value):
-            continue
-        # Skip what is already part of something hidden ("Leeds" inside a hidden address).
-        if any(key in _norm(v) for v in shield.facts.values()):
+        if (len(value) < 3 or key in seen or shield.known(value) or "{" in value or "}" in value
+                or value in shield.facts):
             continue
         seen.add(key)
-        out.append(Candidate(value, label_base(c.kind), c.source))
+        # Part of something already hidden ("Sam" when "Sam Ortiz" is, "Leeds" inside a hidden address): only the whole
+        # value would be swapped, so the part is hidden too, without a card, since the user already said it's private.
+        parent = next((label for label, v in shield.facts.items() if re.search(
+            r"(?<!\w)" + re.escape(key) + r"(?!\w)", _norm(v))), None)
+        out.append(Candidate(value, label_base(c.kind), c.source, parent))
     return out[:MAX_SCREENED], error
 
 
@@ -312,6 +317,12 @@ async def protect(shield: Shield, text: str, detect: Detect | None, approvals: A
     found, error = await screen(shield, text, detect)
     hidden: list[str] = []
     for c in found:
+        if c.part_of:
+            # Kept for this chat: the next chat finds it again and hides it the same way.
+            label = shield.hide(c.value, c.part_of + "_PART")
+            hidden.append(label)
+            await emit("privacy.learn", {"action": "hide", "value": c.value, "label": label, "scope": "chat"})
+            continue
         choice = "expired"
         if ask_user:
             choice = await approvals.ask(

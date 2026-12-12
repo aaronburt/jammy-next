@@ -95,7 +95,9 @@ class ShieldTests(unittest.TestCase):
                     Candidate("Priya Shah", "PERSON", "model")]
 
         found, error = asyncio.run(screen(self.shield, "[Jammy file delivery: x]\n\nSam Ortiz, Leeds, Priya Shah, hello@jammy.dev, a@b.io", detect))
-        self.assertEqual([(c.value, c.kind, c.source) for c in found], [("a@b.io", "EMAIL", "rules"), ("Priya Shah", "PERSON", "model")])
+        self.assertEqual([(c.value, c.kind, c.source, c.part_of) for c in found], [
+            ("a@b.io", "EMAIL", "rules", None), ("Leeds", "ADDRESS", "model", "ADDRESS_A"),
+            ("Priya Shah", "PERSON", "model", None)])
         self.assertIsNone(error)
 
         async def broken(text):
@@ -124,7 +126,8 @@ class ProtectTests(unittest.TestCase):
             events.append((event, data))
 
         async def detect(text):
-            return [Candidate("Priya Shah", "PERSON", "model")] if "Priya" in text else []
+            found = [Candidate("Priya Shah", "PERSON", "model")] if "Priya" in text else []
+            return found + ([Candidate("Sam", "PERSON", "model")] if "Sam " in text and "Sam Ortiz" not in text else [])
 
         approvals = FakeApprovals(*answers)
         asyncio.run(protect(shield, text, detect, approvals, emit, ask_user))
@@ -147,6 +150,14 @@ class ProtectTests(unittest.TestCase):
         self.assertEqual(events[0], ("privacy.learn", {"action": "hide", "value": "Priya Shah", "label": "PERSON_B", "scope": "chat"}))
         _, events, _ = self.run_protect("Priya Shah", ["expired"])
         self.assertEqual(events[0][1]["scope"], "chat")
+
+    def test_part_of_a_hidden_detail_is_hidden_without_a_card(self):
+        shield, events, approvals = self.run_protect("Sam said hi")
+        self.assertEqual(approvals.asked, [])
+        self.assertEqual(events, [
+            ("privacy.learn", {"action": "hide", "value": "Sam", "label": "PERSON_A_PART_A", "scope": "chat"}),
+            ("privacy", {"hidden": ["PERSON_A_PART_A"]})])
+        self.assertEqual(shield.redact("Sam and Sam Ortiz"), "{{PERSON_A_PART_A}} and {{PERSON_A}}")
 
     def test_nothing_new_means_no_events(self):
         _, events, approvals = self.run_protect("Sam Ortiz lives at 12 Rose Lane, Leeds")
