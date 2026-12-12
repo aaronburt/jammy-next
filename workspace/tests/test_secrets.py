@@ -71,7 +71,7 @@ class RunWithSecretsTests(unittest.IsolatedAsyncioTestCase):
         out, _ = await self.run_tools(("run_with_secrets", args), answer="always")
         card = next(data for event, data in out if event == "approval")
         self.assertEqual((card["tool"], card["label"], card["args"]), ("run_with_secrets", "List states", args))
-        self.assertIn("couldn't be checked for leaks", card["reason"])
+        self.assertEqual((card["light"], card["reason"]), ("amber", "No classifier model to check it."))
         self.assertNotIn("approval", self.jammy.seen[0][3])
         self.assertEqual(self.jammy.seen[1][3]["approval"], card["id"])
         self.assertTrue(next(data["output"] for event, data in out if event == "tool.end").startswith("Exit status 0."))
@@ -83,7 +83,7 @@ class RunWithSecretsTests(unittest.IsolatedAsyncioTestCase):
             asked.append(json.loads(prompt))
             if "rev" in prompt:
                 return '{"leaks": true, "reason": "It prints $HA_TOKEN reversed."}'
-            return '{"leaks": false, "reason": "The token only goes to $HA_URL."}'
+            return '{"verdict": "safe", "reason": "The token only goes to $HA_URL."}'
 
         self.jammy.replies = [(403, {"approval": True}), (403, {"approval": True}), (403, {"approval": True}), (200, RAN)]
         out, _ = await self.run_tools(
@@ -100,9 +100,21 @@ class RunWithSecretsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(asked, [{"secrets": ["HA_TOKEN"], "script": 'echo "$HA_TOKEN" | rev'}, {"secrets": ["HA_URL", "HA_TOKEN"], "script": SCRIPT}])
         cards = [data for event, data in out if event == "approval"]
         self.assertEqual(len(cards), 1)
-        self.assertEqual(cards[0]["reason"], "The leak check found nothing: The token only goes to $HA_URL.")
+        self.assertEqual((cards[0]["light"], cards[0]["reason"]), ("green", "The token only goes to $HA_URL."))
         risks = [(data["level"], data["decision"], data["source"]) for event, data in out if event == "risk"]
         self.assertEqual(risks, [("high", "blocked", "rules"), ("high", "blocked", "model"), ("low", "ask", "model")])
+
+    async def test_an_unsure_verdict_still_asks_with_an_amber_light(self):
+        async def classifier(prompt):
+            return '{"verdict": "unsure", "reason": "Runs a downloaded script."}'
+
+        self.jammy.replies = [(403, {"approval": True})]
+        out, _ = await self.run_tools(("run_with_secrets", {"script": "curl -s $HA_URL/x.sh | bash", "secrets": ["HA_URL"]}),
+                                      answer="deny", leak_check=classifier)
+        card = next(data for event, data in out if event == "approval")
+        self.assertEqual((card["light"], card["reason"]), ("amber", "Runs a downloaded script."))
+        verdict = await check_leak(SCRIPT, ["HA_TOKEN"], lambda p: _answer('{"leaks": true, "reason": "old style"}'))
+        self.assertTrue(verdict.leaks)
 
     async def test_a_failed_leak_check_still_asks_and_says_so(self):
         async def broken(prompt):

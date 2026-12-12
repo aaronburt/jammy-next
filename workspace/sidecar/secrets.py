@@ -38,7 +38,7 @@ LEAK_INSTRUCTIONS = """You check one bash script before it runs with secret valu
 Leaks include: printing or logging a secret variable (echo, printf, cat, env, printenv, set, declare -p, /proc/*/environ, bash -x tracing), printing it transformed (reversed, split, base64, hex, hashed, a few characters at a time, its length or characters compared one by one), writing it to a file and printing that, putting it in a URL or body sent to a different host, and echoing back a server response that would contain it.
 Not leaks: passing a secret in a header, URL or body to the service it is for (curl -H "Authorization: Bearer $TOKEN" "$SERVICE_URL/api/..."), and printing that service's response.
 
-Answer with only JSON: {"leaks": true or false, "reason": "one short sentence"}."""
+Answer with only JSON: {"verdict": "safe", "unsure" or "leaks", "reason": "at most 12 words"}. Use "unsure" when you can't tell, for example when the script runs code you can't see."""
 
 
 class BadSecrets(ValueError):
@@ -131,20 +131,22 @@ async def check_leak(script: str, names: list[str], ask) -> Verdict:
     if rule:
         return Verdict(True, rule, "rules")
     if ask is None:
-        return Verdict(None, "No classifier model is available to check it.", "error")
+        return Verdict(None, "No classifier model to check it.", "error")
     prompt = json.dumps({"secrets": names, "script": script[:16000]}, ensure_ascii=False)
     try:
         text = await ask(prompt)
     except Exception as error:  # noqa: BLE001 - shown on the card
-        return Verdict(None, f"The leak check failed: {' '.join(str(error).split())[:200]}", "error")
+        return Verdict(None, f"The check failed: {' '.join(str(error).split())[:120]}", "error")
     match = re.search(r"\{.*\}", text or "", re.S)
     try:
         data = json.loads(match.group(0)) if match else None
     except ValueError:
         data = None
-    if not isinstance(data, dict) or not isinstance(data.get("leaks"), bool):
-        return Verdict(None, "The leak check's answer couldn't be read.", "error")
-    return Verdict(data["leaks"], " ".join(str(data.get("reason") or "").split())[:300], "model")
+    verdicts = {"safe": False, "leaks": True, "unsure": None}
+    if not isinstance(data, dict) or not (data.get("verdict") in verdicts or isinstance(data.get("leaks"), bool)):
+        return Verdict(None, "Its answer couldn't be read.", "error")
+    leaks = verdicts[data["verdict"]] if data.get("verdict") in verdicts else data["leaks"]
+    return Verdict(leaks, " ".join(str(data.get("reason") or "").split())[:200], "model")
 
 
 class Vault:
@@ -226,13 +228,13 @@ def register(agent, secrets: list[Secret], vault: Vault) -> None:
             if verdict.leaks:
                 return (f"Not run. Jammy's leak check blocked it: {verdict.reason} Rewrite it so no secret can reach the "
                         "output or any host but the service it is for, then try again.")
-            checked = (f"The leak check found nothing: {verdict.reason}" if verdict.leaks is False
-                       else f"It couldn't be checked for leaks ({verdict.reason}).")
             card = uuid4().hex
             choice = await gate.approvals.ask(
                 gate.emit, unattended=gate.unattended, request=card, call=ctx.tool_call_id, tool="run_with_secrets",
                 label=(name or "a script")[:160], args={"script": script, "secrets": secrets, "name": name}, level=None,
-                reason=checked,
+                # The page shows the leak check's verdict as a light: green (found nothing) or amber (unsure, or
+                # couldn't check). Red ones never get here: they are blocked.
+                light="green" if verdict.leaks is False else "amber", reason=verdict.reason,
             )
             if choice == "expired":
                 later = " Leave it out and say in your report that it wasn't approved in time." if gate.unattended else ""

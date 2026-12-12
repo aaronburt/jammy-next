@@ -42,11 +42,15 @@ function toolCard(card, request) {
 function scriptCard(card, request) {
   card.classList.add("script-card");
   card.setAttribute("aria-label", "Script approval");
-  card.innerHTML = '<h3></h3><p class="approval-reason"></p><p class="approval-wait" hidden></p><pre></pre><div class="question-options"><button type="button" class="btn" data-choice="once">Run once</button><button type="button" class="btn" data-choice="always">Always allow this script</button><button type="button" class="btn" data-choice="deny">Deny</button></div><p class="approval-error" role="status" hidden></p>';
+  card.innerHTML = '<h3></h3><p class="leak-light"><span class="light-dot" aria-hidden="true"></span><b></b> <span class="leak-why"></span></p><p class="approval-wait" hidden></p><pre></pre><div class="question-options"><button type="button" class="btn" data-choice="once">Run once</button><button type="button" class="btn" data-choice="always" title="Trust this exact script from now on. Remove it under Connections → Secrets.">Always allow</button><button type="button" class="btn" data-choice="deny">Deny</button></div><p class="approval-error" role="status" hidden></p>';
   const names = request.secrets.length ? request.secrets.join(", ") : "no secrets";
   card.querySelector("h3").textContent = `Run ${request.label && request.label !== "a script" ? `“${request.label}”` : "this script"} with ${names}?`;
   card.querySelector("pre").textContent = request.script;
-  card.querySelector(".approval-reason").textContent = `${request.reason ? request.reason + " " : ""}Check that it only sends ${request.secrets.length > 1 ? "these secrets" : "this secret"} where it should: it runs with the real values. Always allow saves it under Connections → Secrets, where you can remove it.`;
+  // The leak check's verdict as a traffic light. Red scripts are blocked before they get a card.
+  const light = card.querySelector(".leak-light");
+  light.classList.add("light-" + request.light);
+  light.querySelector("b").textContent = request.light === "green" ? "No leak found." : "Not sure it's safe.";
+  light.querySelector(".leak-why").textContent = request.reason;
   waitNote(card, request);
 }
 
