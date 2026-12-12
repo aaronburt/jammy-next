@@ -187,6 +187,37 @@ class Camofox:
             return f"{note}\n\n{result}"
         return [note, *result] if isinstance(result, list) else [note, result]
 
+    async def render(self, url: str) -> tuple[str, str]:
+        """Load a page in a throwaway tab, the way a person's browser would (JavaScript, cookies, consent dialogs), and
+        return its final URL and rendered HTML. read_page falls back to this when a plain fetch is blocked or finds no
+        text."""
+        def payload(result):
+            # A restart note comes first in a list; the JSON answer is the last part.
+            return result[-1] if isinstance(result, list) and result else result
+
+        opened = payload(await self.call("create_tab", url=web_url(url)))
+        tab_id = opened.get("tabId") if isinstance(opened, dict) else None
+        if not isinstance(tab_id, str):
+            raise ToolFailed("The browser didn't open a tab.")
+        try:
+            try:
+                await self.call("wait", tabId=tab_id, timeout=8000, waitForNetwork=True, dismissConsent=True)
+            except ToolFailed:
+                pass  # A page that never goes quiet can still be read.
+            result = payload(await self.call(
+                "evaluate", tabId=tab_id,
+                expression="({url: location.href, html: document.documentElement.outerHTML.slice(0, 4000000)})"))
+        finally:
+            try:
+                await self.call("close_tab", tabId=tab_id)
+            except Exception:
+                log.debug("couldn't close render tab %s", tab_id)
+        page = result.get("result") if isinstance(result, dict) else None
+        if not isinstance(page, dict) or not isinstance(page.get("html"), str):
+            raise ToolFailed("The browser didn't return the page.")
+        final = page.get("url") if isinstance(page.get("url"), str) else url
+        return final, page["html"]
+
     def register(self, agent) -> None:
         @agent.tool_plain
         async def browser_open(url: str):

@@ -3,23 +3,100 @@ main text. Both are read-only, so they need no approval; what they return is unt
 
 import asyncio
 import ipaddress
+import json
 import os
 import socket
+import re
 from typing import Any, Literal
-from urllib.parse import urljoin
+from urllib.parse import parse_qs, urljoin, urlsplit
+from xml.etree import ElementTree
 
 import httpx2 as httpx
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
 
 from .browser import web_url
 
-USER_AGENT = "Mozilla/5.0 (compatible; Jammy/1.0; +https://github.com/aaronburt/jammy-next)"
+# A plain browser's headers: many news sites and CDNs answer 403 to anything that calls itself a bot, and Jammy reads
+# a page only because its user asked for it.
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.5",
+    "Accept-Language": "en-GB,en;q=0.7",
+}
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
 PAGE_CHARS = 12_000
 TEXT_TYPES = ("text/plain", "text/markdown", "text/csv", "application/json", "application/xml", "text/xml")
+FEED_TYPES = ("application/rss+xml", "application/atom+xml", "application/rdf+xml", "application/feed+json")
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 TimeRange = Literal["day", "week", "month", "year"]
+# Answers that mean "not for robots" rather than "not here": the browser may still get the page.
+BLOCKED = (401, 403, 406, 429, 451, 503)
+# Less main text than this from an HTML page usually means a JavaScript app, a consent wall or a bot check.
+THIN_TEXT = 200
+CHALLENGE = re.compile(r"just a moment|enable javascript|verify (that )?you are (a )?human|are you a robot|captcha|"
+                       r"access denied|unusual traffic", re.I)
+SEARCH_HOSTS = re.compile(r"(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.yahoo\.com|yandex\.[a-z]+|"
+                          r"startpage\.com|ecosia\.org|search\.brave\.com|baidu\.com)$")
+NEXT_STEPS = ("Don't stop here: open another result from your search, search again with other words or for another "
+              "source on the same story, or try the browser tools.")
+
+
+class Blocked(ToolFailed):
+    """The site refused a plain fetch in a way a real browser may get past."""
+
+
+def search_query(url: str) -> str | None:
+    """The query of a search engine's results page, which read_page answers with web_search instead: those pages
+    block fetches, need JavaScript or show a CAPTCHA."""
+    try:
+        target = urlsplit(url)
+    except ValueError:
+        return None
+    host = (target.hostname or "").lower()
+    if not SEARCH_HOSTS.search(host) or host.startswith(("news.google.", "scholar.google.", "maps.google.")):
+        return None
+    if not re.search(r"/(search|html|s|web)?/?$", target.path or "/"):
+        return None
+    params = parse_qs(target.query)
+    query = next((params[k][0] for k in ("q", "p", "query", "text", "wd") if params.get(k)), "")
+    return query.strip() or None
+
+
+def feed(text: str) -> str | None:
+    """An RSS or Atom feed as a readable list of entries, or None when the XML isn't a feed."""
+    try:
+        root = ElementTree.fromstring(text.encode() if isinstance(text, str) else text)
+    except (ElementTree.ParseError, ValueError):
+        return None
+
+    def local(tag) -> str:
+        return tag.rsplit("}", 1)[-1].lower() if isinstance(tag, str) else ""
+
+    def child(node, *names) -> str:
+        for item in node:
+            if local(item.tag) in names:
+                if local(item.tag) == "link" and item.get("href"):
+                    return item.get("href").strip()
+                return " ".join("".join(item.itertext()).split())
+        return ""
+
+    if local(root.tag) not in ("rss", "feed", "rdf"):
+        return None
+    entries = [n for n in root.iter() if local(n.tag) in ("item", "entry")]
+    channel = next((n for n in root.iter() if local(n.tag) == "channel"), root)
+    lines = [f"# {child(channel, 'title')}" if child(channel, "title") else "# Feed"]
+    for entry in entries[:60]:
+        title, link = child(entry, "title"), child(entry, "link", "guid")
+        when = child(entry, "pubdate", "published", "updated", "date")
+        summary = re.sub(r"<[^>]+>", " ", child(entry, "description", "summary"))
+        summary = " ".join(summary.split())[:300]
+        line = f"- [{title or link}]({link})" if link else f"- {title}"
+        lines.append(line + (f" ({when})" if when else "") + (f": {summary}" if summary and summary != title else ""))
+    if not entries:
+        lines.append("(No entries.)")
+    return "\n".join(lines)
 
 
 async def resolve(host: str) -> list[str]:
@@ -44,22 +121,30 @@ def extract(html: str, url: str) -> tuple[str, str]:
 
     text = trafilatura.extract(html, url=url, output_format="markdown", include_links=True, include_tables=True,
                                favor_recall=True) or ""
+    if len(text.strip()) < THIN_TEXT:
+        # Pages without an article shape (listings, index pages) can still have plenty of plain text.
+        plain = trafilatura.html2txt(html) or ""
+        if len(plain.strip()) > len(text.strip()):
+            text = plain
     meta = trafilatura.extract_metadata(html, default_url=url)
     title = (meta.title if meta and meta.title else "").strip()
     return title, text.strip()
 
 
 class Web:
-    def __init__(self, searxng_url: str | None, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(self, searxng_url: str | None, transport: httpx.AsyncBaseTransport | None = None,
+                 browser: Any = None) -> None:
         self.searxng_url = searxng_url.rstrip("/") if searxng_url else None
         self.transport = transport
+        # The chat's Camofox browser (browser.Camofox), when there is one: read_page's fallback.
+        self.browser = browser
 
     @classmethod
     def from_env(cls) -> "Web":
         return cls(os.environ.get("SEARXNG_URL", "").strip() or None)
 
     def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=httpx.Timeout(20, connect=10),
+        return httpx.AsyncClient(headers=HEADERS, timeout=httpx.Timeout(20, connect=10),
                                  follow_redirects=False, trust_env=False, transport=self.transport)
 
     async def search(self, query: str, page: int = 1, time_range: TimeRange | None = None,
@@ -102,7 +187,8 @@ class Web:
             out["answers"] = answers[:3]
         if not results:
             failed = [e[0] for e in body.get("unresponsive_engines", []) if isinstance(e, list) and e]
-            out["note"] = "No results." + (f" These engines failed: {', '.join(failed)}." if failed else "")
+            out["note"] = ("No results." + (f" These engines failed: {', '.join(failed)}." if failed else "")
+                           + " Search again with fewer or different words, or without time_range.")
         return out
 
     async def fetch(self, url: str) -> tuple[str, str, str]:
@@ -112,14 +198,17 @@ class Web:
                 web_url(url)
                 await public_host(httpx.URL(url).host)
                 try:
-                    async with client.stream("GET", url, headers={"Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5"}) as response:
+                    async with client.stream("GET", url) as response:
                         if response.is_redirect and "location" in response.headers:
                             url = urljoin(url, response.headers["location"])
                             continue
+                        if response.status_code in BLOCKED:
+                            raise Blocked(f"The site answered {response.status_code} for {url}.")
                         if response.status_code >= 400:
                             raise ToolFailed(f"The site answered {response.status_code} for {url}.")
                         media = response.headers.get("content-type", "").split(";")[0].strip().lower()
-                        if media and media not in HTML_TYPES + TEXT_TYPES and not media.startswith("text/"):
+                        readable = HTML_TYPES + TEXT_TYPES + FEED_TYPES
+                        if media and media not in readable and not media.startswith("text/") and not media.endswith(("+xml", "+json")):
                             raise ToolFailed(f"{url} is {media}, not a web page. Download it with the shell instead.")
                         body = bytearray()
                         async for chunk in response.aiter_bytes():
@@ -127,34 +216,74 @@ class Web:
                             if len(body) > MAX_BYTES:
                                 raise ToolFailed(f"{url} is larger than 5 MB. Download it with the shell instead.")
                         return url, media or "text/html", bytes(body).decode(response.encoding or "utf-8", errors="replace")
+                except httpx.TimeoutException as error:
+                    raise Blocked(f"{url} took too long to answer.") from error
                 except httpx.HTTPError as error:
                     raise ToolFailed(f"Couldn't fetch {url}: {error.__class__.__name__}.") from error
         raise ToolFailed(f"{url} redirected more than {MAX_REDIRECTS} times.")
 
     async def read(self, url: str, offset: int = 0) -> str:
-        final, media, body = await self.fetch(web_url(url))
+        url = web_url(url)
+        if self.searxng_url is not None and (query := search_query(url)):
+            results = await self.search(query)
+            return ("read_page doesn't open search engine pages, so here are web_search results for "
+                    f"{query!r} instead. Use web_search for searches.\n\n" + json.dumps(results, ensure_ascii=False, indent=1))
+        note = None
+        try:
+            final, media, body = await self.fetch(url)
+        except Blocked as error:
+            if self.browser is None:
+                raise ToolFailed(f"{error} {NEXT_STEPS}") from error
+            final, media, body = await self.rendered(url, str(error))
+            note = f"{error} Jammy read it in the browser instead."
+        except ToolFailed as error:
+            raise ToolFailed(f"{error} {NEXT_STEPS}") from error
         if media in HTML_TYPES:
             title, text = await asyncio.to_thread(extract, body, final)
+            if self.browser is not None and note is None and (len(text) < THIN_TEXT or CHALLENGE.search(text[:600])):
+                try:
+                    final, media, body = await self.rendered(final, "")
+                except ToolFailed:
+                    pass  # Keep what the plain fetch found.
+                else:
+                    rendered = await asyncio.to_thread(extract, body, final)
+                    if len(rendered[1]) > len(text):
+                        title, text = rendered
+                        note = "The plain fetch found little text, so Jammy read this page in the browser."
             if not text:
-                text = "(Jammy found no main text on this page. It may need JavaScript; use the browser tools if they are available.)"
+                text = "(Jammy found no main text on this page. " + NEXT_STEPS + ")"
+        elif (media in FEED_TYPES or "xml" in media) and (items := feed(body)):
+            title, text = "", items
         else:
             title, text = "", body.strip()
         offset = max(0, offset)
         part = text[offset:offset + PAGE_CHARS]
-        head = [f"Title: {title}" if title else None, f"URL: {final}"]
+        head = [f"Title: {title}" if title else None, f"URL: {final}", note]
         end = offset + len(part)
         if end < len(text):
             head.append(f"Showing characters {offset}-{end} of {len(text)}. Call read_page again with offset={end} for more.")
         return "\n".join(h for h in head if h) + "\n\n" + part
 
-    def register(self, agent) -> None:
+    async def rendered(self, url: str, why: str) -> tuple[str, str, str]:
+        """The page as the chat's browser sees it, after JavaScript, for when a plain fetch is refused or thin."""
+        try:
+            final, html = await self.browser.render(url)
+        except ToolFailed as error:
+            raise ToolFailed(" ".join(p for p in (why, f"The browser couldn't load it either: {error}", NEXT_STEPS) if p)) from error
+        return final, "text/html", html
+
+    def register(self, agent, browser: Any = None) -> None:
+        if browser is not None:
+            self.browser = browser
         if self.searxng_url is not None:
             self.register_search(agent)
 
         @agent.tool_plain
         async def read_page(url: str, offset: int = 0) -> str:
-            """Fetch a public web page and return its title and main text as Markdown, with links. Long pages come in
-            parts: use the offset the reply gives to read on.
+            """Fetch a public web page (or an RSS/Atom feed) and return its title and main text as Markdown, with links.
+            When the site blocks the fetch or the page needs JavaScript, Jammy reads it in the browser instead, if there
+            is one. Long pages come in parts: use the offset the reply gives to read on. Not for search engine pages:
+            use web_search.
 
             Args:
                 url: An http or https URL with a public hostname.

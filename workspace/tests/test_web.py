@@ -8,6 +8,7 @@ import httpx2 as httpx
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
 
 from sidecar import agent as agent_module
+from sidecar import web as sidecar_web
 from sidecar.agent import build_agent, stream_reply
 from sidecar.memory import Memory
 from sidecar.web import Web
@@ -75,7 +76,7 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
     async def test_empty_results_name_the_engines_that_failed(self):
         body = {"results": [], "unresponsive_engines": [["duckduckgo", "CAPTCHA"], ["mojeek", "timeout"]]}
         out = await self.web(lambda r: httpx.Response(200, json=body)).search("kettle")
-        self.assertEqual(out["note"], "No results. These engines failed: duckduckgo, mojeek.")
+        self.assertTrue(out["note"].startswith("No results. These engines failed: duckduckgo, mojeek. Search again"))
 
     async def test_searxng_errors_are_shown_as_they_came(self):
         with self.assertRaisesRegex(ToolFailed, "403.*search.formats"):
@@ -129,6 +130,90 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ToolFailed, "application/pdf.*shell"):
             await web.read("https://example.org/a.pdf")
 
+    async def test_feeds_are_read_as_a_list_of_entries(self):
+        self.resolve(lambda host: public())
+        rss = """<?xml version="1.0"?><rss version="2.0"><channel><title>Top stories</title>
+        <item><title>Storm hits coast</title><link>https://news.example.org/storm</link>
+        <pubDate>Fri, 11 Dec 2026 09:00:00 GMT</pubDate><description>&lt;b&gt;Winds&lt;/b&gt; of 90mph.</description></item>
+        <item><title>Budget passed</title><link>https://news.example.org/budget</link></item>
+        </channel></rss>"""
+        web = self.web(lambda r: httpx.Response(200, text=rss, headers={"content-type": "application/rss+xml"}))
+        text = await web.read("https://news.example.org/rss")
+        self.assertIn("# Top stories", text)
+        self.assertIn("- [Storm hits coast](https://news.example.org/storm) (Fri, 11 Dec 2026 09:00:00 GMT): Winds of 90mph.", text)
+        self.assertIn("- [Budget passed](https://news.example.org/budget)", text)
+
+        atom = """<feed xmlns="http://www.w3.org/2005/Atom"><title>Blog</title>
+        <entry><title>Hello</title><link href="https://blog.example.org/hello"/><updated>2026-12-01</updated></entry></feed>"""
+        web = self.web(lambda r: httpx.Response(200, text=atom, headers={"content-type": "application/atom+xml"}))
+        self.assertIn("- [Hello](https://blog.example.org/hello) (2026-12-01)", await web.read("https://blog.example.org/feed"))
+
+    async def test_search_engine_pages_are_answered_with_web_search(self):
+        self.resolve(lambda host: public())
+        web = self.web(lambda r: httpx.Response(200, json=SEARCH))
+        for url in ("https://www.bing.com/search?q=kettle+guide", "https://html.duckduckgo.com/html/?q=kettle%20guide",
+                    "https://www.google.co.uk/search?q=kettle+guide&hl=en"):
+            with self.subTest(url=url):
+                text = await web.read(url)
+                self.assertIn("web_search results for 'kettle guide'", text)
+                self.assertIn("https://example.org/kettle", text)
+        self.assertTrue(all(r.url.host == "searxng" for r in self.requests))
+
+        # Without SearXNG, or for a page that isn't a results page, read_page fetches it as usual.
+        self.assertIsNone(sidecar_web.search_query("https://www.google.com/maps?q=x"))
+        self.assertIsNone(sidecar_web.search_query("https://news.google.com/rss/search?q=x"))
+        self.assertIsNone(sidecar_web.search_query("https://www.bbc.co.uk/news/articles/c1"))
+
+    async def test_blocked_or_empty_pages_are_read_in_the_browser(self):
+        self.resolve(lambda host: public())
+        browser = mock.Mock()
+        browser.render = mock.AsyncMock(return_value=("https://example.org/kettle?from=browser", ARTICLE))
+
+        web = self.web(lambda r: httpx.Response(403, text="Forbidden"))
+        web.browser = browser
+        text = await web.read("https://example.org/kettle")
+        self.assertIn("URL: https://example.org/kettle?from=browser", text)
+        self.assertIn("answered 403", text)
+        self.assertIn("read it in the browser", text)
+        self.assertIn("Descale it every month", text)
+
+        shell = "<html><head><title>App</title></head><body><div id=root></div><noscript>Enable JavaScript</noscript></body></html>"
+        web = self.web(lambda r: httpx.Response(200, html=shell))
+        web.browser = browser
+        text = await web.read("https://example.org/app")
+        self.assertIn("found little text", text)
+        self.assertIn("Descale it every month", text)
+
+        # No browser: the failure says what to try next rather than ending the research.
+        with self.assertRaisesRegex(ToolFailed, "answered 403.*search again"):
+            await self.web(lambda r: httpx.Response(403)).read("https://example.org/kettle")
+        with self.assertRaisesRegex(ToolFailed, "answered 404.*search again"):
+            await self.web(lambda r: httpx.Response(404)).read("https://example.org/kettle")
+
+        browser.render = mock.AsyncMock(side_effect=ToolFailed("Camofox is unavailable."))
+        web = self.web(lambda r: httpx.Response(429))
+        web.browser = browser
+        with self.assertRaisesRegex(ToolFailed, "answered 429.*browser couldn't load it either: Camofox is unavailable"):
+            await web.read("https://example.org/kettle")
+
+    async def test_the_browser_renders_a_page_in_a_throwaway_tab(self):
+        from sidecar.browser import Camofox
+        browser = Camofox("http://camofox:9377", "key", "chat", None)
+        browser.client = mock.Mock()
+        browser.client.direct_call_tool = mock.AsyncMock(side_effect=[
+            {"tabId": "tab-9"}, ToolFailed("still loading"),
+            {"ok": True, "result": {"url": "https://example.org/final", "html": ARTICLE}}, {"ok": True},
+        ])
+        self.assertEqual(await browser.render("https://example.org/start"), ("https://example.org/final", ARTICLE))
+        calls = [c.args[0] for c in browser.client.direct_call_tool.await_args_list]
+        self.assertEqual(calls, ["camofox_create_tab", "camofox_wait", "camofox_evaluate", "camofox_close_tab"])
+
+        browser.client.direct_call_tool = mock.AsyncMock(side_effect=[
+            {"tabId": "tab-9"}, {"ok": True}, ToolFailed("crashed"), {"ok": True}])
+        with self.assertRaisesRegex(ToolFailed, "crashed"):
+            await browser.render("https://example.org/start")
+        self.assertEqual(browser.client.direct_call_tool.await_args_list[-1].args[0], "camofox_close_tab")
+
 
 class WebAgentTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -143,6 +228,7 @@ class WebAgentTests(unittest.IsolatedAsyncioTestCase):
         names = {tool.name for tool in seen[0][1].function_tools}
         self.assertTrue({"web_search", "read_page"} <= names)
         self.assertIn("Use `web_search`", seen[0][1].instructions)
+        self.assertIn("keep going until you have an answer", seen[0][1].instructions)
 
         model, seen = scripted("Hi.")
         agent = build_agent(model, web=Web(None))

@@ -199,9 +199,12 @@ The agent has two built-in web tools in every chat, scheduled job and Discord re
   what they return.
 - `read_page` fetches a public page from the workspace and keeps its title and main text as Markdown, with links
   (via [trafilatura](https://trafilatura.readthedocs.io/)). Long pages come in parts of 12,000 characters. It only
-  reads HTML and text up to 5 MB, and it refuses any host that resolves to a private address, also after a redirect,
-  so a page can't steer it at `jammy`, `llm` or your LAN. Pages that need JavaScript come back empty; the
-  [browser tools](#browser-tools) handle those.
+  reads HTML, text and RSS/Atom feeds (as a list of entries) up to 5 MB, and it refuses any host that resolves to a
+  private address, also after a redirect, so a page can't steer it at `jammy`, `llm` or your LAN. It sends a plain
+  browser's headers, since many news sites refuse anything that calls itself a bot. When a site still refuses it
+  (401, 403, 429, 503 and the like, or a timeout) or the page has almost no text without JavaScript, it reads the page
+  in the chat's Camofox browser instead, when the [browser tools](#browser-tools) are set up. A search engine's results
+  page (Google, Bing, DuckDuckGo) is answered with `web_search` results for the same query.
 
 The pages `read_page` opened show as "Pages visited" cards under the reply, like the browser's.
 
