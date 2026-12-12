@@ -4,6 +4,7 @@ extern crate rocket;
 mod auth;
 mod chats;
 mod commands;
+mod connections;
 mod discord;
 mod handoff;
 mod jobs;
@@ -127,8 +128,9 @@ fn rocket() -> _ {
     let safety = safety::Safety::new(store.clone());
     let mcp = mcp::Mcp::new(store.clone());
     let privacy = privacy::Privacy::from_env(store.clone());
+    let connections = connections::Connections::new(store.clone());
     let workspace = or_exit(workspace::Workspace::from_env())
-        .map(|w| Arc::new(w.with_safety(safety.clone()).with_mcp(mcp.clone()).with_privacy(privacy.clone())));
+        .map(|w| Arc::new(w.with_safety(safety.clone()).with_mcp(mcp.clone()).with_privacy(privacy.clone()).with_connections(connections.clone())));
     let uploads = or_exit(uploads::Uploads::from_env(store.clone())).map(Arc::new);
     let page = or_exit(render_page(&raw, workspace.is_some(), updater.is_some(), uploads.as_ref().map_or(0, |u| u.limit), &version(), auth.sign_out(), privacy.enabled()));
     let outputs = or_exit(outputs::Outputs::from_env().map_err(|e| format!("can't open JAMMY_FILES_DIR: {e}"))).map(Arc::new);
@@ -179,6 +181,9 @@ fn rocket() -> _ {
         .mount("/api/privacy", routes![privacy::read, privacy::create, privacy::update, privacy::remove])
         .manage(mcp)
         .mount("/api/mcp", routes![mcp::list, mcp::create, mcp::update, mcp::remove, mcp::test])
+        .manage(connections)
+        .mount("/api/connections", routes![connections::list, connections::create, connections::update, connections::remove, connections::test])
+        .mount("/internal/connections", routes![connections::request])
         .mount("/api/browser", routes![workspace::browser])
         .manage(memory::MemoryTab::new(store.clone(), idle))
         .mount("/api/memory", routes![memory::list, memory::read, memory::write, memory::remove])

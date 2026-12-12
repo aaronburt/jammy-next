@@ -111,6 +111,21 @@ const MIGRATIONS: &[&str] = &[
         chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
         created INTEGER NOT NULL
     );",
+    // HTTP APIs the agent calls through the server, whose URL and secret headers never reach the workspace
+    // (see connections.rs).
+    "CREATE TABLE connections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        note TEXT NOT NULL DEFAULT '',
+        url TEXT NOT NULL,
+        headers TEXT NOT NULL DEFAULT '{}',
+        methods TEXT NOT NULL DEFAULT '[\"GET\"]',
+        paths TEXT NOT NULL DEFAULT '[\"/\"]',
+        approval TEXT NOT NULL DEFAULT 'writes',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created INTEGER NOT NULL
+    );",
 ];
 
 pub struct Store(Mutex<Connection>);

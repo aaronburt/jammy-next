@@ -29,7 +29,9 @@ function toolCard(card, request) {
   card.setAttribute("aria-label", tool ? "Tool call approval" : "Command approval");
   card.innerHTML = '<h3></h3><p class="approval-reason"></p><p class="approval-wait" hidden></p><pre></pre><div class="question-options"><button type="button" class="btn" data-choice="once">Approve once</button><button type="button" class="btn" data-choice="deny">Deny</button></div><p class="approval-error" role="status" hidden></p>';
   // An MCP tool acts outside the workspace, so the card names the server and the tool and shows what it would be sent.
-  card.querySelector("h3").textContent = request.own ? `Let Jammy use ${request.tool}${request.label ? `: ${request.label}` : ""}?`
+  // A call through an API connection names the API and the call; the address and secrets never reach the page.
+  card.querySelector("h3").textContent = request.connection ? `Let Jammy call ${request.server || "this API"}: ${request.label}?`
+    : request.own ? `Let Jammy use ${request.tool}${request.label ? `: ${request.label}` : ""}?`
     : tool ? `Let ${request.server || "this MCP server"} run ${request.label}?` : "Run this command?";
   card.querySelector("pre").textContent = tool ? JSON.stringify(request.args, null, 2) : request.command;
   card.querySelector(".approval-reason").textContent = request.level ? `Rated ${request.level} risk: ${request.reason}` : request.reason;

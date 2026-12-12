@@ -29,6 +29,7 @@ import "./tools.js";
 import "./export.js";
 import "./jobs.js";
 import "./mcp.js";
+import "./connections.js";
 import "./files.js";
 import "./memory.js";
 import "./updates.js";

@@ -82,6 +82,9 @@ Run a prompt on a cron schedule with nobody watching. Add, edit, pause, run and 
 **MCP servers**<br>
 Give Jammy more tools from any MCP server: your smart home, calendar, code host or a database. Add a server in the **MCP servers** tab (the plug in the sidebar) by URL (streamable HTTP or SSE, with optional headers such as a bearer token) or by command (stdio, run inside the workspace, with optional environment variables). Each server can be switched on or off, tested, and has a switch per tool. Its tools appear as `mcp_<server>_<tool>` cards in replies. They act outside the workspace, so each server chooses when to ask first: when the risk check flags a call, before every call, or never. Secrets stay on the server and are never shown again. [Details](docs/docker.md#mcp-servers).
 
+**API connections**<br>
+Let Jammy call an HTTP API, such as Home Assistant, without ever knowing its address or token. In the same tab, under **API connections**, save the base URL and secret headers, the methods and paths it may use, and when to ask. Jammy's server keeps them, makes each call for the agent and hides them in what comes back, and anything but a read waits for your approval, which the server checks itself. [Details](docs/connections.md).
+
 </td>
 </tr>
 <tr>

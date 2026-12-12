@@ -349,7 +349,9 @@ database as jobs (the `data` volume), so it applies on every device and to sched
   need there first. Pass keys as **Environment variables**. They get the same environment as the shell, without
   the workspace's own secrets (`WORKSPACE_TOKEN`, `MODEL_API_KEY`).
 
-Header and variable values are stored in the database and sent only to the workspace. The page sees their names, never
+Header and variable values are stored in the database and sent only to the workspace, where the agent's `sudo` shell
+could read them. For an HTTP API whose token the agent must not see, such as Home Assistant's REST API, use an
+[API connection](connections.md) instead. The page sees their names, never
 their values; leave a value blank when editing to keep it. **Test connection** connects from the workspace and lists the
 server's tools; a new or changed server is tested when you save it. Every tool has a switch, and a server can be
 switched off without deleting it.

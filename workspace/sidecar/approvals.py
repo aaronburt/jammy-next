@@ -22,10 +22,11 @@ class Approvals:
         self.unattended_timeout = UNATTENDED_SECONDS if unattended_timeout is None else unattended_timeout
         self.open: dict[str, asyncio.Future[str]] = {}
 
-    async def ask(self, emit: Emit, unattended: bool = False, **details: Any) -> str:
+    async def ask(self, emit: Emit, unattended: bool = False, request: str | None = None, **details: Any) -> str:
         """Emits an `approval` event and waits for its answer: `approved`, `denied` or `expired`. A scheduled job's
-        request (`unattended`) waits longer, and says so, since nobody is watching when it is made."""
-        request = uuid4().hex
+        request (`unattended`) waits longer, and says so, since nobody is watching when it is made. `request` is the
+        card's id, when the caller needs it (a connection call passes it to the Jammy server as proof of the answer)."""
+        request = request or uuid4().hex
         answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self.open[request] = answer
         wait = self.unattended_timeout if unattended else self.timeout

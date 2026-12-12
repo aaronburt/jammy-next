@@ -133,7 +133,7 @@ async function testServer(id, reload) {
 }
 
 // Rows of name and value for headers (URL servers) or environment variables (stdio servers).
-function pairEditor(kind, saved) {
+export function pairEditor(kind, saved) {
   const box = document.createElement("div"); box.className = "field mcp-pairs";
   const title = textElement("span", kind === "headers" ? "Headers" : "Environment variables");
   title.className = "mcp-pairs-title";
@@ -262,6 +262,8 @@ export async function showMcp({ push = true } = {}) {
     return true;
   };
   if (await load()) showForm({});
+  // The API connections below the servers (connections.js).
+  view.dispatchEvent(new Event("jammy:shown"));
 }
 
 $("mcpTab").onclick = () => { if (state.view === "mcp") open(state.activeId); else showMcp().then(() => view.focus({ preventScroll: true })); };
