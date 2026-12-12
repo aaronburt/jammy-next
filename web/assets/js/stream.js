@@ -1,4 +1,5 @@
 import { normalizeOutputs } from "./outputs.js";
+import { refreshShield } from "./shield.js";
 import { settings } from "./state.js";
 import { esc, isPrivateKey } from "./util.js";
 
@@ -185,6 +186,8 @@ function handleEvent(block, push, sink) {
       // What the privacy shield hid in the message (placeholder labels only), and whether its detector failed.
       const { hidden, error } = JSON.parse(data.slice(6));
       const labels = Array.isArray(hidden) ? hidden.filter((l) => typeof l === "string").slice(0, 20).map((l) => l.slice(0, 48)) : [];
+      // A detail newly hidden in this message: fetch the list again so it is highlighted in the chat.
+      if (labels.length) refreshShield();
       sink.shield?.({ hidden: labels, ...(typeof error === "string" && error ? { error: error.slice(0, 300) } : {}) });
       break;
     }

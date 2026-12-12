@@ -82,13 +82,22 @@ class ShieldTests(unittest.TestCase):
             ("IBAN", "GB82 WEST 1234 5698 7654 32"), ("SORT_CODE", "12-34-56"),
         })
 
+    def test_rules_find_street_addresses(self):
+        text = ("I live at 123 Jury Lane, she's at 4b St John's road and he's on 10 Downing St. "
+                "It's a 10 minute walk past the 5 car park, and 3 more ways to do it.")
+        found = {(c.kind, c.value) for c in rule_candidates(text)}
+        self.assertEqual(found, {("ADDRESS", "123 Jury Lane"), ("ADDRESS", "4b St John's road"),
+                                 ("ADDRESS", "10 Downing St")})
+
     def test_screen_skips_what_is_known_and_reports_a_failed_detector(self):
         async def detect(text):
             return [Candidate("Sam Ortiz", "PERSON", "model"), Candidate("Leeds", "ADDRESS", "model"),
                     Candidate("Priya Shah", "PERSON", "model")]
 
         found, error = asyncio.run(screen(self.shield, "[Jammy file delivery: x]\n\nSam Ortiz, Leeds, Priya Shah, hello@jammy.dev, a@b.io", detect))
-        self.assertEqual([(c.value, c.kind, c.source) for c in found], [("a@b.io", "EMAIL", "rules"), ("Priya Shah", "PERSON", "model")])
+        self.assertEqual([(c.value, c.kind, c.source, c.part_of) for c in found], [
+            ("a@b.io", "EMAIL", "rules", None), ("Leeds", "ADDRESS", "model", "ADDRESS_A"),
+            ("Priya Shah", "PERSON", "model", None)])
         self.assertIsNone(error)
 
         async def broken(text):
@@ -117,7 +126,8 @@ class ProtectTests(unittest.TestCase):
             events.append((event, data))
 
         async def detect(text):
-            return [Candidate("Priya Shah", "PERSON", "model")] if "Priya" in text else []
+            found = [Candidate("Priya Shah", "PERSON", "model")] if "Priya" in text else []
+            return found + ([Candidate("Sam", "PERSON", "model")] if "Sam " in text and "Sam Ortiz" not in text else [])
 
         approvals = FakeApprovals(*answers)
         asyncio.run(protect(shield, text, detect, approvals, emit, ask_user))
@@ -140,6 +150,14 @@ class ProtectTests(unittest.TestCase):
         self.assertEqual(events[0], ("privacy.learn", {"action": "hide", "value": "Priya Shah", "label": "PERSON_B", "scope": "chat"}))
         _, events, _ = self.run_protect("Priya Shah", ["expired"])
         self.assertEqual(events[0][1]["scope"], "chat")
+
+    def test_part_of_a_hidden_detail_is_hidden_without_a_card(self):
+        shield, events, approvals = self.run_protect("Sam said hi")
+        self.assertEqual(approvals.asked, [])
+        self.assertEqual(events, [
+            ("privacy.learn", {"action": "hide", "value": "Sam", "label": "PERSON_A_PART_A", "scope": "chat"}),
+            ("privacy", {"hidden": ["PERSON_A_PART_A"]})])
+        self.assertEqual(shield.redact("Sam and Sam Ortiz"), "{{PERSON_A_PART_A}} and {{PERSON_A}}")
 
     def test_nothing_new_means_no_events(self):
         _, events, approvals = self.run_protect("Sam Ortiz lives at 12 Rose Lane, Leeds")

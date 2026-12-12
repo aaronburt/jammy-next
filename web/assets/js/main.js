@@ -26,6 +26,7 @@ import "./persona.js";
 import "./settings.js";
 import "./handoff.js";
 import "./tools.js";
+import "./export.js";
 import "./jobs.js";
 import "./mcp.js";
 import "./files.js";
