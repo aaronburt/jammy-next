@@ -14,6 +14,7 @@ services:
       JAMMY_WORKSPACE_FILES_DIR: /files
       JAMMY_UPLOADS_DIR: /uploads
       JAMMY_DATA_DIR: /data
+      RUNNER_URL: http://runner:9100
     volumes:
       - files:/files:ro
       - uploads:/uploads
@@ -22,9 +23,10 @@ services:
       - workspace
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # Only the workspace, not llm.
+    # The workspace and the runner, not llm.
     networks:
       - default
+      - runner
 
   workspace:
     image: ghcr.io/aaronburt/jammy-next-workspace:${JAMMY_TAG:-latest}
@@ -112,6 +114,30 @@ services:
     mem_limit: 64m
     pids_limit: 32
 
+  # Runs the agent's scripts that use your saved secrets, once you approve them, with the secrets as environment
+  # variables (docs/secrets.md). Only Jammy can reach it, so the agent's sudo shell never holds a secret. It can reach
+  # the internet and your LAN, like Jammy itself, so a script can call Home Assistant.
+  runner:
+    image: ghcr.io/aaronburt/jammy-next-workspace:${JAMMY_TAG:-latest}
+    pull_policy: always
+    container_name: jammy-runner
+    restart: unless-stopped
+    entrypoint: ["/usr/bin/tini", "--", "/usr/bin/python3", "-I", "/opt/jammy-workspace/sidecar/runner.py"]
+    environment:
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      TZ: ${JAMMY_TIMEZONE:-UTC}
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - runner
+    mem_limit: 512m
+    pids_limit: 256
+
   llm:
     image: ghcr.io/berriai/litellm:1.113.1
     container_name: jammy-llm
@@ -157,6 +183,7 @@ networks:
   default:
   model:
   search:
+  runner:
 
 volumes:
   home:

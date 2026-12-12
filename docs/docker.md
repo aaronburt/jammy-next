@@ -350,8 +350,8 @@ database as jobs (the `data` volume), so it applies on every device and to sched
   the workspace's own secrets (`WORKSPACE_TOKEN`, `MODEL_API_KEY`).
 
 Header and variable values are stored in the database and sent only to the workspace, where the agent's `sudo` shell
-could read them. For an HTTP API whose token the agent must not see, such as Home Assistant's REST API, use an
-[API connection](connections.md) instead. The page sees their names, never
+could read them. For a key the agent must not see, such as a Home Assistant token, save it as a [secret](secrets.md)
+instead. The page sees their names, never
 their values; leave a value blank when editing to keep it. **Test connection** connects from the workspace and lists the
 server's tools; a new or changed server is tested when you save it. Every tool has a switch, and a server can be
 switched off without deleting it.

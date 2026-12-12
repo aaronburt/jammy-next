@@ -24,7 +24,7 @@ from .agent import BadRequest, Deps, build_agent, parse_request, risk_asker, sse
 from .approvals import Approvals, ChannelGuard, ShellGate, ToolGate, ask_at, default_mode, reply_mode
 from .browser import BrowserMonitor, Camofox
 from .compaction import Settings as CompactionSettings
-from .connections import Broker, parse_connections
+from .secrets import LEAK_INSTRUCTIONS, Vault, parse_scripts, parse_secrets
 from .errors import explain
 from .jobs import Scheduler
 from .digest import DigestRequestError, digest, digest_model_name
@@ -139,7 +139,8 @@ def create_app(backend: Any = None) -> Starlette:
             body = await read(request)
             parse_request(body.get("messages"))
             servers = mcp.parse_servers(body.get("mcp_servers"))
-            connections = parse_connections(body.get("connections"))
+            secrets = parse_secrets(body.get("secrets"))
+            trusted_scripts = parse_scripts(body.get("trusted_scripts"))
             compaction = CompactionSettings.parse(body.get("compaction"))
         except (BadRequest, ValueError) as e:
             return PlainTextResponse(str(e), status_code=400)
@@ -183,8 +184,10 @@ def create_app(backend: Any = None) -> Starlette:
 
         def make_tool_gate(emit):
             asker = risk_asker(backend.model(backend.risk_model_name), helper_settings, TOOL_INSTRUCTIONS) if level else None
+            leak_check = (risk_asker(backend.model(getattr(backend, "risk_model_name", None)), helper_settings, LEAK_INSTRUCTIONS)
+                          if secrets else None)
             return ToolGate(approvals, level, asker, emit, unattended=body.get("job") is True, decide=mode == "auto",
-                            request=request_text)
+                            request=request_text, leak_check=leak_check)
 
         async def events():
             queue: asyncio.Queue[str | None] = asyncio.Queue()
@@ -243,12 +246,12 @@ def create_app(backend: Any = None) -> Starlette:
                     # With effort on Auto the agent may raise its own effort (effort.py).
                     raising = Effort.for_reply(effort, auto)
                     agent = build_agent(backend.model(model_name), jobs=jobs, browser=browser, scheduler=scheduler,
-                                        web=Web.from_env(), effort=raising, connections=connections,
-                                        broker=Broker.from_env() if connections else None)
+                                        web=Web.from_env(), effort=raising, secrets=secrets,
+                                        vault=Vault.from_env() if secrets else None)
                     async for frame in stream_reply(
                         agent, backend.memory, body["messages"], reply_settings, scheduler is not None, make_gate, servers, make_tool_gate,
                         compaction, channel="discord" if discord else None, make_guard=make_guard, effort=raising,
-                        shielded=shield is not None, connections=connections,
+                        shielded=shield is not None, secrets=secrets, trusted_scripts=trusted_scripts,
                     ):
                         await queue.put(frame)
                 finally:

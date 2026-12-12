@@ -152,7 +152,8 @@ function handleEvent(block, push, sink) {
       // The privacy shield found a detail it doesn't know in the message: hide it or send it as is.
       if (tool === "privacy") sink.ask({ id, privacy: true, label: String(label ?? ""), kind: String(JSON.parse(data.slice(6)).kind ?? ""), reason: String(reason ?? ""), ...wait });
       else if (typeof tool === "string" && tool.startsWith("mcp_")) sink.ask({ id, tool, server: String(server ?? ""), label: String(label ?? tool), args: args && typeof args === "object" ? args : {}, level: level in { low: 1, medium: 1, high: 1 } ? level : null, reason: String(reason ?? ""), ...wait });
-      else if (tool === "call_connection") sink.ask({ id, tool, connection: true, server: String(server ?? ""), label: String(label ?? ""), args: args && typeof args === "object" ? args : {}, level: null, reason: String(reason ?? ""), ...wait });
+      // A script that would run with saved secrets: the card shows the script and offers to trust it for good.
+      else if (tool === "run_with_secrets") sink.ask({ id, tool, script: String(args?.script ?? ""), secrets: Array.isArray(args?.secrets) ? args.secrets.map(String) : [], label: String(label ?? ""), reason: String(reason ?? ""), ...wait });
       // Memory and job tools ask too in a chat from Discord (see docs/tool-safety.md).
       else if (typeof tool === "string" && tool !== "shell") sink.ask({ id, tool, own: true, label: String(label ?? ""), args: args && typeof args === "object" ? args : {}, level: null, reason: String(reason ?? ""), ...wait });
       else sink.ask({ id, command: String(args?.command ?? label ?? ""), level, reason, ...wait });

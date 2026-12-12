@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_FILES = ["docker-compose.yml", "docker-compose.camofox.yml", "docker-compose.privacy.yml"]
 # Never in the workspace or firewall: the shell has sudo and can read their environment.
-SECRETS = {"LLM_API_KEY", "LITELLM_MASTER_KEY", "JAMMY_PASSWORD", "DISCORD_TOKEN", "JAMMY_UPDATER_TOKEN", "SEARXNG_SECRET"}
+SECRETS = {"LLM_API_KEY", "LITELLM_MASTER_KEY", "JAMMY_PASSWORD", "DISCORD_TOKEN", "JAMMY_UPDATER_TOKEN", "SEARXNG_SECRET", "RUNNER_TOKEN"}
 SANDBOX = ("workspace", "firewall")
 
 
@@ -18,9 +18,11 @@ def example_names() -> set[str]:
     return set(re.findall(r"^#?\s*([A-Z][A-Z0-9_]*)=", text, re.M))
 
 
-def literals(pattern: str) -> set[str]:
+def literals(pattern: str, skip: tuple[str, ...] = ()) -> set[str]:
     names = set()
     for path in ROOT.glob(pattern):
+        if path.name in skip:
+            continue
         names |= set(re.findall(r"\"([A-Z][A-Z0-9_]+)\"", path.read_text()))
     return names
 
@@ -81,6 +83,12 @@ class SettingsTests(unittest.TestCase):
                 for secret in SECRETS:
                     self.assertNotIn("${" + secret, value, f"{service} gets {secret} as {key}")
 
+    def test_the_runner_gets_its_token_and_nothing_else_secret(self):
+        env = environment(services()["runner"])
+        self.assertEqual(env_files(services()["runner"]), [])
+        self.assertEqual({k for k, v in env.items() if any("${" + s in v for s in SECRETS)}, {"RUNNER_TOKEN"})
+        self.assertNotIn("WORKSPACE_TOKEN", "".join(env.values()))
+
     def test_every_compose_variable_is_in_env_example(self):
         used = set()
         for name in COMPOSE_FILES:
@@ -91,7 +99,8 @@ class SettingsTests(unittest.TestCase):
         """A setting the sidecar reads is only seen if the workspace or firewall service lists it."""
         found = services()
         passed = set(environment(found["workspace"])) | set(environment(found["firewall"]))
-        read = literals("workspace/sidecar/*.py") & example_names()
+        # runner.py runs in the runner container, which gets its own short list.
+        read = literals("workspace/sidecar/*.py", skip=("runner.py",)) & example_names()
         self.assertEqual(read - passed, set(), "list these under the workspace's environment in docker-compose.yml")
 
     def test_every_setting_reaches_something(self):

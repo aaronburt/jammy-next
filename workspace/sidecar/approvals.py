@@ -12,7 +12,8 @@ APPROVAL_SECONDS = 600
 # A scheduled job runs with nobody watching, so its requests wait much longer for someone to open the job's chat.
 UNATTENDED_SECONDS = 12 * 3600
 # `hide` and `allow` answer the privacy shield's cards (privacy.py).
-CHOICES = {"once": "approved", "deny": "denied", "hide": "hide", "allow": "allow"}
+# `always` answers a script card (secrets.py): approved now, and the Jammy server trusts that script from then on.
+CHOICES = {"once": "approved", "always": "approved", "deny": "denied", "hide": "hide", "allow": "allow"}
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
@@ -25,7 +26,7 @@ class Approvals:
     async def ask(self, emit: Emit, unattended: bool = False, request: str | None = None, **details: Any) -> str:
         """Emits an `approval` event and waits for its answer: `approved`, `denied` or `expired`. A scheduled job's
         request (`unattended`) waits longer, and says so, since nobody is watching when it is made. `request` is the
-        card's id, when the caller needs it (a connection call passes it to the Jammy server as proof of the answer)."""
+        card's id, when the caller needs it (a script run with secrets passes it to the Jammy server as proof of the answer)."""
         request = request or uuid4().hex
         answer: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self.open[request] = answer
@@ -161,6 +162,9 @@ class ToolGate:
     # Auto: a `risky` call is allowed or blocked without asking. `always` still asks, since the user chose that.
     decide: bool = False
     request: str = ""
+    # Reads a script that would run with saved secrets for leaks before the user is asked (secrets.py), whatever the
+    # shell safety mode.
+    leak_check: Ask | None = None
 
     async def check(
         self, call_id: str, policy: str, server: str, tool: str, name: str, description: str, args: dict[str, Any],

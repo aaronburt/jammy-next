@@ -13,3 +13,6 @@ services:
   firewall:
     image: jammy-workspace:local
     pull_policy: never
+  runner:
+    image: jammy-workspace:local
+    pull_policy: never

@@ -23,8 +23,8 @@ from .browser import Camofox
 from .compaction import Compaction, Settings as CompactionSettings
 from .effort import Effort
 from .errors import explain
-from . import connections as connections_mod
-from .connections import Broker, Connection
+from . import secrets as secrets_mod
+from .secrets import Secret, TrustedScript, Vault
 from .jobs import Scheduler
 from .mcp import McpServer, connect as connect_mcp, describe_error, gated
 from .memory import Memory, MemoryRequestError
@@ -163,7 +163,7 @@ def shell_callback(ctx: RunContext[Deps], command: str) -> shell_runner.JobCallb
 def build_agent(
     model: Any, tools: bool = True, jobs: shell_runner.ShellJobs | None = None, browser: Camofox | None = None,
     scheduler: Scheduler | None = None, web: Web | None = None, effort: Effort | None = None,
-    connections: list[Connection] | None = None, broker: Broker | None = None,
+    secrets: list[Secret] | None = None, vault: Vault | None = None,
 ) -> Agent[Deps, str]:
     agent: Agent[Deps, str] = Agent(model, deps_type=Deps, retries=2)
     if not tools:
@@ -176,8 +176,8 @@ def build_agent(
         scheduler.register(agent)
     if web is not None:
         web.register(agent, browser)
-    if connections and broker is not None:
-        connections_mod.register(agent, connections, broker)
+    if secrets and vault is not None:
+        secrets_mod.register(agent, secrets, vault)
 
     @agent.tool
     async def shell(
@@ -327,8 +327,8 @@ def tool_label(name: str, args: dict[str, Any]) -> str:
         text = str(args.get("url") or args.get("ref") or "")
     elif name == "web_search":
         text = str(args.get("query") or "")
-    elif name == "call_connection":
-        text = f"{args.get('connection', '')}: {args.get('method') or 'GET'} {args.get('path', '')}"
+    elif name == "run_with_secrets":
+        text = str(args.get("name") or ", ".join(str(n) for n in args.get("secrets") or []))
     elif name == "raise_effort":
         text = f"{args.get('effort', '')}: {args.get('reason', '')}"
     else:
@@ -338,7 +338,7 @@ def tool_label(name: str, args: dict[str, Any]) -> str:
 
 TOOL_EMOJI = {"shell": "💻", "shell_status": "💻", "remember": "🧠", "recall": "🧠", "forget": "🧠",
               "schedule_job": "⏰", "list_jobs": "⏰", "cancel_job": "⏰",
-              "web_search": "🔎", "read_page": "🌐", "raise_effort": "🧠", "call_connection": "🔑"}
+              "web_search": "🔎", "read_page": "🌐", "raise_effort": "🧠", "run_with_secrets": "🔑"}
 
 
 def risk_asker(model: Any, settings: ModelSettings | None, instructions: str = RISK_INSTRUCTIONS) -> Ask:
@@ -413,7 +413,7 @@ async def stream_reply(
     scheduling: bool = False, make_gate: GateFactory | None = None, mcp_servers: list[McpServer] | None = None,
     make_tool_gate: ToolGateFactory | None = None, compaction: CompactionSettings | None = None,
     channel: str | None = None, make_guard: GuardFactory | None = None, effort: Effort | None = None,
-    shielded: bool = False, connections: list[Connection] | None = None,
+    shielded: bool = False, secrets: list[Secret] | None = None, trusted_scripts: list[TrustedScript] | None = None,
 ) -> AsyncIterator[str]:
     """`channel` is where the conversation is happening when it isn't Jammy's page (`discord`): its rules change the
     prompt, and `make_guard` makes the gate that asks before the tools those rules cover."""
@@ -433,9 +433,9 @@ async def stream_reply(
         listed = ", ".join(f"{s.name} (mcp_{s.slug}_*)" for s in mcp_servers)
         prompt_text = prompt_text.replace("- Open a memory with", MCP_PROMPT.format(servers=listed) + "- Open a memory with", 1)
     # Only when the agent has the tool (build_agent leaves it out without a way to reach the Jammy server).
-    connections = connections if "call_connection" in getattr(getattr(agent, "_function_toolset", None), "tools", {}) else None
-    if connections:
-        prompt_text = prompt_text.replace("- Open a memory with", connections_mod.prompt(connections) + "- Open a memory with", 1)
+    secrets = secrets if "run_with_secrets" in getattr(getattr(agent, "_function_toolset", None), "tools", {}) else None
+    if secrets:
+        prompt_text = prompt_text.replace("- Open a memory with", secrets_mod.prompt(secrets, trusted_scripts or []) + "- Open a memory with", 1)
     instructions = (system + "\n\n" if system else "") + prompt_text
     queue: asyncio.Queue[str | None] = asyncio.Queue()
 
@@ -467,7 +467,7 @@ async def stream_reply(
                     prompt, message_history=history,
                     instructions=instructions + ("\n\n" + "\n".join(missing) if missing else ""),
                     deps=Deps(memory, model_settings, make_gate(emit) if make_gate else None,
-                              make_tool_gate(emit) if make_tool_gate and (toolsets or connections) else None,
+                              make_tool_gate(emit) if make_tool_gate and (toolsets or secrets) else None,
                               make_guard(emit) if make_guard else None),
                     model_settings=model_settings, toolsets=toolsets or None,
                     usage_limits=UsageLimits(request_limit=MAX_MODEL_REQUESTS),
