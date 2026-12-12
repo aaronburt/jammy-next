@@ -44,6 +44,7 @@ jammy-next/
 ├── server/                   the Rocket server (Cargo.toml, Cargo.lock, src/)
 ├── workspace/                the workspace image: Dockerfile, the agent sidecar (sidecar/) and its tests
 ├── browser/                  the optional Camofox browser image
+├── privacy/                  the optional privacy detector image (OpenAI Privacy Filter, see privacy-shield.md)
 ├── litellm/                  the LLM proxy's routes (config.yaml) and who may call it (workspace_auth.py)
 ├── firewall/policy.conf      what the workspace may reach on the host and LAN (read only by the firewall container)
 ├── searxng/settings.yml      the web search container's settings
@@ -52,6 +53,7 @@ jammy-next/
 ├── docker-compose.yml        runs the published images
 ├── docker-compose.build.yml  builds the images from source instead
 ├── docker-compose.camofox.yml, docker-compose.camofox.build.yml   add the browser tools (published, built)
+├── docker-compose.privacy.yml, docker-compose.privacy.build.yml   add the privacy shield's local detector (published, built)
 ├── .env.example
 ├── docs/                     docker.md (this file), events.md, tool-safety.md, PARITY.md
 └── .github/                  workflows/docker.yml (tests, builds, publishes) and dependabot.yml

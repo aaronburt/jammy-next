@@ -118,6 +118,7 @@ export async function run(c, previous) {
     job: (id) => { (m.shellJobs ||= []).push(id); save(); paint(); },
     route: (routed) => { m.routed = routed; save(); renderModelPicker(); },
     by: (by) => { m.by = by; },
+    shield: (shield) => { m.shield = shield; save(); },
     raise: (raised) => { if ((m.raised ||= []).length < 3) m.raised.push(raised); save(); paint(); renderModelPicker(); },
   };
   try {

@@ -11,7 +11,8 @@ from .risk import LEVELS, Ask, Risk, classify, classify_tool
 APPROVAL_SECONDS = 600
 # A scheduled job runs with nobody watching, so its requests wait much longer for someone to open the job's chat.
 UNATTENDED_SECONDS = 12 * 3600
-CHOICES = {"once": "approved", "deny": "denied"}
+# `hide` and `allow` answer the privacy shield's cards (privacy.py).
+CHOICES = {"once": "approved", "deny": "denied", "hide": "hide", "allow": "allow"}
 Emit = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 

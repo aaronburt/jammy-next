@@ -147,6 +147,8 @@ async fn run_backend(
         code: "workspace",
         message: format!("Jammy can't reach the workspace container: {e}"),
     };
+    // The chat the reply belongs to, for details the privacy shield hides in this chat only.
+    let chat = serde_json::from_slice::<Value>(&request).ok().and_then(|v| v["chat_id"].as_str().map(str::to_owned));
     let mut response = workspace.reply(request.to_vec()).await.map_err(unreachable)?;
     let status = response.status();
     emit(reply, json!({ "type": "start", "status": status.as_u16(), "sse": status.is_success() }));
@@ -167,6 +169,11 @@ async fn run_backend(
             match event {
                 "event: done" => return Ok(()),
                 "event: approval" | "event: approval.resolved" => reply.waiting.lock().unwrap().note(event, payload),
+                // What the user decided on a privacy card: kept by the server, not shown in the chat.
+                "event: privacy.learn" => {
+                    workspace.privacy().learn(chat.as_deref(), payload.strip_prefix("data: ").unwrap_or(payload));
+                    continue;
+                }
                 "event: error" => {
                     let message = payload
                         .strip_prefix("data: ")
@@ -446,6 +453,7 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
         routed: Option<Value>,
         by: Option<Value>,
         raised: Vec<Value>,
+        shield: Option<Value>,
     }
     let close = |timings: &mut Vec<(i64, Option<i64>)>, at: i64| timings.iter_mut().filter(|t| t.1.is_none()).for_each(|t| t.1 = Some(at));
     let mut b = Built::default();
@@ -557,6 +565,18 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
                             b.routed = Some(routed);
                         }
                     }
+                    "event: privacy" => {
+                        // What the privacy shield hid in the user's message (placeholder labels only, never the values).
+                        let hidden: Vec<Value> = data["hidden"]
+                            .as_array()
+                            .map(|labels| labels.iter().filter_map(Value::as_str).take(20).map(|l| json!(cut(l, 48))).collect())
+                            .unwrap_or_default();
+                        let mut shield = json!({ "hidden": hidden });
+                        if let Some(error) = data["error"].as_str() {
+                            shield["error"] = json!(cut(error, 300));
+                        }
+                        b.shield = Some(shield);
+                    }
                     "event: model" => {
                         // The model (and effort) that answered, shown as a label on the reply.
                         let model = text_of("model");
@@ -635,6 +655,9 @@ pub fn build_reply(frames: &[Bytes], started: i64) -> (String, Map<String, Value
     }
     if !b.raised.is_empty() {
         meta.insert("raised".into(), json!(b.raised));
+    }
+    if let Some(shield) = b.shield {
+        meta.insert("shield".into(), shield);
     }
     (b.content, meta)
 }
@@ -1120,6 +1143,14 @@ mod tests {
             frame(json!({ "type": "done", "ms": 4 })),
         ];
         assert_eq!(build_reply(&frames, 0).1["raised"], json!([{ "from": "low", "to": "high", "reason": "a subtle bug" }]));
+    }
+
+    #[test]
+    fn what_the_privacy_shield_hid_is_kept_with_the_reply_by_label() {
+        let frames = [frame(json!({ "type": "start", "status": 200, "sse": true })), frame(json!({
+            "type": "data", "text": "event: privacy\ndata: {\"hidden\":[\"EMAIL_A\",3],\"error\":\"detector down\"}\n\n", "ms": 1,
+        }))];
+        assert_eq!(build_reply(&frames, 0).1.get("shield"), Some(&json!({ "hidden": ["EMAIL_A"], "error": "detector down" })));
     }
 
     #[test]

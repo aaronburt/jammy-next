@@ -160,7 +160,7 @@ pub fn record(conn: &Connection, pending: &Pending, outcome: &Outcome, now: i64)
 
 async fn digest(workspace: &Workspace, body: &Value) -> Result<Outcome, String> {
     let (status, text) = workspace
-        .call(reqwest::Method::POST, "/memory/digest", Some(body.to_string().into_bytes()), DIGEST_TIMEOUT)
+        .call(reqwest::Method::POST, "/memory/digest", Some(workspace.privacy().apply(body.to_string().into_bytes())), DIGEST_TIMEOUT)
         .await?;
     let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     Ok(match status {

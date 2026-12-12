@@ -14,6 +14,9 @@ The workspace sends UTF-8 server-sent events on `POST /reply`. Each block has on
 | `tool.end` | `id`, `ok`, `output`, `truncated`, optional `job_id` | The result of the call with the same ID. `output` is UTF-8 text capped at 16 KiB, with `truncated: true` if any bytes were omitted. A successful background shell launch includes its job ID. |
 | `risk` | `id`, `level`, `reason`, `source`, `ask`, `decision`, `suggestion` | Sent before a shell call (or an MCP call from a server that asks when the check flags it) runs while the risk check is on. `id` is the tool call's ID, `level` is `low`, `medium` or `high`, `source` is `rules`, `model` or `error` (the classifier failed, so the call is held or blocked). `decision` is `allowed`, `blocked` (Auto stopped it; the tool then ends with the reason and the safer way) or `ask` (it waits for approval, and `ask` is true). `suggestion` is a safer way to do the same job for a medium or high rating, or empty. It can arrive just before the call's `tool.start`. |
 | `approval` | `id`, `call`, `tool`, `label`, `args`, `level`, `reason` (and `server` for MCP tools) | A tool call is waiting for the user's answer. `call` is the tool call's ID. For `shell`, `args.command` is the full shell command and `level` is `medium` or `high`. For an MCP tool (`tool` is `mcp_<server>_<tool>`), `server` is the server's name, `label` the server's own tool name, `args` the call's arguments, and `level` is null when the server asks before every call. The run is paused on this call until the user answers or ten minutes pass. |
+| `approval` (privacy) | `id`, `call`, `tool: "privacy"`, `label`, `kind`, `source`, `reason` | The privacy shield found a detail in the newest message it doesn't know yet (`label` is the detail, `kind` such as `EMAIL` or `PERSON`, `source` is `rules` or `model`). Answered with `choice` `hide` or `allow`. Sent before the reply starts. See [privacy-shield.md](privacy-shield.md). |
+| `privacy` | `hidden`, `error`? | What the shield hid in the newest message, by placeholder label, and why its local detector couldn't check it, if it couldn't. Kept on the reply as `shield`. |
+| `privacy.learn` | `action`, `value`, `label`?, `scope`? | What to remember from a privacy card. The server keeps it in its own database and doesn't pass it on to the page. |
 | `approval.resolved` | `id`, `choice` | The request with that ID was answered: `choice` is `approved`, `denied` or `expired`. The tool call then ends with `tool.end` (not run unless approved). |
 | `error` | `message` | The reply failed. The message includes the provider's error when available. |
 | `done` | Empty object | The reply finished successfully. |
@@ -46,7 +49,7 @@ Under those rules an `approval` can also come from one of Jammy's own tools (`re
 `schedule_job`, `cancel_job`), with `label` naming what it acts on, `args` its arguments and `level` null.
 
 The page answers an `approval` with `POST /api/reply/approval` (header `X-Jammy-Reply`, body `{"id", "choice"}` where
-`choice` is `once` or `deny`). It returns 204 when the answer reached the run, 410 when the request was already answered
+`choice` is `once` or `deny`, or `hide` or `allow` for a privacy card). It returns 204 when the answer reached the run, 410 when the request was already answered
 or expired (or the reply has ended) and 404 for an unknown reply. The server passes it to the workspace's
 `POST /approval`. Open approvals are part of the replay log, so a reloaded page shows the card again until an
 `approval.resolved` event for the same ID follows. See [tool-safety.md](tool-safety.md).

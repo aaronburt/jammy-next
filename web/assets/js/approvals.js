@@ -12,20 +12,8 @@ export function renderApprovals(box, m, pending) {
       card = document.createElement("section");
       card.className = "approval-card";
       card.dataset.approval = id;
-      const tool = !!request.tool;
-      card.setAttribute("aria-label", tool ? "Tool call approval" : "Command approval");
-      card.innerHTML = '<h3></h3><p class="approval-reason"></p><p class="approval-wait" hidden></p><pre></pre><div class="question-options"><button type="button" class="btn" data-choice="once">Approve once</button><button type="button" class="btn" data-choice="deny">Deny</button></div><p class="approval-error" role="status" hidden></p>';
-      // An MCP tool acts outside the workspace, so the card names the server and the tool and shows what it would be sent.
-      card.querySelector("h3").textContent = request.own ? `Let Jammy use ${request.tool}${request.label ? `: ${request.label}` : ""}?`
-        : tool ? `Let ${request.server || "this MCP server"} run ${request.label}?` : "Run this command?";
-      card.querySelector("pre").textContent = tool ? JSON.stringify(request.args, null, 2) : request.command;
-      card.querySelector(".approval-reason").textContent = request.level ? `Rated ${request.level} risk: ${request.reason}` : request.reason;
-      if (request.unattended && request.expires) {
-        const until = new Date(request.expires * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
-        const wait = card.querySelector(".approval-wait");
-        wait.textContent = `A scheduled job is waiting for your answer until ${until}. After that it's denied and the job carries on without it.`;
-        wait.hidden = false;
-      }
+      if (request.privacy) privacyCard(card, request);
+      else toolCard(card, request);
       for (const button of card.querySelectorAll("button")) button.onclick = () => decide(m, id, button.dataset.choice);
       box.appendChild(card);
     }
@@ -34,6 +22,32 @@ export function renderApprovals(box, m, pending) {
     if (error.textContent !== (request.error || "")) error.textContent = request.error || "";
     error.hidden = !request.error;
   }
+}
+
+function toolCard(card, request) {
+  const tool = !!request.tool;
+  card.setAttribute("aria-label", tool ? "Tool call approval" : "Command approval");
+  card.innerHTML = '<h3></h3><p class="approval-reason"></p><p class="approval-wait" hidden></p><pre></pre><div class="question-options"><button type="button" class="btn" data-choice="once">Approve once</button><button type="button" class="btn" data-choice="deny">Deny</button></div><p class="approval-error" role="status" hidden></p>';
+  // An MCP tool acts outside the workspace, so the card names the server and the tool and shows what it would be sent.
+  card.querySelector("h3").textContent = request.own ? `Let Jammy use ${request.tool}${request.label ? `: ${request.label}` : ""}?`
+    : tool ? `Let ${request.server || "this MCP server"} run ${request.label}?` : "Run this command?";
+  card.querySelector("pre").textContent = tool ? JSON.stringify(request.args, null, 2) : request.command;
+  card.querySelector(".approval-reason").textContent = request.level ? `Rated ${request.level} risk: ${request.reason}` : request.reason;
+  if (request.unattended && request.expires) {
+    const until = new Date(request.expires * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    const wait = card.querySelector(".approval-wait");
+    wait.textContent = `A scheduled job is waiting for your answer until ${until}. After that it's denied and the job carries on without it.`;
+    wait.hidden = false;
+  }
+}
+
+// The privacy shield's card: a detail in the user's own message that may be private, before anything is sent.
+function privacyCard(card, request) {
+  card.classList.add("privacy-card");
+  card.setAttribute("aria-label", "Private detail check");
+  card.innerHTML = '<h3>Keep this private?</h3><pre></pre><p class="approval-reason"></p><p class="approval-wait" hidden></p><div class="question-options"><button type="button" class="btn" data-choice="hide">Hide it</button><button type="button" class="btn" data-choice="allow">Send as is</button></div><p class="approval-error" role="status" hidden></p>';
+  card.querySelector("pre").textContent = request.label;
+  card.querySelector(".approval-reason").textContent = `${request.reason} Hidden, the cloud model sees a placeholder and Jammy puts the real one back here. Either way Jammy remembers your answer; change it in Settings → Privacy shield.`;
 }
 
 async function decide(m, id, choice) {

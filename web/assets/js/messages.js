@@ -259,6 +259,16 @@ export function fillBot(d, m, isLast) {
   const files = serveOutputs(m.outputs);
   if (files) foot.before(files);
   if (m.ms) { const s = document.createElement("span"); s.className = "stats"; s.textContent = secs(m.ms) + (parts.toolCount ? ` · ${parts.toolCount} tool${parts.toolCount > 1 ? "s" : ""}` : ""); foot.appendChild(s); }
+  // What the privacy shield hid from the cloud model in the message this answers, by placeholder.
+  const hidden = Array.isArray(m.shield?.hidden) ? m.shield.hidden : [];
+  if (hidden.length || m.shield?.error) {
+    const s = document.createElement("span"); s.className = "stats shield-note";
+    s.innerHTML = '<svg width="12" height="12" aria-hidden="true"><use href="#i-shield"/></svg><span></span>';
+    s.lastChild.textContent = hidden.length ? `${hidden.length} hidden` : "detector off";
+    s.title = (hidden.length ? `The privacy shield sent ${hidden.join(", ")} in place of the real details.` : "")
+      + (m.shield.error ? `${hidden.length ? " " : ""}Its local detector couldn't check this message, so only the fixed-format rules and your saved details applied: ${m.shield.error}` : "");
+    foot.appendChild(s);
+  }
   // Which model wrote the reply (older replies don't know): the name after the provider prefix. Clicking it says why:
   // the route, the router's reason, and any effort Jammy raised itself to.
   if (typeof m.by?.model === "string" && m.by.model) {

@@ -1,0 +1,38 @@
+# The privacy shield's local detector: OpenAI's Privacy Filter on CPU (docs/privacy-shield.md). Use with
+# PRIVACY_SHIELD=on in .env:
+#   docker compose -f docker-compose.yml -f docker-compose.privacy.yml up -d
+# The first start downloads the model (about 3 GB) into the privacy-model volume. Without this file the shield still
+# works, with its fixed-format rules and the details you teach it.
+services:
+  workspace:
+    environment:
+      PRIVACY_URL: http://privacy:8000
+    depends_on:
+      - privacy
+
+  # The workspace uses the firewall container's network, so that is what joins the privacy network.
+  firewall:
+    networks:
+      privacy:
+
+  privacy:
+    image: ghcr.io/aaronburt/jammy-next-privacy:${JAMMY_TAG:-latest}
+    pull_policy: always
+    container_name: jammy-privacy
+    restart: unless-stopped
+    environment:
+      # CPU threads for the model; empty lets PyTorch decide.
+      PRIVACY_THREADS: ${PRIVACY_THREADS:-}
+    volumes:
+      - privacy-model:/home/privacy/.opf
+    # Only the workspace can reach it. Its network isn't internal because the first start downloads the model.
+    networks:
+      - privacy
+    mem_limit: 6g
+    pids_limit: 256
+
+networks:
+  privacy:
+
+volumes:
+  privacy-model:

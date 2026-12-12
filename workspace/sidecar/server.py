@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from openai import APIConnectionError, APIStatusError, AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI, DefaultAsyncHttpxClient
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
@@ -28,6 +28,7 @@ from .errors import explain
 from .jobs import Scheduler
 from .digest import DigestRequestError, digest, digest_model_name
 from .memory import Memory, MemoryRequestError
+from . import privacy
 from .risk import TOOL_INSTRUCTIONS, remit
 from .effort import Effort
 from .router import Router, instructions as routing_instructions, rank
@@ -73,7 +74,10 @@ class Backend:
     def __init__(self) -> None:
         self.token = setting("WORKSPACE_TOKEN")
         self.model_name = setting("MODEL_NAME")
-        self.client = AsyncOpenAI(base_url=setting("MODEL_BASE_URL"), api_key=setting("MODEL_API_KEY"), max_retries=0)
+        # Every call to the model proxy goes through the privacy shield's transport, which swaps private details for
+        # placeholders while a request is served with the shield on (privacy.py).
+        self.client = AsyncOpenAI(base_url=setting("MODEL_BASE_URL"), api_key=setting("MODEL_API_KEY"), max_retries=0,
+                                  http_client=DefaultAsyncHttpxClient(transport=privacy.ShieldTransport()))
         self.provider = OpenAIProvider(openai_client=self.client)
         self.memory = Memory(Path(os.environ.get("MEMORY_DIR", "/memory")))
 
@@ -96,6 +100,7 @@ def create_app(backend: Any = None) -> Starlette:
     approvals = Approvals()
     monitor = BrowserMonitor.from_env()
     router = Router.from_env()
+    detect = privacy.detector_from_env()
     default_mode()
 
     @asynccontextmanager
@@ -138,6 +143,8 @@ def create_app(backend: Any = None) -> Starlette:
             return PlainTextResponse(str(e), status_code=400)
         settings = model_settings(body.get("chat_id"), body.get("reasoning_effort"))
         helper_settings = without_effort(settings)
+        # Sent by the Jammy server when PRIVACY_SHIELD is on: the facts to hide and the details allowed (privacy.py).
+        shield = privacy.Shield.parse(body.get("privacy"))
         browser = Camofox.from_env(settings["extra_headers"]["x-litellm-session-id"], body.get("output_id"), monitor)
         scheduler = None if body.get("job") is True else Scheduler.from_env()
         # The Jammy server sets `route` on a page chat's first reply when no model was picked; the route it gets back
@@ -182,6 +189,17 @@ def create_app(backend: Any = None) -> Starlette:
 
             async def produce() -> None:
                 try:
+                    if shield is not None:
+                        # Set in this task, so every model call the reply makes (agent, router, risk check, compaction,
+                        # background shell updates) sees it.
+                        privacy.current.set(shield)
+
+                        async def emit(event: str, data: dict[str, Any]) -> None:
+                            await queue.put(sse(event, **data))
+
+                        _, _, newest = parse_request(body["messages"])
+                        text = newest if isinstance(newest, str) else "\n".join(p for p in newest if isinstance(p, str))
+                        await privacy.protect(shield, text, detect, approvals, emit, ask_user=not job and not discord)
                     model_name, reply_settings = body.get("model"), settings
                     # `effort_auto`: the person left effort on Auto, so the router's effort is used.
                     auto = body.get("effort_auto") is True
@@ -227,6 +245,7 @@ def create_app(backend: Any = None) -> Starlette:
                     async for frame in stream_reply(
                         agent, backend.memory, body["messages"], reply_settings, scheduler is not None, make_gate, servers, make_tool_gate,
                         compaction, channel="discord" if discord else None, make_guard=make_guard, effort=raising,
+                        shielded=shield is not None,
                     ):
                         await queue.put(frame)
                 finally:
@@ -266,6 +285,8 @@ def create_app(backend: Any = None) -> Starlette:
         except (BadRequest, ValueError) as e:
             return PlainTextResponse(str(e), status_code=400)
         agent = build_agent(backend.model(body.get("model")), tools=False)
+        if (shield := privacy.Shield.parse(body.get("privacy"))) is not None:
+            privacy.current.set(shield)
         try:
             result = await agent.run(
                 prompt, message_history=history, instructions=system or None,
@@ -286,6 +307,14 @@ def create_app(backend: Any = None) -> Starlette:
     @protected
     async def safety(request: Request):
         return JSONResponse({"default": default_mode(), "ask_at": ask_at(), "model": getattr(backend, "risk_model_name", None)})
+
+    @protected
+    async def privacy_status(request: Request):
+        """Whether the local detector is set up and answering, for Settings -> Privacy shield."""
+        url = os.environ.get("PRIVACY_URL", "").strip()
+        if not url:
+            return JSONResponse({"detector": None})
+        return JSONResponse({"detector": url, **(await privacy.detector_health(url))})
 
     @protected
     async def models(request: Request):
@@ -345,6 +374,8 @@ def create_app(backend: Any = None) -> Starlette:
         except (BadRequest, ValueError) as e:
             return PlainTextResponse(str(e), status_code=400)
         name = digest_model_name(backend, router, private=body.get("private") is True)
+        if (shield := privacy.Shield.parse(body.get("privacy"))) is not None:
+            privacy.current.set(shield)
         try:
             result = await digest(backend.memory, backend.model(name), body, model_settings(body.get("chat_id")),
                                   today=date.today().isoformat())
@@ -372,6 +403,7 @@ def create_app(backend: Any = None) -> Starlette:
         Route("/memory/{name}", memory_one, methods=["GET", "PUT", "DELETE"]),
         Route("/shell-jobs/{job_id}", shell_job, methods=["GET", "DELETE"]),
         Route("/safety", safety),
+        Route("/privacy", privacy_status),
         Route("/models", models),
         Route("/mcp/test", mcp_test, methods=["POST"]),
         Route("/browser", browser),

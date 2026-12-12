@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::mcp::Mcp;
+use super::privacy::Privacy;
 use super::safety::Safety;
 use super::{env_var, valid_token};
 
@@ -17,6 +18,7 @@ pub struct Workspace {
     client: Client,
     safety: Safety,
     mcp: Mcp,
+    privacy: Privacy,
 }
 
 impl Workspace {
@@ -26,7 +28,7 @@ impl Workspace {
             .read_timeout(Duration::from_secs(120))
             .build()
             .expect("a plain HTTP client always builds");
-        Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client, safety: Safety::default(), mcp: Mcp::default() }
+        Self { url: url.trim_end_matches('/').to_owned(), token: token.to_owned(), client, safety: Safety::default(), mcp: Mcp::default(), privacy: Privacy::default() }
     }
 
     pub fn from_env() -> Result<Option<Self>, String> {
@@ -49,13 +51,23 @@ impl Workspace {
         self
     }
 
+    /// Adds the privacy shield's details to every request that reaches a model (replies, `/complete`, memory digests).
+    pub fn with_privacy(mut self, privacy: Privacy) -> Self {
+        self.privacy = privacy;
+        self
+    }
+
+    pub fn privacy(&self) -> &Privacy {
+        &self.privacy
+    }
+
     pub fn accepts(&self, header: &str) -> bool {
         let expected = format!("Bearer {}", self.token);
         header.len() == expected.len() && header.bytes().zip(expected.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
     }
 
     pub async fn reply(&self, body: Vec<u8>) -> reqwest::Result<Response> {
-        self.post("/reply", self.mcp.apply(self.safety.apply(body))).send().await
+        self.post("/reply", self.privacy.apply(self.mcp.apply(self.safety.apply(body)))).send().await
     }
 
     /// The classifier's default mode, threshold and model as the workspace has them (`SHELL_RISK`, `RISK_MODEL_NAME`).
@@ -271,7 +283,7 @@ pub async fn complete(
         return Err((Status::PayloadTooLarge, "Request too large.".into()));
     }
     let response = workspace
-        .post("/complete", body.into_inner())
+        .post("/complete", workspace.privacy.apply(body.into_inner()))
         .timeout(Duration::from_secs(120))
         .send()
         .await

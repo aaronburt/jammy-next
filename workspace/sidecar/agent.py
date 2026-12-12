@@ -26,6 +26,7 @@ from .errors import explain
 from .jobs import Scheduler
 from .mcp import McpServer, connect as connect_mcp, describe_error, gated
 from .memory import Memory, MemoryRequestError
+from .privacy import INSTRUCTIONS as PRIVACY_INSTRUCTIONS
 from .risk import INSTRUCTIONS as RISK_INSTRUCTIONS, Ask
 from .web import Web
 
@@ -405,6 +406,7 @@ async def stream_reply(
     scheduling: bool = False, make_gate: GateFactory | None = None, mcp_servers: list[McpServer] | None = None,
     make_tool_gate: ToolGateFactory | None = None, compaction: CompactionSettings | None = None,
     channel: str | None = None, make_guard: GuardFactory | None = None, effort: Effort | None = None,
+    shielded: bool = False,
 ) -> AsyncIterator[str]:
     """`channel` is where the conversation is happening when it isn't Jammy's page (`discord`): its rules change the
     prompt, and `make_guard` makes the gate that asks before the tools those rules cover."""
@@ -416,6 +418,8 @@ async def stream_reply(
                                           web=web_prompt(agent))
     if channel == "discord":
         prompt_text += "\n\n" + DISCORD_PROMPT
+    if shielded:
+        prompt_text += "\n\n" + PRIVACY_INSTRUCTIONS
     if scheduling:
         prompt_text = prompt_text.replace("- Open a memory with", SCHEDULING_PROMPT + "- Open a memory with", 1)
     if mcp_servers:

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE_FILES = ["docker-compose.yml", "docker-compose.camofox.yml"]
+COMPOSE_FILES = ["docker-compose.yml", "docker-compose.camofox.yml", "docker-compose.privacy.yml"]
 # Never in the workspace or firewall: the shell has sudo and can read their environment.
 SECRETS = {"LLM_API_KEY", "LITELLM_MASTER_KEY", "JAMMY_PASSWORD", "DISCORD_TOKEN", "JAMMY_UPDATER_TOKEN", "SEARXNG_SECRET"}
 SANDBOX = ("workspace", "firewall")
