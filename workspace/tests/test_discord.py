@@ -82,6 +82,7 @@ class DiscordRuleTests(unittest.IsolatedAsyncioTestCase):
         instructions = seen[0][1].instructions
         self.assertNotIn("home-network", instructions)
         self.assertIn("This conversation is happening in Discord", instructions)
+        self.assertIn("No follow-ups in Discord", instructions)
         _, seen = await self.run_reply(["Hi."], channel=None)
         self.assertIn("home-network", seen[0][1].instructions)
         self.assertNotIn("Discord", seen[0][1].instructions)

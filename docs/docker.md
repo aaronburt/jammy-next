@@ -302,6 +302,7 @@ open port (it connects out to Discord's gateway).
    DISCORD_APPROVERS=<user ids that may press Approve; default: everyone allowed>
    DISCORD_CHANNELS=<channel ids where every message is answered>
    DISCORD_EFFORT=auto            # or low, medium, high
+   DISCORD_TOOLS=summary          # or all (a line per tool call), off (none)
    JAMMY_PUBLIC_URL=https://...   # only to link files too big to post
    ```
 
@@ -314,8 +315,11 @@ login doesn't apply to Discord, and the bot adds no route to Jammy's web server.
 
 Each channel, thread or DM is one Jammy chat, labelled **Discord** in History, so you can read it and carry on from
 the page. Send `!new` to start a fresh chat in that channel; the old one stays in History. The reply streams into one
-message (edited about once a second, split into more messages past Discord's 2,000 characters), with each tool call as a
-small status line and a **Stop** button while it runs. Files the agent delivers are posted as attachments up to 8 MiB;
+message (edited about once a second, split into more messages past Discord's 2,000 characters), with a **Stop** button
+while it runs. `DISCORD_TOOLS` says how tool calls show: `summary` (the default) puts one small line at the end that
+counts them by tool, with the call in progress under it while the reply runs; `all` shows a line for every call where it
+happened; `off` shows none. Approval cards show whatever it is set to. Replies in Discord also skip the closing "want
+more?" offers and follow-up questions unless you ask for them. Files the agent delivers are posted as attachments up to 8 MiB;
 bigger ones are linked when `JAMMY_PUBLIC_URL` is set. Files you attach in Discord are passed on as links the agent can
 download. One message at a time per channel: a second one while a reply runs gets a "still on the last message" note.
 

@@ -58,6 +58,7 @@ enum Command {
     New,
     Why,
     Help,
+
     PageOnly(String),
 }
 
@@ -122,6 +123,30 @@ fn linked_chat(conn: &Connection, channel: &str) -> Option<Value> {
     chats::load(conn, &id).ok().flatten()
 }
 
+/// How a reply's tool calls show in Discord: `DISCORD_TOOLS` in `.env`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum ToolLines {
+    /// A status line for every call, where it happened in the reply.
+    All,
+    /// One line at the end that counts the calls by tool; while the reply runs, the latest call.
+    #[default]
+    Summary,
+    /// None at all. Approval cards still show.
+    Off,
+}
+
+impl ToolLines {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "all" | "on" | "full" => Some(Self::All),
+            "" | "summary" | "count" => Some(Self::Summary),
+            "off" | "none" | "hide" | "hidden" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     token: String,
@@ -133,6 +158,8 @@ pub struct Settings {
     channels: HashSet<u64>,
     /// `DISCORD_EFFORT`: the reasoning effort, `None` for Auto.
     effort: Option<&'static str>,
+    /// `DISCORD_TOOLS`: how tool calls show.
+    tools: ToolLines,
     public_url: Option<String>,
 }
 
@@ -162,8 +189,10 @@ impl Settings {
             None => ("DISCORD_LEVEL", env_var("DISCORD_LEVEL").unwrap_or_default()),
         };
         let effort = request::parse_effort(&value).ok_or_else(|| format!("{name} must be auto, low, medium or high, not {value:?}"))?;
+        let tools_value = env_var("DISCORD_TOOLS").unwrap_or_default();
+        let tools = ToolLines::parse(&tools_value).ok_or_else(|| format!("DISCORD_TOOLS must be all, summary or off, not {tools_value:?}"))?;
         let public_url = env_var("JAMMY_PUBLIC_URL").map(|url| url.trim_end_matches('/').to_owned());
-        Ok(Some(Self { token, allowed, approvers, channels: ids("DISCORD_CHANNELS")?, effort, public_url }))
+        Ok(Some(Self { token, allowed, approvers, channels: ids("DISCORD_CHANNELS")?, effort, tools, public_url }))
     }
 }
 
@@ -231,9 +260,10 @@ fn line_fence(current: &str) -> Option<String> {
     last.starts_with("```").then(|| last.to_owned())
 }
 
-/// What the bot shows for a reply: its text with each tool call as a small status line, in order.
+/// What the bot shows for a reply: its text, with its tool calls shown the way `mode` says.
 #[derive(Default)]
 struct View {
+    mode: ToolLines,
     pieces: Vec<Piece>,
     tools: HashMap<String, usize>,
     error: Option<String>,
@@ -242,7 +272,7 @@ struct View {
 
 enum Piece {
     Text(String),
-    Tool { line: String, ok: Option<bool> },
+    Tool { line: String, name: String, ok: Option<bool> },
 }
 
 impl View {
@@ -257,7 +287,8 @@ impl View {
         let label: String = label.replace('`', "'").chars().take(120).collect();
         let line = if label.is_empty() { format!("{emoji} {tool}") } else { format!("{emoji} {tool}: `{label}`") };
         self.tools.insert(id.to_owned(), self.pieces.len());
-        self.pieces.push(Piece::Tool { line, ok: None });
+        let name = if emoji.is_empty() { tool.to_owned() } else { format!("{emoji} {tool}") };
+        self.pieces.push(Piece::Tool { line, name, ok: None });
     }
 
     fn tool_end(&mut self, id: &str, ok: bool) {
@@ -266,12 +297,49 @@ impl View {
         }
     }
 
+    fn with_mode(mode: ToolLines) -> Self {
+        Self { mode, ..Self::default() }
+    }
+
+    /// One line for all the calls: each tool with how often it ran, in the order first used, and how many failed.
+    /// While the reply runs it ends with the latest call.
+    fn summary(&self, working: bool) -> Option<String> {
+        let mut counts: Vec<(&str, usize)> = Vec::new();
+        let (mut failed, mut latest) = (0, None);
+        for piece in &self.pieces {
+            if let Piece::Tool { line, name, ok } = piece {
+                match counts.iter_mut().find(|(n, _)| n == name) {
+                    Some((_, count)) => *count += 1,
+                    None => counts.push((name, 1)),
+                }
+                failed += usize::from(*ok == Some(false));
+                latest = Some((line, ok));
+            }
+        }
+        let (line, ok) = latest?;
+        let total: usize = counts.iter().map(|(_, c)| c).sum();
+        let tools = counts.iter().map(|(n, c)| if *c > 1 { format!("{n} ×{c}") } else { (*n).to_owned() }).collect::<Vec<_>>().join(" · ");
+        let calls = if total == 1 { "1 tool call".to_owned() } else { format!("{total} tool calls") };
+        let failed = if failed > 0 { format!(", {failed} failed") } else { String::new() };
+        let mut out = format!("-# {calls}: {tools}{failed}");
+        if working && ok.is_none() {
+            out.push_str(&format!("\n-# {line} …"));
+        }
+        Some(out)
+    }
+
     fn render(&self, working: bool) -> String {
         let mut out = String::new();
         for piece in &self.pieces {
             match piece {
                 Piece::Text(text) => out.push_str(text),
-                Piece::Tool { line, ok } => {
+                Piece::Tool { .. } if self.mode != ToolLines::All => {
+                    // A call between two bits of text still ends a line, as it does on the page.
+                    if !out.is_empty() && !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                Piece::Tool { line, ok, .. } => {
                     if !out.is_empty() && !out.ends_with('\n') {
                         out.push('\n');
                     }
@@ -285,6 +353,14 @@ impl View {
             }
         }
         let mut out = out.trim().to_owned();
+        if self.mode == ToolLines::Summary {
+            if let Some(summary) = self.summary(working) {
+                if !out.is_empty() {
+                    out.push_str("\n\n");
+                }
+                out.push_str(&summary);
+            }
+        }
         if let Some(error) = &self.error {
             out.push_str(&format!("\n\n**Something went wrong.** {error}"));
         } else if self.stopped {
@@ -491,6 +567,7 @@ impl EventHandler for Bot {
                 }
                 Command::Why => tokio::task::spawn_blocking(move || why_text(linked_chat(&store.conn(), &key).as_ref())).await.unwrap_or_default(),
                 Command::Help => help_text(),
+
                 Command::PageOnly(name) => format!("`/{name}` works in the Jammy page only. Type `/help` for what works here."),
             };
             let _ = msg.channel_id.send_message(&ctx.http, say(&answer)).await;
@@ -543,7 +620,7 @@ impl Bot {
         let Ok(first) = channel.send_message(http, first).await else { return };
         let mut posted: Vec<(MessageId, String)> = vec![(first.id, "-# Working…".into())];
         let mut cards: HashMap<String, (MessageId, String, String)> = HashMap::new();
-        let mut view = View::default();
+        let mut view = View::with_mode(self.settings.tools);
         let mut offset = 0;
         let mut last_edit = Instant::now();
         let mut last_typing = Instant::now() - Duration::from_secs(60);
