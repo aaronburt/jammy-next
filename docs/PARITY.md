@@ -70,7 +70,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 - [x] Home-screen greetings, follow-up suggestions and chat summaries (`POST /api/complete`)
 - [x] Saved tasks (prompt and thinking level, kept in the browser)
 - [x] Generated files: per-reply output folder, downloads and previews
-- [x] Settings → App updates (updates the `jammy` container only, see P8)
+- [x] Settings → App updates (every container and the checkout's files since P8)
 - [x] Ubuntu workspace with a shell tool (sudo, timeouts, bounded output, killed on Stop)
 - [x] File-based memory: `remember`, `recall`, `forget`, and an index the agent sees every turn
 - [x] Any model endpoint through the LiteLLM proxy; provider errors shown as sent
@@ -88,7 +88,7 @@ Size: **S** about a day, **M** a few days, **L** a week or more.
 **Workspace**
 
 - [x] [P7 Keep apt-installed packages when the workspace is recreated](#p7-keep-apt-installed-packages-when-the-workspace-is-recreated) · S
-- [ ] [P8 App updates update every container](#p8-app-updates-update-every-container) · M · after P7
+- [x] [P8 App updates update every container](#p8-app-updates-update-every-container) · M · after P7
 - [x] [P9 MCP tools](#p9-mcp-tools) · M
 - [x] [P31 Background shell commands](#p31-background-shell-commands) · S
 - [x] [P32 Optional browser tools](#p32-optional-browser-tools) · S
@@ -336,6 +336,11 @@ release, not pulling `latest`.
 **Done when:** one click on a host with an older workspace image pulls and recreates `workspace` and `jammy`, both come
 back healthy, and the page shows what was updated; a broken image rolls back that service; clicking with a reply
 running asks first.
+
+**Built:** the updater also fast-forwards the checkout to the images' commit (local edits stop it; they belong in
+`.env` and `docker-compose.override.yml`), reuses the Compose files the stack was started with, rolls back files and
+images together, and Jammy asks it to update every 15 minutes while nothing runs (`JAMMY_AUTO_UPDATE`). Overlays go in
+`COMPOSE_FILE` in `.env`. Tested on real Docker with a local registry; `workspace/tests/test_updater.py` fakes it.
 
 ### P9 MCP tools
 

@@ -11,6 +11,8 @@ COMPOSE_FILES = ["docker-compose.yml", "docker-compose.camofox.yml", "docker-com
 # Never in the workspace or firewall: the shell has sudo and can read their environment.
 SECRETS = {"LLM_API_KEY", "LITELLM_MASTER_KEY", "JAMMY_PASSWORD", "DISCORD_TOKEN", "JAMMY_UPDATER_TOKEN", "SEARXNG_SECRET", "RUNNER_TOKEN"}
 SANDBOX = ("workspace", "firewall")
+# Read by Docker Compose itself, not by a container.
+COMPOSE_SETTINGS = {"COMPOSE_FILE"}
 
 
 def example_names() -> set[str]:
@@ -107,7 +109,7 @@ class SettingsTests(unittest.TestCase):
         compose = "".join((ROOT / name).read_text() for name in COMPOSE_FILES)
         litellm = set(re.findall(r"os\.environ/([A-Z][A-Z0-9_]*)", (ROOT / "litellm/config.yaml").read_text()))
         read = literals("server/src/**/*.rs") | literals("workspace/sidecar/*.py") | litellm
-        unused = {name for name in example_names() - read if "${" + name not in compose}
+        unused = {name for name in example_names() - read - COMPOSE_SETTINGS if "${" + name not in compose}
         self.assertEqual(unused, set(), "nothing reads these .env.example settings")
 
 

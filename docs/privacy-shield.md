@@ -22,15 +22,18 @@ shell runs echo "12 Rose Lane, Leeds" > label.txt
 2. Optional but recommended: add the local detector, which spots names, addresses, dates and other details that have
    no fixed format:
 
-   ```sh
-   docker compose -f docker-compose.yml -f docker-compose.privacy.yml up -d
+   ```dotenv
+   # in .env, so a plain `docker compose up -d` and the updater always include it
+   COMPOSE_FILE=docker-compose.yml:docker-compose.privacy.yml
    ```
+
+   then `docker compose up -d`.
 
    It adds the `privacy` container: [OpenAI's Privacy Filter](https://github.com/openai/privacy-filter) (Apache 2.0, a
    1.5B-parameter token classifier with 50M active parameters) running on CPU behind a small HTTP API
    (`privacy/server.py`). The first start downloads the model, about 3 GB, into the `privacy-model` volume; Settings
    says when it is ready. It is limited to 6 GB of memory; `PRIVACY_THREADS` caps its CPU threads. Combine it with the
-   other overlays (`-f docker-compose.camofox.yml`) as usual, and build it from source with
+   other overlays as usual (`COMPOSE_FILE=docker-compose.yml:docker-compose.privacy.yml:docker-compose.camofox.yml`), and build it from source with
    `-f docker-compose.privacy.build.yml`.
 
 ## What gets hidden

@@ -1,6 +1,6 @@
 # The privacy shield's local detector: OpenAI's Privacy Filter on CPU (docs/privacy-shield.md). Use with
-# PRIVACY_SHIELD=on in .env:
-#   docker compose -f docker-compose.yml -f docker-compose.privacy.yml up -d
+# PRIVACY_SHIELD=on in .env, and name it in .env so a plain `docker compose up -d` (and the updater) includes it:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.privacy.yml
 # The first start downloads the model (about 3 GB) into the privacy-model volume. Without this file the shield still
 # works, with its fixed-format rules and the details you teach it.
 services:

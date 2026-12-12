@@ -1,0 +1,19 @@
+# Keeps Jammy's updater running on the Docker host. Install it from the jammy-next checkout with:
+#   sed "s|@DIR@|$PWD|; s|@USER@|$USER|" scripts/jammy-updater.service | sudo tee /etc/systemd/system/jammy-updater.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now jammy-updater
+# The user needs Docker access (the docker group) and must own the checkout. Logs: journalctl -u jammy-updater
+[Unit]
+Description=Jammy updater
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+# 172.17.0.1 is Docker's default bridge, which host.docker.internal resolves to inside Jammy.
+ExecStart=/usr/bin/python3 -I scripts/jammy-updater.py --bind 172.17.0.1
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

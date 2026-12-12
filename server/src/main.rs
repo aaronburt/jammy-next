@@ -157,6 +157,7 @@ fn rocket() -> _ {
         _ => None,
     };
     let (bot_replies, bot_workspace, bot_outputs) = (replies.clone(), workspace.clone(), outputs.clone());
+    let auto_update = updater.clone().map(|updater| (updater, replies.clone()));
 
     let figment = rocket::Config::figment()
         .merge(("address", "0.0.0.0"))
@@ -205,7 +206,7 @@ fn rocket() -> _ {
         .manage(jobs.clone())
         .mount("/api/jobs", job_routes())
         .mount("/internal/jobs", job_routes())
-        .attach(AdHoc::on_liftoff("Job scheduler, upload sweeper and memory digester", move |_| {
+        .attach(AdHoc::on_liftoff("Job scheduler, upload sweeper, memory digester and auto updates", move |_| {
             Box::pin(async move {
                 if let Some(jobs) = jobs {
                     jobs::run_scheduler(jobs);
@@ -215,6 +216,9 @@ fn rocket() -> _ {
                 }
                 if let Some((store, workspace, idle)) = digester {
                     memory::run_digester(store, workspace, idle);
+                }
+                if let Some((updater, replies)) = auto_update {
+                    updates::run_auto(updater, replies);
                 }
                 if let Some((settings, store)) = discord {
                     discord::start(settings, store, bot_replies, bot_workspace, bot_outputs);

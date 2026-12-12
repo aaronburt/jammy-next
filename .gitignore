@@ -4,3 +4,6 @@
 
 target/
 __pycache__/
+
+# Your own changes to the Compose setup (docs/docker.md#local-changes)
+docker-compose.override.yml
