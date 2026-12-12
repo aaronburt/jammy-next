@@ -156,7 +156,7 @@ If `docker compose pull` is refused, the package is still private on GitHub: run
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-**Update:** `docker compose pull && docker compose up -d`. Update both app containers together, since they share a [reply event format](docs/events.md). **Settings → App updates** can update the `jammy` container from the page with a small [host-side updater](docs/docker.md#update-from-settings).
+**Update:** run the small [host-side updater](docs/docker.md#updates) as a service and Jammy keeps itself up to date: every 15 minutes, while no reply is running, it moves this checkout to the commit the newest images were built from and recreates every container that changed, rolling back if one doesn't come up healthy. **Settings → App updates** runs the same update on demand. By hand: `git pull && docker compose pull && docker compose up -d`. Keep your own Compose changes in `docker-compose.override.yml`, not in `docker-compose.yml`, so updates never meet a local edit ([Local changes](docs/docker.md#local-changes)).
 
 > **Sign-in:** the agent has `sudo` in its container, so Jammy stays locked until you set `JAMMY_PASSWORD` (12 characters or more) in `.env`. Behind a sign-in proxy such as Authelia or Cloudflare Access you can set `JAMMY_AUTH_PROXY_HEADER` instead. The compose file binds to `127.0.0.1` only. See [Sign-in](docs/docker.md#sign-in).
 
@@ -240,18 +240,20 @@ Never commit `.env`. The full set of paths, volumes and limits is in [docs/docke
 
 **Browser tools.** Add the Camofox container and set `CAMOFOX_ACCESS_KEY` in `.env`:
 
-```sh
-docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.camofox.yml
 ```
+
+With the overlay named in `.env`, a plain `docker compose up -d` (and the updater) always includes it.
 
 Each chat gets its own browser session. See [Browser tools](docs/docker.md#browser-tools).
 
 **Shell safety.** Pick **Auto**, **Approval** or **Off** under **Shell safety** in the model menu, or set the default with `SHELL_RISK` in `.env`. See [tool-safety.md](docs/tool-safety.md).
 
-**Privacy shield.** Set `PRIVACY_SHIELD=on` and, for names and addresses as well as fixed formats, add OpenAI's Privacy Filter running locally:
+**Privacy shield.** Set `PRIVACY_SHIELD=on` and, for names and addresses as well as fixed formats, add OpenAI's Privacy Filter running locally by naming its overlay in `.env` (join several overlays with `:`), then `docker compose up -d`:
 
-```sh
-docker compose -f docker-compose.yml -f docker-compose.privacy.yml up -d
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.privacy.yml
 ```
 
 Private details reach the cloud model as placeholders such as `{{HOME_ADDRESS}}` and are put back on your side. Teach it details in **Settings → Privacy shield**; new ones it spots in a message wait for your **Hide it** or **Send as is**. See [privacy-shield.md](docs/privacy-shield.md).

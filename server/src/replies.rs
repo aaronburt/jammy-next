@@ -57,6 +57,11 @@ impl Replies {
     fn grace(&self) -> Duration {
         self.grace.unwrap_or(SAVE_GRACE)
     }
+
+    /// How many replies (page, Discord or job runs) haven't finished yet. An app update waits for none.
+    pub fn running(&self) -> usize {
+        self.entries.lock().unwrap().values().filter(|reply| reply.log.borrow().finished.is_none()).count()
+    }
 }
 
 #[derive(Default)]

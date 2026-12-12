@@ -48,7 +48,7 @@ jammy-next/
 ├── litellm/                  the LLM proxy's routes (config.yaml) and who may call it (workspace_auth.py)
 ├── firewall/policy.conf      what the workspace may reach on the host and LAN (read only by the firewall container)
 ├── searxng/settings.yml      the web search container's settings
-├── scripts/jammy-updater.py  the host-side updater behind Settings -> App updates
+├── scripts/jammy-updater.py  the host-side updater (automatic updates and Settings -> App updates), and its systemd unit
 ├── Dockerfile                multi-stage: Rust build -> alpine runtime
 ├── docker-compose.yml        runs the published images
 ├── docker-compose.build.yml  builds the images from source instead
@@ -74,7 +74,7 @@ image. To build from source instead:
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
-To update the published images: `docker compose pull && docker compose up -d`.
+To update by hand: `git pull && docker compose pull && docker compose up -d`. To have Jammy update itself, see [Updates](#updates).
 
 Open http://localhost:8080. It asks for a password: set `JAMMY_PASSWORD` in `.env` first (see [Sign-in](#sign-in)).
 
@@ -94,25 +94,69 @@ work on the page without rebuilding, run the server from `server/` with
 `JAMMY_WEB=../web JAMMY_AUTH=off cargo run` and reload the browser after each change. Without
 `WORKSPACE_URL` that server has no backend, so replies end with an error saying so.
 
-### Update from Settings
+### Updates
 
-The published Compose deployment can update Jammy from **Settings → App updates**.
-Run the updater on the Docker host from the directory where you run Compose.
-It needs Python 3 and the same Docker access and Compose settings you use to deploy Jammy.
+Jammy can keep itself up to date. A small updater (`scripts/jammy-updater.py`, Python 3 and nothing else) runs on the
+Docker host in the checkout you run Compose from. Each update:
+
+1. pulls the `jammy` image and reads the commit it was built from;
+2. moves this checkout to that commit with a fast-forward, so `docker-compose.yml`, `litellm/config.yaml`, the
+   firewall policy and the rest always match the images (a checkout that isn't a git clone keeps its files);
+3. pulls every service's image and recreates what changed, using the same Compose files the running stack was started
+   with, so an overlay such as the privacy detector is never dropped, and waits up to 5 minutes for them to be healthy;
+4. if one doesn't come up, puts back the previous commit and images and starts those again.
+
+Local edits to files git tracks stop it before anything changes, with a message that names them: keep your changes in
+`.env` and `docker-compose.override.yml` instead ([Local changes](#local-changes)).
+
+Jammy asks the updater for an update every 15 minutes, skipping a turn while any reply or job is running, because
+recreating the containers ends them. Set `JAMMY_AUTO_UPDATE=off` to update only from **Settings → App updates**, which
+runs the same update, says which containers it updated, and asks first if replies are running.
+
+Set it up once:
 
 1. Generate a token with `python3 -c "import secrets; print(secrets.token_hex(32))"`.
-2. Set `JAMMY_UPDATER_TOKEN` to that token in `.env` and set
-   `JAMMY_UPDATER_URL=http://host.docker.internal:8765/update`.
-3. Start the updater with `python3 scripts/jammy-updater.py --bind 172.17.0.1`.
-   Use the Docker host address that `host.docker.internal` resolves to inside Jammy
-   if it differs from `172.17.0.1`. Keep the updater running on the host.
-4. Recreate Jammy once with `docker compose up -d` to apply the settings.
-   If the deployment predates the button, pull the published image before this step.
+2. In `.env`, set `JAMMY_UPDATER_TOKEN` to that token and `JAMMY_UPDATER_URL=http://host.docker.internal:8765/update`.
+3. Install the updater as a service, from the checkout, as a user with Docker access who owns the checkout:
 
-**Update Jammy** pulls the published image and recreates the `jammy` service
-only when the image changes. It leaves the workspace and proxy alone; update those with `docker compose pull && docker compose up -d`. It waits for the replacement to become healthy
-and tries to restore the previous image if startup fails. The button is available
-to users who can access Jammy, so use your reverse proxy's login for shared deployments.
+   ```sh
+   sed "s|@DIR@|$PWD|; s|@USER@|$USER|" scripts/jammy-updater.service | sudo tee /etc/systemd/system/jammy-updater.service
+   sudo systemctl daemon-reload && sudo systemctl enable --now jammy-updater
+   ```
+
+   It listens on `172.17.0.1`, the address `host.docker.internal` usually resolves to inside Jammy; edit `--bind` in
+   the service if yours differs. Its log: `journalctl -u jammy-updater`. Without systemd, run
+   `python3 scripts/jammy-updater.py --bind 172.17.0.1` from the checkout and keep it running.
+4. Recreate Jammy once with `docker compose up -d` to apply the settings.
+
+When an update brings a new version of the updater itself, it restarts into it. The button and the automatic checks
+are available to anyone who can use Jammy, so use your reverse proxy's login for shared deployments.
+
+### Local changes
+
+Two files are yours and git ignores them, so updates never meet your edits:
+
+- `.env` for settings, including which overlays to use. `COMPOSE_FILE` lists the Compose files, joined with `:`, so a
+  plain `docker compose up -d` includes them and you never type `-f` again:
+
+  ```dotenv
+  COMPOSE_FILE=docker-compose.yml:docker-compose.privacy.yml:docker-compose.override.yml
+  ```
+
+- `docker-compose.override.yml` for anything else you'd change in `docker-compose.yml`: a different port, a reverse
+  proxy's network, extra volumes or limits. Compose merges it over the other files. Once `COMPOSE_FILE` is set, list
+  the override in it too, because Compose then stops loading it by itself. Lists such as `ports` are added to, not
+  replaced; use `!override` to replace one:
+
+  ```yaml
+  services:
+    jammy:
+      ports: !override
+        - "0.0.0.0:8080:8080"
+  ```
+
+Move an edit from `docker-compose.yml` once: copy the change into the override, then `git checkout docker-compose.yml`
+and `docker compose up -d`. `docker compose config` shows the merged result.
 
 ## Choose the model endpoint
 
@@ -234,10 +278,10 @@ Camofox runs in a separate container when you include `docker-compose.camofox.ym
 the workspace and reaches Camofox over a dedicated Docker network. Each chat gets its own browser session. Jammy can navigate public HTTP
 and HTTPS pages, read their accessibility snapshots, click links and buttons, and attach a screenshot to a reply when asked.
 
-Generate a random `CAMOFOX_ACCESS_KEY` in `.env` and then start the browser-enabled configuration:
+Generate a random `CAMOFOX_ACCESS_KEY` in `.env`, name the overlay there too, and run `docker compose up -d`:
 
-```sh
-docker compose -f docker-compose.yml -f docker-compose.camofox.yml up -d
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.camofox.yml
 ```
 
 This pulls the published `jammy-next-workspace-camofox` and `jammy-next-camofox` images. To build them from source:
