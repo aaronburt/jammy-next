@@ -179,6 +179,21 @@ class ReplyTests(unittest.TestCase):
                 self.assertEqual("run_with_secrets" in {t.name for t in seen[0][1].function_tools}, want)
 
 
+class SaveTests(unittest.TestCase):
+    def test_files_attach_to_the_reply_or_go_to_the_workspace(self):
+        with tempfile.TemporaryDirectory() as root:
+            vault = Vault("http://jammy", "t", "out123", workspace=root)
+            vault.output_dir = Path(root) / "files" / "out123"
+            files = [{"name": "front.png", "data": "iVBORw=="}, {"name": "../x", "data": "aGk="}, {"name": "y", "data": "!!"}]
+            self.assertEqual(vault.save(files, attach=True), ["front.png (4 bytes) attached to your reply"])
+            self.assertEqual((vault.output_dir / "front.png").read_bytes(), b"\x89PNG")
+            [line] = vault.save(files[:1], attach=False)
+            path = Path(line.split(": ", 1)[1])
+            self.assertTrue(path.is_relative_to(Path(root) / "secret-runs"))
+            self.assertEqual(path.read_bytes(), b"\x89PNG")
+            self.assertIsNone(Vault("http://jammy", "t", "../etc").output_dir)
+
+
 class RunnerTests(unittest.TestCase):
     def test_a_script_gets_its_secrets_an_empty_folder_and_a_plain_environment(self):
         with mock.patch.dict(os.environ, {"WORKSPACE_TOKEN": "nope", "RUNNER_TOKEN": "nope"}):
@@ -188,9 +203,17 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result["exit"], 3)
         self.assertEqual(lines[0], "s3cret")
         self.assertTrue(lines[1].startswith(tempfile.gettempdir()))
-        self.assertEqual(lines[2], "script.sh")
-        self.assertEqual(lines[3:], ["[]", "got hello"])
+        self.assertEqual(lines[2:4], ["out", "script.sh"])
+        self.assertEqual(lines[4:], ["[]", "got hello"])
         self.assertFalse(os.path.exists(lines[1]))
+
+    def test_files_left_in_out_dir_come_back_and_odd_ones_are_skipped(self):
+        result = runner.run('printf "\\x89PNG" > "$OUT_DIR/front.png"; mkdir "$OUT_DIR/sub"; ln -s /etc/hostname "$OUT_DIR/link";'
+                            ' touch "$OUT_DIR/bad name!"', {})
+        self.assertEqual([(f["name"], f["size"], f["data"]) for f in result["files"]], [("front.png", 4, "iVBORw==")])
+        self.assertEqual(len(result["skipped"]), 3, result["skipped"])
+        with self.assertRaises(ValueError):
+            runner.parse({"script": "true", "env": {"OUT_DIR": "/etc"}})
 
     def test_a_slow_script_is_stopped_and_long_output_is_cut(self):
         result = runner.run("sleep 30 & sleep 30", {}, timeout=1)

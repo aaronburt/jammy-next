@@ -247,7 +247,7 @@ def create_app(backend: Any = None) -> Starlette:
                     raising = Effort.for_reply(effort, auto)
                     agent = build_agent(backend.model(model_name), jobs=jobs, browser=browser, scheduler=scheduler,
                                         web=Web.from_env(), effort=raising, secrets=secrets,
-                                        vault=Vault.from_env() if secrets else None)
+                                        vault=Vault.from_env(body.get("output_id")) if secrets else None)
                     async for frame in stream_reply(
                         agent, backend.memory, body["messages"], reply_settings, scheduler is not None, make_gate, servers, make_tool_gate,
                         compaction, channel="discord" if discord else None, make_guard=make_guard, effort=raising,

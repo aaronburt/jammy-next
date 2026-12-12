@@ -33,6 +33,9 @@ values stay in the `jammy` server's database, and the page and the workspace onl
    output.
 7. Before the output goes back, every secret's value is replaced with `[hidden]`, along with its base64, hex and
    URL-encoded forms, its long words or lines on their own (the token in `Bearer <token>`), and for a URL its host.
+8. Files the script saved directly in `$OUT_DIR` (up to 10 files, 20 MB each, 25 MB in all) come back scrubbed the
+   same way and are attached to the reply as downloads, so a camera snapshot never goes through the model. With
+   `attach: false` they're saved under `/workspace/secret-runs/` for the agent to work on instead.
 
 ## What protects the values
 
@@ -66,6 +69,12 @@ Without `RUNNER_TOKEN` the Secrets section says the runner isn't set up, and run
    ```bash
    curl -s -X POST -H "Authorization: Bearer $HA_TOKEN" -H "Content-Type: application/json" \
      -d '{"entity_id": "light.kitchen"}' "$HA_URL/api/services/light/turn_on"
+   ```
+
+4. For a camera snapshot the script saves the image instead of printing it:
+
+   ```bash
+   curl -s -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/camera_proxy/camera.front_door" -o "$OUT_DIR/front.jpg"
    ```
 
 ## Limits

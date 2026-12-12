@@ -29,7 +29,8 @@ HIGH_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
     (re.compile(r"\b(mkfs(\.\w+)?|wipefs|fdisk|sfdisk|parted|shred)\b"), "changes or wipes a disk",
      "Work on an image file under /workspace instead of a real disk."),
     (re.compile(r">>?\s*/dev/(sd|nvme|hd|vd|xvd)"), "writes straight to a disk", "Write to a file under /workspace instead."),
-    (re.compile(r"(>>?|\btee\b(\s+-\w+)*)\s*/(etc|usr|bin|sbin|lib|lib64|boot|dev|proc|sys)\b"), "writes to a system path",
+    # `2>/dev/null`, `>/dev/stderr` and the like only throw output away or redirect it, so they aren't writes.
+    (re.compile(r"(>>?|\btee\b(\s+-\w+)*)\s*/(etc|usr|bin|sbin|lib|lib64|boot|dev(?!/(null|stdout|stderr|tty|fd/\d+)\b)|proc|sys)\b"), "writes to a system path",
      "Write the file under /workspace, or install what you need with apt or pip."),
     (re.compile(r"\b(iptables|ip6tables|nft|ufw|ifconfig)\b|\bip\s+(link|addr|address|route|rule)\s+(add|del|delete|set|flush|replace)\b"),
      "changes network configuration", "Read the configuration instead (for example `ip addr`), and leave changes to the user."),
