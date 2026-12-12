@@ -47,6 +47,11 @@ shell runs echo "12 Rose Lane, Leeds" > label.txt
 - **Without anyone watching**, in scheduled jobs and Discord, or when a card isn't answered within 10 minutes, a new
   detail is hidden for that chat only. Settings lists those as "only in …", with **Hide everywhere** to keep them.
 
+A hidden name is also hidden word by word (`Rosalind` on its own, as `{{PERSON_A_PART_A}}`), and a hidden address's
+street name too (`Calloway` from `31 Calloway Terrace`). These pieces match only as written, so hiding `May Lee`
+doesn't hide the word "may". It works for placeholders named PERSON, NAME, FRIEND or CONTACT, and ADDRESS, HOME,
+STREET or LOCATION.
+
 Placeholders are named after the kind of detail and lettered in order: `PERSON_A`, `PERSON_B`, `EMAIL_A`. The reply
 footer shows how many details were newly hidden in the message it answers (hover for the placeholders).
 

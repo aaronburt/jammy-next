@@ -81,7 +81,36 @@ class Shield:
     _by_value: dict[str, str] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
+        self._derived: set[str] = set()
+        for label in list(self.facts):
+            self._add_parts(label)
         self._rebuild()
+
+    def _add_parts(self, label: str) -> None:
+        """A hidden name or street also reaches the model in pieces: "Rosalind" on its own, or "Calloway" from
+        "31 Calloway Terrace". Each capitalised word of a name, and the street name of an address, is hidden too, as
+        {LABEL_PART_A} and so on. These are matched case-sensitively, so a name like "May" doesn't hide "may"."""
+        if "_PART" in label:
+            return
+        value = self.facts[label]
+        if re.match(r"(PERSON|NAME|FRIEND|CONTACT)", label):
+            words = [w for w in re.split(r"[\s-]+", value) if len(w) >= 3 and w[0].isupper() and w.isalpha()]
+            if len(words) < 2:
+                return
+        elif re.match(r"(ADDRESS|HOME|STREET|LOCATION)", label):
+            words = [w for w in re.findall(r"([A-Z][A-Za-z'-]{2,})\s+(?:" + STREET_WORDS + r")\b", value)]
+        else:
+            return
+        taken = {_norm(v) for v in self.facts.values()}
+        n = 0
+        for word in words:
+            if _norm(word) in taken:
+                continue
+            while f"{label}_PART_{_letters(n)}" in self.facts:
+                n += 1
+            self.facts[f"{label}_PART_{_letters(n)}"] = word
+            self._derived.add(f"{label}_PART_{_letters(n)}")
+            taken.add(_norm(word))
 
     @classmethod
     def parse(cls, value: Any) -> Shield | None:
@@ -101,12 +130,16 @@ class Shield:
 
     def _rebuild(self) -> None:
         self._by_value = {_norm(v): k for k, v in self.facts.items()}
-        values = sorted(self.facts.values(), key=len, reverse=True)
-        parts = [r"\s+".join(re.escape(word) for word in v.split()) for v in values if v.split()]
-        # Word edges where the value starts or ends with a word character, so "Al" doesn't hide part of "Alps".
-        self._pattern = (re.compile("|".join(
-            (r"(?<!\w)" if re.match(r"\w", v) else "") + p + (r"(?!\w)" if re.search(r"\w$", v) else "")
-            for v, p in zip(values, parts)), re.IGNORECASE) if parts else None)
+        derived = {self.facts[label] for label in self._derived}
+        values = sorted((v for v in self.facts.values() if v.split()), key=len, reverse=True)
+
+        def alternative(v: str) -> str:
+            # Word edges where the value starts or ends with a word character, so "Al" doesn't hide part of "Alps".
+            body = r"\s+".join(re.escape(word) for word in v.split())
+            body = (r"(?<!\w)" if re.match(r"\w", v) else "") + body + (r"(?!\w)" if re.search(r"\w$", v) else "")
+            return f"(?-i:{body})" if v in derived else body
+
+        self._pattern = re.compile("|".join(map(alternative, values)), re.IGNORECASE) if values else None
 
     def known(self, value: str) -> bool:
         key = _norm(value)
@@ -126,6 +159,7 @@ class Shield:
             return existing
         label = self.label_for(kind)
         self.facts[label] = value.strip()
+        self._add_parts(label)
         self._rebuild()
         return label
 
@@ -193,6 +227,9 @@ def _luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
+STREET_WORDS = ("Street|St|Road|Rd|Lane|Ln|Avenue|Ave|Drive|Dr|Close|Way|Court|Ct|Crescent|Cres|Place|Pl|Terrace|Grove|"
+                "Gardens|Square|Mews|Boulevard|Blvd")
+
 RULES: list[tuple[str, re.Pattern[str], Callable[[str], bool] | None]] = [
     ("EMAIL", re.compile(r"(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?!\w)"), None),
     ("CARD_NUMBER", re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)"),
@@ -203,9 +240,8 @@ RULES: list[tuple[str, re.Pattern[str], Callable[[str], bool] | None]] = [
     # A house number, one to three words and a street word: "123 Jury Lane", "4b St John's Road". Without the local
     # detector this is the only way a street address is spotted. Words like Park, Walk and Hill are left out because
     # "10 minute walk" and "5 car park" say nothing private.
-    ("ADDRESS", re.compile(r"(?<![\w.,-])\d{1,5}[A-Za-z]?,?\s+(?:[A-Za-z][A-Za-z'.-]*\s+){1,3}(?:Street|St|Road|Rd|Lane|Ln|"
-                           r"Avenue|Ave|Drive|Dr|Close|Way|Court|Ct|Crescent|Cres|Place|Pl|Terrace|Grove|Gardens|Square|"
-                           r"Mews|Boulevard|Blvd)(?![\w-])", re.IGNORECASE), None),
+    ("ADDRESS", re.compile(r"(?<![\w.,-])\d{1,5}[A-Za-z]?,?\s+(?:[A-Za-z][A-Za-z'.-]*\s+){1,3}(?:" + STREET_WORDS
+                           + r")(?![\w-])", re.IGNORECASE), None),
     ("POSTCODE", re.compile(r"(?<![A-Za-z0-9])(?:[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2})(?![A-Za-z0-9])"), None),
     ("NI_NUMBER", re.compile(r"(?<![A-Z0-9])[A-CEGHJ-PR-TW-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?![A-Z0-9])"), None),
     ("SORT_CODE", re.compile(r"(?<![\d-])\d{2}-\d{2}-\d{2}(?![\d-])"), None),

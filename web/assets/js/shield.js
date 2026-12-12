@@ -10,22 +10,53 @@ const byValue = new Map();
 const norm = (v) => v.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// The pieces the workspace also hides (privacy.py Shield._add_parts): each capitalised word of a hidden name, and the
+// street name of a hidden address. They match only as written.
+const STREET = "Street|St|Road|Rd|Lane|Ln|Avenue|Ave|Drive|Dr|Close|Way|Court|Ct|Crescent|Cres|Place|Pl|Terrace|Grove|Gardens|Square|Mews|Boulevard|Blvd";
+function withParts(list) {
+  const out = [...list], taken = new Set(list.map((f) => norm(f.value)));
+  for (const f of list) {
+    if (f.label.includes("_PART")) continue;
+    let words = [];
+    if (/^(PERSON|NAME|FRIEND|CONTACT)/.test(f.label)) {
+      words = f.value.split(/[\s-]+/).filter((w) => w.length >= 3 && /^\p{Lu}/u.test(w) && /^\p{L}+$/u.test(w));
+      if (words.length < 2) words = [];
+    } else if (/^(ADDRESS|HOME|STREET|LOCATION)/.test(f.label)) {
+      words = [...f.value.matchAll(new RegExp(`([A-Z][A-Za-z'-]{2,})\\s+(?:${STREET})\\b`, "g"))].map((m) => m[1]);
+    }
+    let n = 0;
+    for (const w of words) {
+      if (taken.has(norm(w))) continue;
+      const letter = () => { let x = n + 1, s = ""; while (x) { const r = (x - 1) % 26; s = String.fromCharCode(65 + r) + s; x = Math.floor((x - 1) / 26); } return s; };
+      while (out.some((o) => o.label === `${f.label}_PART_${letter()}`)) n++;
+      out.push({ label: `${f.label}_PART_${letter()}`, value: w, chat: f.chat, exact: true });
+      taken.add(norm(w));
+    }
+  }
+  return out;
+}
+
 // The same match the workspace makes (privacy.py Shield._rebuild): longest first, any run of spaces, any case, and
 // word edges where a value starts or ends with a word character.
 function rebuild() {
   byValue.clear();
   const values = [...new Set(facts.map((f) => f.value.trim()).filter((v) => v.length >= 2))].sort((a, b) => b.length - a.length);
   for (const f of facts) if (!byValue.has(norm(f.value))) byValue.set(norm(f.value), f);
-  pattern = values.length ? new RegExp(values.map((v) => (/^\w/.test(v) ? "(?<!\\w)" : "") + v.split(/\s+/).map(escape).join("\\s+")
-    + (/\w$/.test(v) ? "(?!\\w)" : "")).join("|"), "giu") : null;
+  // Exact pieces are matched case-sensitively: JavaScript has no inline flags, so each case-insensitive value is spelled
+  // out letter by letter ([Rr][Oo]...) and the whole pattern runs case-sensitively.
+  const exact = new Set(facts.filter((f) => f.exact).map((f) => f.value.trim()));
+  const fold = (s) => [...s].map((ch) => (ch.toLowerCase() !== ch.toUpperCase() ? `[${escape(ch.toLowerCase())}${escape(ch.toUpperCase())}]` : escape(ch))).join("");
+  pattern = values.length ? new RegExp(values.map((v) => (/^\w/.test(v) ? "(?<!\\w)" : "")
+    + v.split(/\s+/).map(exact.has(v) ? escape : fold).join("\\s+") + (/\w$/.test(v) ? "(?!\\w)" : "")).join("|"), "gu") : null;
 }
 
 // Called with the list from /api/privacy whenever it is read; redraws the chat when what is hidden changed.
 export function setShieldFacts(list) {
   const next = (Array.isArray(list) ? list : []).filter((f) => f?.action === "hide" && typeof f.value === "string" && typeof f.label === "string")
     .map((f) => ({ label: f.label, value: f.value, chat: f.chat_id || null }));
-  const same = next.length === facts.length && next.every((f, i) => f.label === facts[i].label && f.value === facts[i].value && f.chat === facts[i].chat);
-  facts = next; rebuild();
+  const full = withParts(next);
+  const same = full.length === facts.length && full.every((f, i) => f.label === facts[i].label && f.value === facts[i].value && f.chat === facts[i].chat);
+  facts = full; rebuild();
   if (!same) document.dispatchEvent(new CustomEvent("jammy:shield"));
 }
 
