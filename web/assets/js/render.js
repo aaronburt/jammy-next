@@ -37,6 +37,8 @@ export function renderChat() {
   scrollDown();
   renderModelPicker();
 }
+// The privacy shield's list changed: redraw so the details it hides are highlighted (shield.js).
+document.addEventListener("jammy:shield", () => { if (state.view === "chat") renderChat(); });
 export function updateLive(m) { const d = column.querySelector(`.msg[data-id="${m.id}"]`); if (d) fillBot(d, m, true); scrollDown(); }
 
 export function renderChrome() {

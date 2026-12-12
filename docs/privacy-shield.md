@@ -47,7 +47,19 @@ shell runs echo "12 Rose Lane, Leeds" > label.txt
   detail is hidden for that chat only. Settings lists those as "only in …", with **Hide everywhere** to keep them.
 
 Placeholders are named after the kind of detail and lettered in order: `PERSON_A`, `PERSON_B`, `EMAIL_A`. The reply
-footer shows how many details were hidden in the message it answers (hover for the placeholders).
+footer shows how many details were newly hidden in the message it answers (hover for the placeholders).
+
+## Seeing it in the chat
+
+Every hidden detail is highlighted where it appears, in your messages and in replies, with a tinted background and a
+dashed underline. Click one (or press Enter on it) to see the placeholder the cloud model saw in its place, and click
+again for the real value. The page reads the list from `/api/privacy` (`web/assets/js/shield.js`), so details hidden
+only in another chat aren't highlighted here.
+
+Chat tools (the ⋯ menu) → **Export chat** downloads the chat as Markdown, with tool calls and their output. **Export
+with placeholders** writes each hidden detail as its placeholder, so the file can be shared to diagnose a chat
+without the real values. It isn't the exact model request: Jammy's instructions, memories and any auto-compact
+summary aren't in it, and its title is left out because a cut-off title can hold part of a detail.
 
 ## What is covered
 
@@ -66,8 +78,10 @@ it reads must not leave the host. It is the one model call that doesn't go throu
 
 - **Tools get the real values.** That is the point of swapping back, but it means a `web_search` or `read_page` with
   your address in it sends the address to SearXNG and the sites it reaches, and an MCP tool sends it to that server.
-- **Only your newest message is screened.** Earlier messages, attachments' contents, tool output and web pages are
-  covered by the details you taught it, not by the rules or the detector. If you turn the shield on mid-chat, earlier
+- **Only your newest message is screened.** Small text attachments are part of that message, so they are screened too.
+  Earlier messages, large and binary uploads (which the agent opens with its shell), tool output and web pages are
+  covered by the details you taught it, not by the rules or the detector.
+- **Images go as they are.** A photo or screenshot with an address in it reaches the model unchanged. If you turn the shield on mid-chat, earlier
   messages aren't screened.
 - **A detector that isn't ready doesn't stop the reply.** If the `privacy` container is still downloading or can't be
   reached, the rules and your saved details still apply, and the reply footer says the detector couldn't check that

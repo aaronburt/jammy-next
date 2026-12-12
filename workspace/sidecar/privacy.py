@@ -198,6 +198,12 @@ RULES: list[tuple[str, re.Pattern[str], Callable[[str], bool] | None]] = [
     ("IBAN", re.compile(r"(?<![A-Z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?(?![A-Z0-9])"), None),
     ("PHONE", re.compile(r"(?<![\w+])(?:\+\d{1,3}[ -]?\(?\d{1,4}\)?(?:[ -]?\d{2,4}){2,4}|0\d{2,4}[ -]?\d{3,4}[ -]?\d{3,4})(?!\d)"),
      lambda v: 9 <= len(re.sub(r"\D", "", v)) <= 15),
+    # A house number, one to three words and a street word: "123 Jury Lane", "4b St John's Road". Without the local
+    # detector this is the only way a street address is spotted. Words like Park, Walk and Hill are left out because
+    # "10 minute walk" and "5 car park" say nothing private.
+    ("ADDRESS", re.compile(r"(?<![\w.,-])\d{1,5}[A-Za-z]?,?\s+(?:[A-Za-z][A-Za-z'.-]*\s+){1,3}(?:Street|St|Road|Rd|Lane|Ln|"
+                           r"Avenue|Ave|Drive|Dr|Close|Way|Court|Ct|Crescent|Cres|Place|Pl|Terrace|Grove|Gardens|Square|"
+                           r"Mews|Boulevard|Blvd)(?![\w-])", re.IGNORECASE), None),
     ("POSTCODE", re.compile(r"(?<![A-Za-z0-9])(?:[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2})(?![A-Za-z0-9])"), None),
     ("NI_NUMBER", re.compile(r"(?<![A-Z0-9])[A-CEGHJ-PR-TW-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D](?![A-Z0-9])"), None),
     ("SORT_CODE", re.compile(r"(?<![\d-])\d{2}-\d{2}-\d{2}(?![\d-])"), None),

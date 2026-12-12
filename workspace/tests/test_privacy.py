@@ -82,6 +82,13 @@ class ShieldTests(unittest.TestCase):
             ("IBAN", "GB82 WEST 1234 5698 7654 32"), ("SORT_CODE", "12-34-56"),
         })
 
+    def test_rules_find_street_addresses(self):
+        text = ("I live at 123 Jury Lane, she's at 4b St John's road and he's on 10 Downing St. "
+                "It's a 10 minute walk past the 5 car park, and 3 more ways to do it.")
+        found = {(c.kind, c.value) for c in rule_candidates(text)}
+        self.assertEqual(found, {("ADDRESS", "123 Jury Lane"), ("ADDRESS", "4b St John's road"),
+                                 ("ADDRESS", "10 Downing St")})
+
     def test_screen_skips_what_is_known_and_reports_a_failed_detector(self):
         async def detect(text):
             return [Candidate("Sam Ortiz", "PERSON", "model"), Candidate("Leeds", "ADDRESS", "model"),

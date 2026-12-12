@@ -10,6 +10,7 @@ import { serveOutputs } from "./outputs.js";
 import { setJam, setPresence } from "./presence.js";
 import { renderApprovals } from "./approvals.js";
 import { renderShellJobs } from "./shell-jobs.js";
+import { markShielded } from "./shield.js";
 import { active, activeReply, replies, settings, state } from "./state.js";
 import { esc, secs, uid } from "./util.js";
 
@@ -17,7 +18,7 @@ export function msgEl(m, idx, conv) {
   const isLast = idx === conv.messages.length - 1;
   const d = document.createElement("div"); d.dataset.id = m.id;
   if (m.role === "user") {
-    d.className = "msg user"; d.innerHTML = `<div class="bubble"></div>`; d.firstChild.textContent = m.content;
+    d.className = "msg user"; d.innerHTML = `<div class="bubble"></div>`; d.firstChild.textContent = m.content; markShielded(d.firstChild, conv.id);
     if (m.refs && m.refs.length) { const rs = document.createElement("div"); rs.className = "refs"; m.refs.forEach((r) => rs.appendChild(refChip(r))); d.insertBefore(rs, d.firstChild); }
     const lastUser = !conv.messages.slice(idx + 1).some((x) => x.role === "user");
     const actions = document.createElement("div"); actions.className = "user-actions";
@@ -209,7 +210,7 @@ export function fillBot(d, m, isLast) {
   parts.forEach((p, pi) => {
     const lastPart = pi === parts.length - 1;
     if (p.type === "text") {
-      const el = document.createElement("div"); el.className = "md"; el.innerHTML = renderMd(p.text); decorate(el, !live);
+      const el = document.createElement("div"); el.className = "md"; el.innerHTML = renderMd(p.text); decorate(el, !live); markShielded(el, active()?.id);
       if (live && lastPart) { let tail = el.lastElementChild; while (tail && /^(UL|OL)$/.test(tail.tagName) && tail.lastElementChild) tail = tail.lastElementChild; if (tail && !tail.classList.contains("codeblock") && !tail.classList.contains("tbl")) tail.classList.add("caret"); mood = "write"; }
       partsEl.appendChild(el); return;
     }

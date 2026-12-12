@@ -1,6 +1,7 @@
 // Settings -> Privacy shield: the details Jammy hides from the cloud model (each with its placeholder) and the ones it
 // lets through. Shown only with PRIVACY_SHIELD=on. The list lives on the server (/api/privacy), outside the workspace.
 import { privacyShield } from "./config.js";
+import { setShieldFacts } from "./shield.js";
 import { $ } from "./util.js";
 
 const box = $("privacySettings"), list = $("privacyList"), help = $("privacyHelp"), status = $("pStatus");
@@ -54,6 +55,7 @@ function row(item) {
 
 function render(info) {
   help.textContent = describe(info);
+  setShieldFacts(info.facts);
   list.replaceChildren();
   const facts = Array.isArray(info.facts) ? info.facts : [];
   if (!facts.length) { const p = document.createElement("p"); p.className = "help"; p.textContent = "Nothing yet. Teach it below, or answer its cards as you chat."; list.append(p); return; }
