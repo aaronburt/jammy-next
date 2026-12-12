@@ -8,6 +8,7 @@ fn settings() -> Settings {
         approvers: HashSet::from([1]),
         channels: HashSet::from([100]),
         effort: None,
+        tools: ToolLines::Summary,
         public_url: None,
     }
 }
@@ -26,7 +27,7 @@ fn only_allowed_users_are_answered_in_dms_listed_channels_their_threads_or_when_
 
 #[test]
 fn settings_need_an_allow_list_and_approvers_default_to_it() {
-    let vars = ["DISCORD_TOKEN", "DISCORD_ALLOWED_USERS", "DISCORD_APPROVERS", "DISCORD_CHANNELS", "DISCORD_LEVEL", "DISCORD_EFFORT"];
+    let vars = ["DISCORD_TOKEN", "DISCORD_ALLOWED_USERS", "DISCORD_APPROVERS", "DISCORD_CHANNELS", "DISCORD_LEVEL", "DISCORD_EFFORT", "DISCORD_TOOLS"];
     let clear = || vars.iter().for_each(|v| std::env::remove_var(v));
     clear();
     assert_eq!(Settings::from_env(), Ok(None));
@@ -47,6 +48,12 @@ fn settings_need_an_allow_list_and_approvers_default_to_it() {
     assert_eq!(Settings::from_env().unwrap().unwrap().effort, Some("low"));
     std::env::set_var("DISCORD_EFFORT", "turbo");
     assert!(Settings::from_env().unwrap_err().contains("DISCORD_EFFORT"));
+    std::env::remove_var("DISCORD_EFFORT");
+    assert_eq!(Settings::from_env().unwrap().unwrap().tools, ToolLines::Summary);
+    std::env::set_var("DISCORD_TOOLS", "off");
+    assert_eq!(Settings::from_env().unwrap().unwrap().tools, ToolLines::Off);
+    std::env::set_var("DISCORD_TOOLS", "loud");
+    assert!(Settings::from_env().unwrap_err().contains("DISCORD_TOOLS"));
     clear();
 }
 
@@ -98,7 +105,7 @@ fn event(name: &str, data: Value) -> Vec<u8> {
 
 #[test]
 fn the_reply_log_becomes_text_with_tool_status_lines() {
-    let mut view = View::default();
+    let mut view = View::with_mode(ToolLines::All);
     assert_eq!(view.render(true), "-# Working…");
     let frames = [
         record(json!({ "type": "start", "status": 200, "sse": true })),
@@ -221,4 +228,57 @@ fn why_says_the_route_and_any_raised_effort_of_the_latest_reply() {
     assert!(text.contains("**Effort** medium → high, raised by Jammy. “tricky linker issue”"), "{text}");
     let picked = json!({ "messages": [{ "role": "assistant", "content": "hi", "by": { "model": "m", "effort": "low" } }] });
     assert!(why_text(Some(&picked)).contains("not routed"));
+}
+
+fn tool_frames() -> Vec<Vec<u8>> {
+    vec![
+        event("text", json!({ "delta": "Looking." })),
+        event("tool.start", json!({ "id": "c1", "tool": "read_page", "emoji": "🌐", "label": "https://a" })),
+        event("tool.end", json!({ "id": "c1", "ok": true })),
+        event("tool.start", json!({ "id": "c2", "tool": "read_page", "emoji": "🌐", "label": "https://b" })),
+        event("tool.end", json!({ "id": "c2", "ok": false })),
+        event("tool.start", json!({ "id": "c3", "tool": "web_search", "emoji": "🔎", "label": "nuggets" })),
+        event("text", json!({ "delta": "Found it." })),
+    ]
+}
+
+#[test]
+fn summary_mode_counts_the_tool_calls_in_one_line() {
+    let mut view = View::with_mode(ToolLines::Summary);
+    for frame in tool_frames() {
+        apply(&mut view, &frame);
+    }
+    assert_eq!(
+        view.render(true),
+        "Looking.\nFound it.\n\n-# 3 tool calls: 🌐 read_page ×2 · 🔎 web_search, 1 failed\n-# 🔎 web_search: `nuggets` …"
+    );
+    apply(&mut view, &event("tool.end", json!({ "id": "c3", "ok": true })));
+    assert_eq!(view.render(false), "Looking.\nFound it.\n\n-# 3 tool calls: 🌐 read_page ×2 · 🔎 web_search, 1 failed");
+    let mut quiet = View::with_mode(ToolLines::Summary);
+    apply(&mut quiet, &event("text", json!({ "delta": "Hi." })));
+    assert_eq!(quiet.render(false), "Hi.", "no tools, no summary line");
+}
+
+#[test]
+fn off_mode_hides_tool_calls_but_still_says_it_is_working() {
+    let mut view = View::with_mode(ToolLines::Off);
+    apply(&mut view, &event("tool.start", json!({ "id": "c1", "tool": "read_page", "emoji": "🌐", "label": "https://a" })));
+    assert_eq!(view.render(true), "-# Working…");
+    let mut view = View::with_mode(ToolLines::Off);
+    for frame in tool_frames() {
+        apply(&mut view, &frame);
+    }
+    assert_eq!(view.render(false), "Looking.\nFound it.");
+    // Approval requests still reach the bot, which posts them as cards.
+    let asked = apply(&mut view, &event("approval", json!({ "id": "a1", "tool": "shell" })));
+    assert!(matches!(asked, Step::Approval(_)));
+}
+
+#[test]
+fn tool_line_modes_parse() {
+    assert_eq!(ToolLines::parse(""), Some(ToolLines::Summary));
+    assert_eq!(ToolLines::parse("ALL"), Some(ToolLines::All));
+    assert_eq!(ToolLines::parse("hide"), Some(ToolLines::Off));
+    assert_eq!(ToolLines::parse("loud"), None);
+    assert_eq!(own_command("/tools off"), None, "there is no per-channel command; DISCORD_TOOLS decides");
 }
